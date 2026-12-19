@@ -98,10 +98,17 @@ with tempfile.TemporaryDirectory() as tmp:
                     has_text="暂无插件"
                 ).wait_for()
                 page.click("nav button:first-child")
-                page.get_by_text("收为素材", exact=True).first.click()
+                # Only private had a message so far. Create a scoped fixture.
+                original = f"网页素材测试-{width}"
+                page.fill("#goal", original)
+                page.click("#send")
+                message = page.locator("#feed article").filter(has_text=original)
+                message.get_by_role("button", name="收为素材", exact=True).click()
                 page.fill("#project", "第一章")
                 page.click("#keep")
-                page.locator("#clips article").filter(has_text="第一章").first.wait_for()
+                page.locator("#clips article").filter(has_text="第一章").filter(
+                    has_text=original
+                ).wait_for()
                 page.close()
             b.close()
     finally:
