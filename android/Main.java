@@ -58,9 +58,42 @@ public class Main extends Activity {
  }
  android.speech.tts.TextToSpeech voice;
  boolean ready;
- String latest="";
+ String latest="",turn="",utter="";
+ boolean live,recognizing,posting;
+ Button talk;
+ void stopTalk(){
+  live=false;recognizing=false;posting=false;turn="";utter="";
+  if(voice!=null)voice.stop();
+  if(talk!=null)talk.setText("连续对话");
+ }
+ void listen(){
+  if(!visible||!live||token==null)return;
+  recognizing=true;
+  try{
+   startActivityForResult(new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,"free_form")
+    .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
+    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,"zh-CN"),42);
+  }catch(Exception e){stopTalk();status.setText("未找到系统语音输入");}
+ }
+ void postSpeech(String value){
+  if(!live||token==null)return;
+  if(busy){timer.postDelayed(()->postSpeech(value),300);return;}
+  posting=true;
+  sendText("语音聊天 "+value);
+ }
  protected void onActivityResult(int request,int result,android.content.Intent data){
   super.onActivityResult(request,result,data);
+  if(request==42){
+   recognizing=false;
+   if(!live)return;
+   java.util.ArrayList<String> values=data==null?null:data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+   if(result!=RESULT_OK||values==null||values.isEmpty()){stopTalk();return;}
+   String phrase=values.get(0).trim();
+   if(phrase.isEmpty()||phrase.matches("(停止|结束对话|退出)[。！]?")){stopTalk();return;}
+   postSpeech(phrase);
+   return;
+  }
   if(request==41 && result==RESULT_OK && data!=null && token!=null){
    java.util.ArrayList<String> words=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
    if(words!=null&&!words.isEmpty())entry.append(words.get(0));
@@ -82,13 +115,18 @@ public class Main extends Activity {
    c.updateAAD(host.getBytes("UTF-8"));
    token=new String(c.doFinal(Base64.decode(prefs.getString("token",""),2)),"UTF-8");
   }}catch(Exception ex){prefs.edit().clear().apply();}
+  voice.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+   public void onStart(String id){}
+   public void onError(String id){runOnUiThread(()->{if(utter.equals(id))stopTalk();});}
+   public void onDone(String id){runOnUiThread(()->{if(live&&utter.equals(id)){utter="";listen();}});}
+  });
   page=new LinearLayout(this);page.setOrientation(1);page.setBackgroundColor(0xfff6f6ef);
   page.setOnApplyWindowInsetsListener((v,i)->{
    v.setPadding(dp(18),i.getSystemWindowInsetTop()+dp(8),dp(18),i.getSystemWindowInsetBottom()+dp(8));return i;});
   setContentView(page);screen();
  }
  protected void onResume(){super.onResume();visible=true;timer.post(poll);}
- protected void onPause(){visible=false;timer.removeCallbacks(poll);super.onPause();}
+ protected void onPause(){if(!recognizing)stopTalk();visible=false;timer.removeCallbacks(poll);super.onPause();}
  void screen(){
   page.removeAllViews();last="";
   label(page,"林泽    /    LINZE",23);
@@ -119,13 +157,13 @@ public class Main extends Activity {
     if(!text.equals(draft)){draft=text;event=UUID.randomUUID().toString();}
     try{request("/send",new JSONObject().put("text",text).put("event",event));}catch(Exception ignored){}
    });
-   LinearLayout bar=new LinearLayout(this);page.addView(bar);
+   LinearLayout bar=new LinearLayout(this);HorizontalScrollView rail=new HorizontalScrollView(this);rail.addView(bar);page.addView(rail);
    action(bar,"用量",v->sendText("用量报告"));
    action(bar,"进度",v->sendText("团队进度"));
    action(bar,"复盘",v->sendText("主动复盘"));
    action(bar,"截图",v->{if(!busy)request("/frame",new JSONObject());});
    action(bar,"停止",v->control("","stop","停止所有私人分区排队和运行中的任务？已发出的请求可能继续计费。"));
-   LinearLayout audio=new LinearLayout(this);page.addView(audio);
+   LinearLayout audio=new LinearLayout(this);HorizontalScrollView strip=new HorizontalScrollView(this);strip.addView(audio);page.addView(strip);
    action(audio,"语音输入",v->{
     try{startActivityForResult(new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
      .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,"free_form")
@@ -137,7 +175,16 @@ public class Main extends Activity {
     if(ready&&!latest.isEmpty())voice.speak(latest.substring(0,Math.min(latest.length(),3900)),0,null,"reply");
     else status.setText("暂无回复或缺少中文语音引擎");
    });
-   action(audio,"静音",v->voice.stop());
+   action(audio,"静音",v->stopTalk());
+   talk=new Button(this);talk.setText("连续对话");page.addView(talk);
+   talk.setOnClickListener(v->{
+    if(live){stopTalk();return;}
+    if(!ready){status.setText("请先配置中文语音引擎");return;}
+    new android.app.AlertDialog.Builder(this).setMessage("识别结果会自动作为聊天发送，系统识别与朗读可能联网。说停止或点结束即可退出。")
+     .setNegativeButton("取消",null).setPositiveButton("开始",(d,w)->{
+      live=true;talk.setText("结束对话");listen();
+     }).show();
+   });
    action(audio,"提醒",v->{
     if(getSystemService(android.app.job.JobScheduler.class).getPendingJob(11)!=null){
      getSystemService(android.app.job.JobScheduler.class).cancel(11);
@@ -148,7 +195,7 @@ public class Main extends Activity {
       new android.content.ComponentName(this,Updates.class)).setRequiredNetworkType(1).setPeriodic(900000L).build());
     status.setText("已安排定期检查，提醒取决于系统权限和省电策略");
    });
-   button("断开本机连接",v->{getSystemService(android.app.job.JobScheduler.class).cancel(11);voice.stop();latest="";generation++;busy=false;token=null;draft="";prefs.edit().clear().apply();screen();});
+   button("断开本机连接",v->{getSystemService(android.app.job.JobScheduler.class).cancel(11);stopTalk();latest="";generation++;busy=false;token=null;draft="";prefs.edit().clear().apply();screen();});
   }
  }
  void action(LinearLayout parent,String name,View.OnClickListener fn){
@@ -194,7 +241,8 @@ public class Main extends Activity {
       }
       else if(path.equals("/control"))request("/history",new JSONObject());
       else if(path.equals("/send")){
-       if(entry.getText().toString().trim().equals(draft))entry.setText("");
+       if(posting){posting=false;turn=res.getString("job");}
+       else if(entry.getText().toString().trim().equals(draft))entry.setText("");
        draft="";request("/history",new JSONObject());
       }else{
        JSONArray msgs=res.getJSONArray("messages");status.setText("已连接 · 最近 30 条私人对话");
@@ -204,7 +252,11 @@ public class Main extends Activity {
         JSONObject m=msgs.getJSONObject(i);label(feed,"我   "+m.getString("text"),16).setBackgroundColor(0xffdcebe2);
         String a=m.getString("answer");if(!a.isEmpty()&&!m.getString("status").equals("working"))latest=a;label(feed,"林泽   "+(a.isEmpty()?m.getString("status"):a),16).setTextIsSelectable(true);
         String id=m.optString("id"),state=m.optString("status");
-        if(state.equals("working")||state.equals("queued"))running=true;
+        if(live&&turn.equals(id)&&!a.isEmpty()&&!state.equals("working")&&!state.equals("queued")){
+         turn="";utter=UUID.randomUUID().toString();
+         if(voice.speak(a.substring(0,Math.min(a.length(),3900)),0,null,utter)<0)stopTalk();
+        }
+        if(state.equals("working")||state.equals("queued")||state.equals("waiting_node")||state.equals("dispatched"))running=true;
         if(res.optBoolean("controls") && (state.equals("queued")||state.equals("working")||state.equals("held"))){
          label(feed,m.optString("progress"),13);
          LinearLayout row=new LinearLayout(this);feed.addView(row);
@@ -228,7 +280,7 @@ public class Main extends Activity {
     });
    }catch(Exception ex){runOnUiThread(()->{
     if(g!=generation||isDestroyed())return;busy=false;
-    if(ex instanceof SecurityException){token=null;prefs.edit().clear().apply();screen();status.setText("授权失效，请重新配对");}
+    stopTalk();if(ex instanceof SecurityException){token=null;prefs.edit().clear().apply();screen();status.setText("授权失效，请重新配对");}
     else status.setText("连接失败，请检查网络、证书或地址");
    });}finally{if(c!=null)c.disconnect();}
   }).start();

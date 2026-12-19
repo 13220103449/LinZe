@@ -2,7 +2,7 @@ import json
 import time
 from .provider import preview
 from .personal import Personal
-from . import planner,vault
+from . import planner,vault,alerts
 import os
 from .nodes import Fleet,route,expire
 from .limits import Accounts, blocked
@@ -11,7 +11,7 @@ import threading
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from .budget import POLICIES, Meter, Pause, pack
+from .budget import POLICIES, Meter, Pause, pack, compact
 from .core import ROLES, field, run
 from .memory import now
 from .hub import Journal, classify, consult, installed, remember
@@ -32,6 +32,7 @@ class Runtime:
         self.personal = Personal(ledger)
         self.fleet = Fleet(ledger)
         planner.init(ledger)
+        alerts.init(ledger)
         self.radar = Radar(ledger, sources, self.accounts.wrap(model,"机会分析"))
         self.router = Router(ledger)
         self.plugins = Plugins(ledger, self.router)
@@ -221,6 +222,13 @@ class Runtime:
 
             mode = c.execute("SELECT mode FROM policy WHERE job=?", (ident,)).fetchone()
         mode = mode[0] if mode else "balanced"
+        downgraded=False
+        if (mode=="balanced" and not goal.startswith("任务 ") and
+            os.getenv("LINZE_AUTO_ECO")=="1" and self.accounts.near_limit() and
+            (getattr(self.model,"fast",None) or getattr(self.model,"local",None))):
+            mode="eco"
+            downgraded=True
+        saved=0
         meter = Meter(self.accounts.wrap(self.model), mode)
 
         def check():
@@ -365,6 +373,7 @@ class Runtime:
                     packet = pack(goal, [f for f in refs if f["id"] not in ids], skills, self.recent(scope), mode)
                     if profile:
                         packet["owner_background"] = profile
+                    saved=compact(packet)
                     refs = packet["facts"] + profile
                     if skills and not packet["approved_methods"]:
                         raise Pause(
@@ -406,7 +415,7 @@ class Runtime:
                 status="failed", answer="处理失败，未自动重试。" + type(exc).__name__
             )
         result["skill_route"] = match
-        result["usage"] = meter.summary()
+        result["usage"] = dict(meter.summary(),auto_eco=downgraded,estimated_saved=saved)
         with self.db.db() as c:
             changed = c.execute(
                 "UPDATE jobs SET status=?,result=? WHERE id=? AND status='working'",

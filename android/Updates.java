@@ -52,10 +52,12 @@ public class Updates extends JobService {
    byte[] b=new byte[8192];int n;
    while((n=in.read(b))!=-1){buf.write(b,0,n);if(buf.size()>5000000)return;}
   }
-  JSONArray list=new JSONObject(buf.toString("UTF-8")).getJSONArray("messages");
+  JSONObject payload=new JSONObject(buf.toString("UTF-8"));
+  JSONArray list=payload.getJSONArray("messages");
+  long cursor=payload.optLong("alertSeq",-1);
   String seen=prefs.getString("seen","");
   StringBuilder next=new StringBuilder();
-  boolean changed=false;
+  boolean changed=cursor>prefs.getLong("cursor",cursor);
   for(int i=0;i<list.length();i++){
    JSONObject msg=list.getJSONObject(i);
    if(msg.optString("text").startsWith("任务 ")&&msg.optString("status").matches("completed|failed|paused|interrupted|planned")){
@@ -70,8 +72,8 @@ public class Updates extends JobService {
    nm.createNotificationChannel(new NotificationChannel("jobs","任务更新",3));
    PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE);
    nm.notify(11,new Notification.Builder(this,"jobs").setSmallIcon(android.R.drawable.ic_dialog_info)
-     .setContentTitle("林泽").setContentText("团队任务有更新，点击查看").setContentIntent(open).setAutoCancel(true).build());
+     .setContentTitle("林泽").setContentText("有新提醒或任务进展，点击查看").setContentIntent(open).setAutoCancel(true).build());
   }
-  prefs.edit().putString("seen",next.toString()).apply();
+  prefs.edit().putString("seen",next.toString()).putLong("cursor",cursor).apply();
  }
 }

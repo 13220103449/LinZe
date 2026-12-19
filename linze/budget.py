@@ -121,3 +121,22 @@ class Meter:
             estimated=any("total" not in r for r in self.calls),
             limit=POLICIES[self.mode][2],
         )
+
+
+def compact(packet):
+    """Remove only exact repeated exchanges, preserving last occurrence and all facts."""
+    original=packet.get("recent_dialogue",[])
+    if len(original)<2:
+        return 0
+    unique=[]
+    for entry in reversed(original):
+        if entry not in unique:
+            unique.append(entry)
+    if len(unique)==len(original):
+        return 0
+    new=dict(packet,recent_dialogue=unique[::-1])
+    before,after=[estimate(json.dumps(p,ensure_ascii=False,separators=(",",":"))) for p in (packet,new)]
+    if after*100>85*before:
+        return 0
+    packet.update(new)
+    return before-after

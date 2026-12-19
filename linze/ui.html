@@ -35,7 +35,7 @@ section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;alig
 }
 @media(max-width:1079px){body{padding:0 4% 26px}#desk{margin-top:22px}#feed{min-height:14vh}header{margin:14px 0}#quick{margin:6px 0}#talk .row{gap:6px}#due{width:136px}}
 </style>
-<header><b class="logo">林泽 <small>LINZE / 13</small></b><span id="mode"></span><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select></header>
+<header><b class="logo">林泽 <small>LINZE / 14</small></b><span id="mode"></span><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select></header>
 <nav></nav><div id="tip" role="alert"></div>
 <section id="talk"><button id="inbox" hidden></button><div id="feed"></div><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="每日成本">每日成本</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="我的设备">我的设备</button><button data-goal="计划列表">计划列表</button><button data-goal="执行台账">执行台账</button><button data-goal="渠道健康">渠道健康</button><button data-goal="到期清单">到期清单</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=哥">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button></div><div class="card"><textarea rows="3" id="goal" placeholder="和林泽说点什么，或输入「任务 给门店做一个销量网站」"></textarea><div class="row"><button id="mic">语音输入</button><input type="datetime-local" id="due" aria-label="计划执行时间"><button id="send" class="primary">发送 ↑</button></div></div>
 <small>试试「记住 称呼=哥」「更正 称呼=小林」「回忆 称呼」。前缀“任务 ”启动派单。定时任务只在服务运行时处理。</small></section>
@@ -64,7 +64,7 @@ section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;alig
 <div id="advice8"></div><div id="items8"></div></section>
 <aside id="desk"><button id="haltAll" class="stop">全局急停</button><div id="monthly" style="white-space:pre-line;font-size:13px"></div><h3>本次执行</h3><div id="meter">0 Token</div><div id="calls">尚无请求</div>
 <small>任务策略 · 对下一条生效</small><select id="strategy" aria-label="用量策略"><option value="eco">省量 · 短问答</option><option selected value="balanced">均衡 · 日常工作</option><option value="deep">深度 · 多步复核</option></select>
-<small id="policyInfo"></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3>
+<small id="policyInfo"></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3><button id="conversation">连续对话</button><small id="voiceStatus"></small>
 <label><input id="autoRead" type="checkbox"> 自动朗读新回复</label>
 <select id="voiceName" aria-label="声音"><option value="">系统中文声音</option></select>
 <small>语速</small><input type="range" id="rate" min=".7" max="1.5" step=".1" value="1"><div class="row"><button id="demo">试听</button><button id="quiet">停止朗读</button></div>
@@ -200,19 +200,60 @@ function listVoices(){
 }
 listVoices()
 if(synth)synth.onvoiceschanged=listVoices
-function speak(text){
+let session=0,listenJob='',recognizer=null
+function stopVoice(){
+ session++;listenJob=''
+ const previous=recognizer;recognizer=null;previous?.abort()
+ synth?.cancel();$('conversation').textContent='连续对话';$('voiceStatus').textContent=''
+}
+function listen(key){
+ if(key!==session||document.hidden)return
+ const C=window.SpeechRecognition||window.webkitSpeechRecognition
+ let mic=recognizer=new C(),matched=false
+ mic.lang='zh-CN'
+ $('voiceStatus').textContent='正在听 · 说“停止”即可退出'
+ mic.onresult=async e=>{
+  if(key!==session||matched)return
+  matched=true
+  const words=e.results[0][0].transcript.trim()
+  if(!words||/^(停止|退出|结束对话)[。！]?$/.test(words))return stopVoice()
+  $('voiceStatus').textContent='等待林泽回复'
+  try{
+   let id=await api('submit',{mode:$('strategy').value,goal:'语音聊天 '+words})
+   if(key!==session)return
+   listenJob=id
+   await refresh()
+  }catch(e){if(key===session){stopVoice();err(e)}}
+ }
+ mic.onerror=()=>{if(key===session)stopVoice()}
+ mic.onend=()=>{if(!matched&&key===session)stopVoice()}
+ try{mic.start()}catch(e){stopVoice();err(e)}
+}
+$('conversation').onclick=()=>{
+ if($('conversation').textContent==='结束对话')return stopVoice()
+ if(!synth||!(window.SpeechRecognition||window.webkitSpeechRecognition))return err(Error('此浏览器不支持连续语音'))
+ if(!confirm('识别内容会自动提交聊天，语音识别与朗读服务可能联网。继续？'))return
+ $('conversation').textContent='结束对话'
+ listen(++session)
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoice()})
+$('scope').addEventListener('change',stopVoice)
+function speak(text,key=null){
  if(!synth||!window.SpeechSynthesisUtterance)return err(Error('本设备未提供语音合成'))
  let v=voices.find(v=>v.voiceURI===$('voiceName').value)||voices[0]
- if(!v?.localService&&!confirm('未确认是本地声音，语音服务可能联网处理回复。继续？'))return
- synth.cancel()
- for(let part of text.match(/[^。！？\n]{1,150}[。！？]?|[。！？]/gu)||[]){
+ if(key===null&&!v?.localService&&!confirm('未确认是本地声音，语音服务可能联网处理回复。继续？'))return
+ if(key===null)stopVoice()
+ const parts=text.match(/[^。！？\n]{1,150}[。！？]?|[。！？]/gu)||[]
+ if(key!==null)$('voiceStatus').textContent='林泽正在回答'
+ parts.forEach((part,i)=>{
  let u=new SpeechSynthesisUtterance(part);u.lang='zh-CN';if(v)u.voice=v;u.rate=Number($('rate').value)
- u.onerror=e=>{if(!['canceled','interrupted'].includes(e.error))err(Error('语音不可用，请选择其他声音'))}
+ u.onerror=e=>{if(key===session)stopVoice();if(!['canceled','interrupted'].includes(e.error))err(Error('语音不可用，请选择其他声音'))}
+ if(key!==null&&i===parts.length-1)u.onend=()=>listen(key)
  synth.speak(u)
- }
+ })
 }
 $('demo').onclick=()=>speak('哥，我是林泽。任务已经整理好了。')
-$('quiet').onclick=()=>synth?.cancel()
+$('quiet').onclick=stopVoice
 $('strategy').onchange=()=>{$('policyInfo').textContent=({eco:'6 次 · 预计上限 12,000 Token',balanced:'12 次 · 预计上限 36,000 Token',deep:'18 次 · 预计上限 120,000 Token'})[$('strategy').value]}
 $('strategy').onchange()
 for(let b of document.querySelectorAll('#quick button'))b.onclick=()=>{$('goal').value=b.dataset.goal;$('goal').focus()}
@@ -242,6 +283,7 @@ async function refresh(){
   }
  }))
  if(r&&!r.partial){a.append(button('朗读',()=>speak(r.answer)),button('查看用量',()=>showUsage(r)))
+ if(listenJob===j.id){listenJob='';speak(r.answer,session)}
  if(waiting.delete(j.id)&&$('autoRead').checked&&!document.hidden)speak(r.answer)
  let d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');s.textContent='查看依据与任务记录';p.textContent=JSON.stringify(r,null,2);d.append(s,p);a.append(d)}
  }

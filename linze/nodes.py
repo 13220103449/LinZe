@@ -18,7 +18,7 @@ from .memory import now
 from . import planner
 from .provider import NoRedirect
 
-ACTIONS = ("状态", "保存草稿", "打开计算器")
+ACTIONS = ("状态", "保存草稿", "打开计算器", "协作")
 
 
 def digest(value):
@@ -88,10 +88,12 @@ def route(c,job,goal):
           (time.time(),time.time()-40," "+action+" ")).fetchone()
     else:
         node=c.execute("SELECT id,caps FROM nodes WHERE name=? AND expires>?",(name,time.time())).fetchone()
-    if (not node or action not in node[1].split() or (action=="保存草稿")!=bool(text)
+    if (not node or action not in node[1].split() or (action in ("保存草稿","协作"))!=bool(text)
             or c.execute("SELECT halted FROM interlock").fetchone()[0]):
         return finish(c,job,"rejected","设备未配对、动作未授权、参数错误或全局暂停。")
     c.execute("INSERT INTO dispatch VALUES(?,?,?,?,?)",(job,node[0],action,text,time.time()+900))
+    if name=="自动":
+        c.execute("INSERT INTO movable VALUES(?)",(job,))
     c.execute("UPDATE jobs SET status='waiting_node' WHERE id=?",(job,))
 
 
@@ -100,6 +102,7 @@ class Fleet:
         self.db=db
         with db.db() as c:
             c.executescript("""
+            CREATE TABLE IF NOT EXISTS movable(job TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS amendments(job TEXT,note TEXT,source TEXT,PRIMARY KEY(job,note));
             CREATE TABLE IF NOT EXISTS nodes(id TEXT PRIMARY KEY,name TEXT UNIQUE,secret TEXT UNIQUE,
                 expires REAL,seen REAL,caps TEXT);
@@ -138,7 +141,7 @@ class Fleet:
                 if not row:
                     raise PermissionError()
                 caps=data["caps"]
-                if not isinstance(caps,list) or not caps or len(caps)>3 or any(x not in ACTIONS for x in caps):
+                if not isinstance(caps,list) or not caps or len(caps)>len(ACTIONS) or any(x not in ACTIONS for x in caps):
                     raise ValueError()
                 c.execute("DELETE FROM invites WHERE code=?",(code,))
                 secret=secrets.token_urlsafe(32)
@@ -159,7 +162,7 @@ class Fleet:
                 if row[0] in ("dispatched","uncertain"):
                     ok=data["ok"] is True
                     finish(c,data["job"],"completed" if ok else "uncertain",
-                           str(data["message"])[:250] if ok else "设备未确认成功，请核实，不自动重试。")
+                           str(data["message"])[:4000] if ok else "设备未确认成功，请核实，不自动重试。")
                 return {"ok":True}
             if data["op"]!="poll":
                 raise ValueError()
@@ -168,7 +171,15 @@ class Fleet:
             row=c.execute("""SELECT job,action,body FROM dispatch JOIN jobs ON job=id
                 WHERE node=? AND status='waiting_node' AND due<=? ORDER BY ts LIMIT 1""",(node[0],now())).fetchone()
             if not row:
-                return {}
+                row=c.execute("""SELECT d.job,d.action,d.body FROM dispatch d
+                    JOIN movable m ON m.job=d.job JOIN jobs j ON j.id=d.job
+                    JOIN nodes old ON old.id=d.node JOIN nodes fresh ON fresh.id=?
+                    WHERE j.status='waiting_node' AND j.due<=? AND old.seen<? AND old.expires>?
+                    AND instr(' '||fresh.caps||' ',' '||d.action||' ')>0 ORDER BY j.ts LIMIT 1""",
+                    (node[0],now(),t-40,t)).fetchone()
+                if not row:
+                    return {}
+                c.execute("UPDATE dispatch SET node=? WHERE job=?",(node[0],row[0]))
             c.execute("UPDATE jobs SET status='dispatched' WHERE id=?",(row[0],))
             c.execute("UPDATE dispatch SET until=? WHERE job=?",(t+120,row[0]))
             return dict(row)
@@ -184,6 +195,13 @@ def perform(item,caps,folder):
         with (folder/(job+".txt")).open("x",encoding="utf8") as f:
             f.write(item["body"])
         return "已保存 "+job+".txt"
+    if action=="协作":
+        from .hub import consult
+        from .vault import protect
+        from .limits import blocked
+        if blocked(item["body"]):
+            raise PermissionError()
+        return protect(consult(item["body"])["answer"])
     if action=="打开计算器":
         cmd=(["/usr/bin/open","-a","Calculator"] if sys.platform=="darwin" else
              [os.path.join(os.environ["SystemRoot"],"System32","calc.exe")] if sys.platform=="win32"
@@ -203,6 +221,7 @@ def main():
     p.add_argument("--chat",action="store_true",help="使用手机配对码进入共享私人会话")
     p.add_argument("--drafts",type=Path)
     p.add_argument("--calculator",action="store_true")
+    p.add_argument("--assist",action="store_true")
     args=p.parse_args()
     u=urlsplit(args.url)
     if not (u.hostname and not u.username and not u.password and not u.query and not u.fragment
@@ -215,6 +234,10 @@ def main():
         if not args.drafts.is_dir():
             p.error("请选择已有目录")
         caps.append("保存草稿")
+    if args.assist:
+        if sys.platform!="darwin" or not any(os.getenv("LINZE_SHORTCUT_"+x) for x in ("CHAT","CODE")):
+            p.error("协作需要在 Mac 本机配置快捷指令")
+        caps.append("协作")
     if args.calculator:
         caps.append("打开计算器")
     client=build_opener(ProxyHandler({}),NoRedirect())

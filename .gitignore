@@ -22,3 +22,5 @@ sources.local.json
 *.keystore
 *.idsig
 local.properties
+
+build/

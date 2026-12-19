@@ -34,6 +34,14 @@ class Accounts:
         if min(self.daily,self.monthly,self.money,self.role_limit,self.rate)<0 or (self.money and not self.rate):
             raise ValueError("Budget needs nonnegative limits and a positive rate for currency caps")
 
+    def near_limit(self):
+        day=datetime.now().date().isoformat()
+        with self.db.db() as c:
+            month,cost,today=c.execute("""SELECT total(tokens),total(cost),total(case when day=? then tokens end)
+                FROM charges WHERE day>=?""",(day,day[:7])).fetchone()
+        return any(limit and value>=limit*.8 for limit,value in
+                   ((self.daily,today),(self.monthly,month),(self.money,cost)))
+
     def daily_report(self):
         with self.db.db() as c:
             rows=c.execute("""SELECT day,sum(tokens),sum(cost),count(*),sum(state='reserved')

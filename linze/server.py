@@ -57,7 +57,7 @@ def make_server(rt, desk, port=0):
             )
 
         def do_POST(self):
-            echo = self.path in ("/echo/v1/submit","/echo/v1/result")
+            echo = self.path in ("/echo/v1/submit","/echo/v1/result","/echo/v1/sync","/echo/v1/changes")
             if echo and (len(echo_token) < 32 or self.headers.get("Origin")):
                 return self.send_error(403)
             secret = echo_token if echo else token
@@ -207,6 +207,8 @@ def main():
         mobile = mobile_server(rt.devices,args.mobile_port)
         threading.Thread(target=mobile.serve_forever,daemon=True).start()
     worker.start()
+    from .alerts import loop as alert_loop
+    threading.Thread(target=alert_loop,args=(rt,),daemon=True).start()
     if args.archive_sync:
         from .drive import periodic
         threading.Thread(target=periodic,args=(rt.stop,ledger),daemon=True).start()

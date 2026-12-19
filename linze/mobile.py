@@ -114,7 +114,7 @@ class Devices:
                     progress.setdefault(item.get("job"),str(item.get("role"))+" · "+str(item.get("stage")))
                 pending=[dict(r) for r in c.execute("""SELECT id,name,value FROM suggestions
                     WHERE state='pending' ORDER BY seen DESC,ts DESC LIMIT 12""")]
-                return {"pending":pending,"controls":True,"messages":[dict(id=r["id"],progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
+                return {"alertSeq":c.execute("SELECT coalesce(max(seq),0) FROM alerts").fetchone()[0],"pending":pending,"controls":True,"messages":[dict(id=r["id"],progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
                     answer=(json.loads(r["result"]).get("answer") or "")[:16000] if r["result"] else "")
                     for r in rows[::-1]]}
             raise ValueError()
