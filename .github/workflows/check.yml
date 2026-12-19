@@ -74,3 +74,25 @@ jobs:
       - run: gh release create "$GITHUB_REF_NAME" linze.pyz --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+  publish-preview:
+    needs: [check, integrations, memory, screen]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish LinZe v0.9.0a1 preview'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: linze-portable
+      - name: Verify and publish Android and Python previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          cp releases/v0.9.0a1/LinZe-0.9.0a1.apk .
+          echo 'd2d0f37782e06893d4372abfcea149513320e8c5db14b2abe650a993be168baf  LinZe-0.9.0a1.apk' | sha256sum -c -
+          sha256sum LinZe-0.9.0a1.apk linze.pyz > SHA256SUMS
+          gh release create v0.9.0a1 --target "$GITHUB_SHA" --prerelease --title '林泽 LinZe v0.9.0a1' --notes-file releases/v0.9.0a1/NOTES.md LinZe-0.9.0a1.apk linze.pyz SHA256SUMS
