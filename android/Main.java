@@ -26,7 +26,7 @@ public class Main extends Activity {
  int generation;
  final Handler timer=new Handler(Looper.getMainLooper());
  final Runnable poll=new Runnable(){public void run(){
-  if(visible && token!=null && !loading && !busy && (panel==null||!panel.isShowing()))request("/history",new JSONObject());
+  if(visible && Call.active==null && token!=null && !loading && !busy && (panel==null||!panel.isShowing()))request("/history",new JSONObject());
   if(visible)timer.postDelayed(this,running?1200:5000);
  }};
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -58,37 +58,122 @@ public class Main extends Activity {
  }
  android.speech.tts.TextToSpeech voice;
  boolean ready;
- String latest="",turn="",utter="";
- boolean live,recognizing,posting;
+ String latest="";
  Icon talk;
  void refreshVoice(){
   if(talk==null||entry==null)return;
-  boolean typing=!live&&(files.length()>0||!entry.getText().toString().trim().isEmpty());
+  boolean typing=Call.active==null&&(files.length()>0||!entry.getText().toString().trim().isEmpty());
   talk.setVisibility(typing?View.GONE:View.VISIBLE);
-  talk.setContentDescription(live?"结束对话":"连续对话");talk.invalidate();
+  talk.setContentDescription(Call.active!=null?"返回通话":"语音通话");talk.invalidate();
   LinearLayout row=(LinearLayout)talk.getParent();
   row.getChildAt(row.getChildCount()-1).setVisibility(typing?View.VISIBLE:View.GONE);
  }
+ android.app.Dialog callWindow;
+ boolean overlap;
  void stopTalk(){
-  live=false;recognizing=false;posting=false;turn="";utter="";
+  Call service=Call.active;if(service!=null)service.finish("");
   if(voice!=null)voice.stop();
+  if(callWindow!=null)callWindow.dismiss();
   refreshVoice();
  }
- void listen(){
-  if(!visible||!live||token==null)return;
-  recognizing=true;
-  try{
-   startActivityForResult(new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,"free_form")
-    .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
-    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,"zh-CN"),42);
-  }catch(Exception e){stopTalk();status.setText("未找到系统语音输入");}
+ void voiceOptions(){
+  if(!ready){notice("请检查系统中文语音引擎");return;}
+  LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(dp(18),0,dp(18),dp(8));
+  java.util.List<String> names=new java.util.ArrayList<>(),labels=new java.util.ArrayList<>();
+  names.add("");labels.add("系统中文默认音色");
+  java.util.Set<android.speech.tts.Voice> choices=voice.getVoices();
+  if(choices!=null)for(android.speech.tts.Voice v:choices){
+   if(v!=null&&v.getLocale()!=null&&"zh".equals(v.getLocale().getLanguage())){
+    names.add(v.getName());labels.add(v.getName()+(v.isNetworkConnectionRequired()?" · 联网":" · 本地"));
+   }
+  }
+  Spinner list=new Spinner(this);list.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,labels));
+  list.setSelection(Math.max(0,names.indexOf(prefs.getString("speaker",""))));content.addView(list);
+  TextView rate=label(content,"语速",15);SeekBar speed=new SeekBar(this);speed.setMax(10);content.addView(speed);
+  speed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+   public void onProgressChanged(SeekBar b,int n,boolean user){rate.setText("语速   "+((7+n)/10f)+" ×");}
+   public void onStartTrackingTouch(SeekBar b){}
+   public void onStopTrackingTouch(SeekBar b){}
+  });
+  speed.setProgress(prefs.getInt("speed",3));rate.setText("语速   "+((7+speed.getProgress())/10f)+" ×");
+  pill(content,"试听",v->{
+   Call.settings(voice,names.get(list.getSelectedItemPosition()),speed.getProgress());
+   voice.speak("你好，我是林泽。今天想从哪件事开始？",0,null,"demo");
+  });
+  new android.app.AlertDialog.Builder(this).setTitle("通话音色和语速").setView(content)
+    .setNegativeButton("取消",null).setPositiveButton("保存",(d,w)->prefs.edit()
+      .putString("speaker",names.get(list.getSelectedItemPosition())).putInt("speed",speed.getProgress()).apply())
+    .setOnDismissListener(d->{voice.stop();Call.settings(voice,prefs.getString("speaker",""),prefs.getInt("speed",3));}).show();
  }
- void postSpeech(String value){
-  if(!live||token==null)return;
-  if(busy){timer.postDelayed(()->postSpeech(value),300);return;}
-  posting=true;
-  sendText("语音聊天 "+value);
+ void startVoice(){
+  if(Call.active!=null){showCall();return;}
+  if(busy){notice("正在同步，请稍后重试");return;}
+  if(loading||uploading||token==null){notice("请等待附件处理完成");return;}
+  if(!online){notice("请等待服务器同步并确认已配置模型");return;}
+  CheckBox box=new CheckBox(this);box.setText("耳机插话（实验性，可能误识别回声）");
+  new android.app.AlertDialog.Builder(this).setTitle("和林泽通话").setView(box)
+   .setMessage("通话时麦克风可在锁屏和切换应用后继续使用。识别的文字会发送给你的服务器，系统语音服务可能联网。说「挂断」或用通知结束。\n\n说「交给团队」加任务内容，听完复述再说「确认派单」。")
+   .setNegativeButton("取消",null).setPositiveButton("开始通话",(d,w)->{
+    overlap=box.isChecked();
+    if(checkSelfPermission("android.permission.RECORD_AUDIO")!=0||
+       (Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)){
+     requestPermissions(Build.VERSION.SDK_INT>=33?new String[]{"android.permission.RECORD_AUDIO","android.permission.POST_NOTIFICATIONS"}:new String[]{"android.permission.RECORD_AUDIO"},72);
+    }else launch();
+   }).show();
+ }
+ public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+  super.onRequestPermissionsResult(code,permissions,results);
+  if(code==72){
+   if(results.length==0){notice("未开始通话");return;}
+   for(int r:results)if(r!=0){notice("通话需要录音和通知权限，方便锁屏后挂断");return;}
+   launch();
+  }
+ }
+ void launch(){
+  if(token==null||isFinishing())return;
+  try{
+   voice.stop();Call.lastError="";
+   startForegroundService(new android.content.Intent(this,Call.class).putExtra("overlap",overlap));
+   showCall();
+  }catch(Exception e){notice("系统阻止启动语音服务，请在前台重试");}
+ }
+ void showCall(){
+  if(isDestroyed()||isFinishing()||(callWindow!=null&&callWindow.isShowing()))return;
+  android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Material_Light_NoActionBar_Fullscreen);
+  callWindow=d;Window win=d.getWindow();win.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+  LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setGravity(17);root.setPadding(dp(16),dp(20),dp(16),dp(28));
+  root.setBackgroundColor(0xfff7faff);
+  TextView time=label(root,"林泽",16);time.setGravity(17);
+  LinearLayout center=new LinearLayout(this);center.setOrientation(1);center.setGravity(17);
+  root.addView(center,new LinearLayout.LayoutParams(-1,0,1));
+  Mark mark=new Mark();center.addView(mark,dp(90),dp(90));
+  TextView phase=label(center,"正在连接",22);phase.setGravity(17);phase.setTypeface(null,1);
+  TextView sub=label(center,"",16);sub.setMaxLines(5);sub.setEllipsize(android.text.TextUtils.TruncateAt.END);sub.setGravity(17);
+  TextView hint=label(root,"说「交给团队」安排任务 · 说「挂断」结束",13);hint.setTextColor(0xff62637a);hint.setGravity(17);
+  LinearLayout controls=new LinearLayout(this);controls.setGravity(17);root.addView(controls);
+  Button pause=pill(controls,"暂停",v->{Call c=Call.active;if(c!=null)c.pause();});
+  Button cut=pill(controls,"打断",v->{Call c=Call.active;if(c!=null)c.interrupt();});
+  Button end=pill(controls,"挂断",v->{stopService(new android.content.Intent(this,Call.class));stopTalk();});
+  style(end,0xffcc3045,-1);
+  d.setContentView(root);d.setOnCancelListener(v->stopTalk());d.show();
+  long opened=SystemClock.elapsedRealtime();
+  timer.post(new Runnable(){public void run(){
+   if(!d.isShowing()||isDestroyed())return;
+   if(!visible){timer.postDelayed(this,1000);return;}
+   Call c=Call.active;long now=SystemClock.elapsedRealtime();
+   if(c==null||c.closed){
+    if(!Call.lastError.isEmpty()||now-opened>3500){
+     d.dismiss();refreshVoice();if(!Call.lastError.isEmpty())notice(Call.lastError);return;
+    }
+   }else{
+    int seconds=(int)((now-c.start)/1000);
+    time.setText(String.format(java.util.Locale.ROOT,"林泽   %02d:%02d",seconds/60,seconds%60));
+    phase.setText(c.state);sub.setText(c.caption);pause.setText(c.paused?"继续":"暂停");
+    cut.setEnabled(!c.paused&&c.ready);cut.setAlpha(cut.isEnabled()?1f:.4f);
+    float scale=c.paused?1f:1f+.04f*(float)Math.sin(now/320.0);mark.setScaleX(scale);mark.setScaleY(scale);
+   }
+   timer.postDelayed(this,160);
+  }});
  }
  JSONArray files=new JSONArray();
  LinearLayout chips;
@@ -98,7 +183,7 @@ public class Main extends Activity {
   Toast.makeText(this,message,Toast.LENGTH_LONG).show();status.setText(message);
  }
  void pick(boolean pictures){
-  if(loading||uploading||live){notice("请先结束连续对话或等待上传完成");return;}
+  if(loading||uploading||Call.active!=null){notice("请先结束连续对话或等待上传完成");return;}
   android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
   i.setType(pictures?"image/*":"*/*");i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
   i.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE,true);
@@ -190,50 +275,41 @@ public class Main extends Activity {
  protected void onActivityResult(int request,int result,android.content.Intent data){
   super.onActivityResult(request,result,data);
   if(request==54){if(result==RESULT_OK)selected(data);return;}
-  if(request==42){
-   recognizing=false;
-   if(!live)return;
-   java.util.ArrayList<String> values=data==null?null:data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
-   if(result!=RESULT_OK||values==null||values.isEmpty()){stopTalk();return;}
-   String phrase=values.get(0).trim();
-   if(phrase.isEmpty()||phrase.matches("(停止|结束对话|退出)[。！]?")){stopTalk();return;}
-   postSpeech(phrase);
-   return;
-  }
   if(request==41 && result==RESULT_OK && data!=null && token!=null){
    java.util.ArrayList<String> words=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
    if(words!=null&&!words.isEmpty())entry.append(words.get(0));
   }
  }
  protected void onDestroy(){
+  if(callWindow!=null)callWindow.dismiss();
+  generation++;timer.removeCallbacksAndMessages(null);
   if(voice!=null)voice.shutdown();
   super.onDestroy();
  }
  public void onCreate(Bundle b){
   super.onCreate(b);
+  prefs=getSharedPreferences("device",0);
   voice=new android.speech.tts.TextToSpeech(this,s->{
-   if(s==0&&voice!=null)ready=voice.setLanguage(java.util.Locale.CHINESE)>=0;
+   if(s==0&&voice!=null&&prefs!=null){
+    ready=voice.setLanguage(java.util.Locale.CHINESE)>=0;
+    if(ready)Call.settings(voice,prefs.getString("speaker",""),prefs.getInt("speed",3));
+   }
   });
-  prefs=getSharedPreferences("device",0);host=prefs.getString("host","");
+  host=prefs.getString("host","");
   try{if(!host.isEmpty()){
    Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
    c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(prefs.getString("iv",""),2)));
    c.updateAAD(host.getBytes("UTF-8"));
    token=new String(c.doFinal(Base64.decode(prefs.getString("token",""),2)),"UTF-8");
   }}catch(Exception ex){prefs.edit().clear().apply();}
-  voice.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
-   public void onStart(String id){}
-   public void onError(String id){runOnUiThread(()->{if(utter.equals(id))stopTalk();});}
-   public void onDone(String id){runOnUiThread(()->{if(live&&utter.equals(id)){utter="";listen();}});}
-  });
   page=new LinearLayout(this);page.setOrientation(1);page.setBackgroundColor(0xffffffff);
   page.setOnApplyWindowInsetsListener((v,i)->{
    int edge=Math.max(dp(14),(v.getWidth()-dp(720))/2);v.setPadding(edge,i.getSystemWindowInsetTop()+dp(2),edge,i.getSystemWindowInsetBottom()+dp(16));return i;});
   getWindow().getDecorView().setSystemUiVisibility(8208);
   setContentView(page);screen();
  }
- protected void onResume(){super.onResume();visible=true;timer.post(poll);}
- protected void onPause(){if(panel!=null)panel.dismiss();if(!recognizing)stopTalk();visible=false;timer.removeCallbacks(poll);super.onPause();}
+ protected void onResume(){super.onResume();visible=true;timer.post(poll);if(Call.active!=null)showCall();}
+ protected void onPause(){if(panel!=null)panel.dismiss();if(voice!=null)voice.stop();visible=false;timer.removeCallbacks(poll);super.onPause();}
  static final int INK=0xff17191e,IRIS=0xff1b2028,SOFT=0xfff3f5f7;
  android.graphics.drawable.GradientDrawable shape(int color,int radius){
   android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
@@ -282,7 +358,7 @@ public class Main extends Activity {
      c.drawCircle(0,0,20,p);p.setColor(-1);
      if(kind.equals("send")){
       c.drawLine(0,8,0,-8,p);c.drawLine(-7,-1,0,-8,p);c.drawLine(7,-1,0,-8,p);
-     }else if(live)c.drawRoundRect(-6,-6,6,6,2,2,p);
+     }else if(Call.active!=null)c.drawRoundRect(-6,-6,6,6,2,2,p);
      else{int[] h={3,7,10,6,3};for(int i=0;i<5;i++)c.drawLine(i*4-8,-h[i],i*4-8,h[i],p);}
    }
   }
@@ -390,6 +466,7 @@ public class Main extends Activity {
     public void afterTextChanged(android.text.Editable e){refreshVoice();}
    });
    action(bar,"语音与朗读",v->sheet("语音设置",audio));
+   action(settings,"通话音色和语速",v->voiceOptions());
    action(settings,"模型用量",v->sendText("用量报告"));
    action(bar,"团队进度",v->sendText("团队进度"));
    action(bar,"复盘最近的想法",v->sendText("主动复盘"));
@@ -410,17 +487,8 @@ public class Main extends Activity {
     if(ready&&!latest.isEmpty())voice.speak(latest.substring(0,Math.min(latest.length(),3900)),0,null,"reply");
     else status.setText("暂无回复或缺少中文语音引擎");
    });
-   action(audio,"打断",v->{if(live&&!utter.isEmpty()){utter="";voice.stop();listen();}else voice.stop();});
-   action(audio,"静音",v->stopTalk());
-   talk.setOnClickListener(v->{
-    if(live){stopTalk();return;}
-    if(loading||uploading){notice("请等待附件处理完成");return;}
-    if(!ready){status.setText("请先配置中文语音引擎");return;}
-    new android.app.AlertDialog.Builder(this).setMessage("识别结果会自动作为聊天发送，系统识别与朗读可能联网。说停止或点结束即可退出。")
-     .setNegativeButton("取消",null).setPositiveButton("开始",(d,w)->{
-      live=true;refreshVoice();listen();
-     }).show();
-   });
+   action(audio,"停止朗读",v->voice.stop());
+   talk.setOnClickListener(v->startVoice());
    action(settings,"定期提醒",v->{
     if(getSystemService(android.app.job.JobScheduler.class).getPendingJob(11)!=null){
      getSystemService(android.app.job.JobScheduler.class).cancel(11);
@@ -543,8 +611,7 @@ public class Main extends Activity {
       else if(path.equals("/control"))request("/history",new JSONObject());
       else if(path.equals("/send")){
        if(attached){uploading=false;entry.setEnabled(true);files=new JSONArray();showFiles();}
-       if(posting){posting=false;turn=res.getString("job");}
-       else if(entry.getText().toString().trim().equals(draft))entry.setText("");
+       if(entry.getText().toString().trim().equals(draft))entry.setText("");
        draft="";request("/history",new JSONObject());
       }else{
        supports=res.optInt("attachments")==1;online=res.optBoolean("modelOnline");
@@ -555,10 +622,6 @@ public class Main extends Activity {
         JSONObject m=msgs.getJSONObject(i);message(m.getString("text"),true);
         String a=m.getString("answer");if(!a.isEmpty()&&!m.getString("status").equals("working"))latest=a;message(a.isEmpty()?("queued".equals(m.optString("status"))?"等待处理…":"working".equals(m.optString("status"))?"正在思考…":m.optString("status")):a,false);
         String id=m.optString("id"),state=m.optString("status");
-        if(live&&turn.equals(id)&&!a.isEmpty()&&!state.equals("working")&&!state.equals("queued")){
-         turn="";utter=UUID.randomUUID().toString();
-         if(voice.speak(a.substring(0,Math.min(a.length(),3900)),0,null,utter)<0)stopTalk();
-        }
         if(state.equals("working")||state.equals("queued")||state.equals("waiting_node")||state.equals("dispatched"))running=true;
         if(res.optBoolean("resume")&&m.optString("text").startsWith("任务 ")&&state.matches("paused|failed|interrupted"))
          action(feed,"从检查点继续",v->control(id,"resume","复用已保存步骤，未记录的调用可能重新计费。确认继续？"));

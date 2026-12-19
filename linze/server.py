@@ -228,7 +228,10 @@ def main():
         desk.act("stop")
         server.server_close()
         worker.join(timeout=1)
-        if idx and not worker.is_alive():
+        voice_worker=getattr(rt,"voice_worker",None)
+        if voice_worker:
+            voice_worker.join(timeout=1)
+        if idx and not worker.is_alive() and not (voice_worker and voice_worker.is_alive()):
             idx.close()
 
 

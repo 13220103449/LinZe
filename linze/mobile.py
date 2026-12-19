@@ -164,6 +164,14 @@ class Devices:
                 route(c,job,goal)
                 return {"job":job}
             if path == "/history":
+                if "voiceJob" in data:
+                    job=data["voiceJob"]
+                    row=c.execute("""SELECT status,result,goal FROM jobs JOIN phonejobs ON id=job
+                        WHERE device=? AND job=? AND scope='private'""",(device[0],job)).fetchone()
+                    if not row:
+                        raise PermissionError()
+                    answer=json.loads(row[1] or "{}").get("answer") or ""
+                    return {"messages":[dict(id=job,status=row[0],text=row[2],answer=answer[:16000])]}
                 expire(c)
                 rows = c.execute("""SELECT id,goal,status,result FROM jobs WHERE scope='private'
                                     ORDER BY ts DESC, rowid DESC LIMIT 30""").fetchall()
