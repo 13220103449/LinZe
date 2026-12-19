@@ -47,7 +47,8 @@ def remember(db, scope, match, goal):
 class Router:
     metered = True
 
-    def __init__(self, primary, fast=None, expert=None, specialists=None):
+    def __init__(self, primary, fast=None, expert=None, specialists=None, local=None):
+        self.local = local
         self.specialists = specialists or {}
         self.primary, self.fast, self.expert = primary, fast, expert
 
@@ -59,6 +60,8 @@ class Router:
                     return endpoint, ROLES[role].description
         if self.expert and (mode == "deep" or "draft" in data or "revision" in data):
             return self.expert, "专家"
+        if self.local and mode=="eco" and "question" in data:
+            return self.local, "本机"
         if self.fast and ("roles" in data or ("question" in data and mode == "eco")):
             return self.fast, "快速"
         return self.primary, "主模型"

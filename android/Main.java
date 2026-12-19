@@ -22,12 +22,12 @@ public class Main extends Activity {
  ScrollView scroll;
  SharedPreferences prefs;
  String host,token,last="",draft="",event="";
- boolean busy,visible;
+ boolean busy,visible,running;
  int generation;
  final Handler timer=new Handler(Looper.getMainLooper());
  final Runnable poll=new Runnable(){public void run(){
   if(visible && token!=null && !busy)request("/history",new JSONObject());
-  if(visible)timer.postDelayed(this,5000);
+  if(visible)timer.postDelayed(this,running?1200:5000);
  }};
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
  TextView label(LinearLayout p,String value,int size){
@@ -40,7 +40,7 @@ public class Main extends Activity {
  void button(String text,View.OnClickListener fn){
   Button b=new Button(this);b.setText(text);b.setOnClickListener(fn);page.addView(b);
  }
- SecretKey key() throws Exception{
+ static SecretKey key() throws Exception{
   KeyStore k=KeyStore.getInstance("AndroidKeyStore");k.load(null);
   if(!k.containsAlias("phone")){
    KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");
@@ -56,8 +56,25 @@ public class Main extends Activity {
    .putString("token",Base64.encodeToString(c.doFinal(t.getBytes("UTF-8")),2)).commit())throw new IOException();
   token=t;
  }
+ android.speech.tts.TextToSpeech voice;
+ boolean ready;
+ String latest="";
+ protected void onActivityResult(int request,int result,android.content.Intent data){
+  super.onActivityResult(request,result,data);
+  if(request==41 && result==RESULT_OK && data!=null && token!=null){
+   java.util.ArrayList<String> words=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+   if(words!=null&&!words.isEmpty())entry.append(words.get(0));
+  }
+ }
+ protected void onDestroy(){
+  if(voice!=null)voice.shutdown();
+  super.onDestroy();
+ }
  public void onCreate(Bundle b){
   super.onCreate(b);
+  voice=new android.speech.tts.TextToSpeech(this,s->{
+   if(s==0&&voice!=null)ready=voice.setLanguage(java.util.Locale.CHINESE)>=0;
+  });
   prefs=getSharedPreferences("device",0);host=prefs.getString("host","");
   try{if(!host.isEmpty()){
    Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
@@ -102,8 +119,50 @@ public class Main extends Activity {
     if(!text.equals(draft)){draft=text;event=UUID.randomUUID().toString();}
     try{request("/send",new JSONObject().put("text",text).put("event",event));}catch(Exception ignored){}
    });
-   button("断开本机连接",v->{generation++;busy=false;token=null;draft="";prefs.edit().clear().apply();screen();});
+   LinearLayout bar=new LinearLayout(this);page.addView(bar);
+   action(bar,"用量",v->sendText("用量报告"));
+   action(bar,"进度",v->sendText("团队进度"));
+   action(bar,"复盘",v->sendText("主动复盘"));
+   action(bar,"截图",v->{if(!busy)request("/frame",new JSONObject());});
+   action(bar,"停止",v->control("","stop","停止所有私人分区排队和运行中的任务？已发出的请求可能继续计费。"));
+   LinearLayout audio=new LinearLayout(this);page.addView(audio);
+   action(audio,"语音输入",v->{
+    try{startActivityForResult(new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,"free_form")
+     .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
+     .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,"zh-CN"),41);}
+    catch(Exception e){status.setText("未找到系统语音输入");}
+   });
+   action(audio,"朗读",v->{
+    if(ready&&!latest.isEmpty())voice.speak(latest.substring(0,Math.min(latest.length(),3900)),0,null,"reply");
+    else status.setText("暂无回复或缺少中文语音引擎");
+   });
+   action(audio,"静音",v->voice.stop());
+   action(audio,"提醒",v->{
+    if(getSystemService(android.app.job.JobScheduler.class).getPendingJob(11)!=null){
+     getSystemService(android.app.job.JobScheduler.class).cancel(11);
+     status.setText("后台检查已关闭");return;
+    }
+    if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},3);
+    getSystemService(android.app.job.JobScheduler.class).schedule(new android.app.job.JobInfo.Builder(11,
+      new android.content.ComponentName(this,Updates.class)).setRequiredNetworkType(1).setPeriodic(900000L).build());
+    status.setText("已安排定期检查，提醒取决于系统权限和省电策略");
+   });
+   button("断开本机连接",v->{getSystemService(android.app.job.JobScheduler.class).cancel(11);voice.stop();latest="";generation++;busy=false;token=null;draft="";prefs.edit().clear().apply();screen();});
   }
+ }
+ void action(LinearLayout parent,String name,View.OnClickListener fn){
+  Button b=new Button(this);b.setText(name);b.setOnClickListener(fn);parent.addView(b);
+ }
+ void sendText(String text){
+  if(busy)return;
+  try{request("/send",new JSONObject().put("text",text).put("event",UUID.randomUUID().toString()));}catch(Exception ignored){}
+ }
+ void control(String id,String op,String message){
+  new android.app.AlertDialog.Builder(this).setMessage(message).setNegativeButton("返回",null)
+   .setPositiveButton("确定",(d,w)->{
+    if(!busy)try{request("/control",new JSONObject().put("job",id).put("action",op));}catch(Exception ignored){}
+   }).show();
  }
  void request(String path,JSONObject body){
   busy=true;int g=generation;String address=host+path,auth=token;
@@ -125,16 +184,43 @@ public class Main extends Activity {
      if(g!=generation||isDestroyed())return;busy=false;
      try{
       if(path.equals("/pair")){save(res.getString("token"));screen();request("/history",new JSONObject());}
+      else if(path.equals("/frame")){
+       byte[] raw=Base64.decode(res.getString("image"),2);
+       if(raw.length==0){status.setText("电脑端尚未分享截图或已失效");return;}
+       ImageView image=new ImageView(this);
+       image.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(raw,0,raw.length));
+       android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setView(image).setPositiveButton("关闭",null).create();
+       dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
+      }
+      else if(path.equals("/control"))request("/history",new JSONObject());
       else if(path.equals("/send")){
        if(entry.getText().toString().trim().equals(draft))entry.setText("");
        draft="";request("/history",new JSONObject());
       }else{
        JSONArray msgs=res.getJSONArray("messages");status.setText("已连接 · 最近 30 条私人对话");
-       if(last.equals(msgs.toString()))return;last=msgs.toString();feed.removeAllViews();
+       if(last.equals(res.toString()))return;last=res.toString();feed.removeAllViews();running=false;latest="";
        if(msgs.length()==0)label(feed,"你好，我是林泽。",18);
        for(int i=0;i<msgs.length();i++){
         JSONObject m=msgs.getJSONObject(i);label(feed,"我   "+m.getString("text"),16).setBackgroundColor(0xffdcebe2);
-        String a=m.getString("answer");label(feed,"林泽   "+(a.isEmpty()?m.getString("status"):a),16).setTextIsSelectable(true);
+        String a=m.getString("answer");if(!a.isEmpty()&&!m.getString("status").equals("working"))latest=a;label(feed,"林泽   "+(a.isEmpty()?m.getString("status"):a),16).setTextIsSelectable(true);
+        String id=m.optString("id"),state=m.optString("status");
+        if(state.equals("working")||state.equals("queued"))running=true;
+        if(res.optBoolean("controls") && (state.equals("queued")||state.equals("working")||state.equals("held"))){
+         label(feed,m.optString("progress"),13);
+         LinearLayout row=new LinearLayout(this);feed.addView(row);
+         if(state.equals("queued"))action(row,"暂缓",v->control(id,"hold","暂缓这条排队任务？"));
+         if(state.equals("held"))action(row,"继续",v->control(id,"release","恢复排队？"));
+         if(state.equals("working")&&m.optString("text").startsWith("任务 "))action(row,"暂停",v->control(id,"pause","在调用边界暂停？可在网页端继续。"));
+         action(row,"取消",v->control(id,"cancel","取消这个任务？已发出的请求无法撤回。"));
+        }
+       }
+       JSONArray pending=res.optJSONArray("pending");
+       if(pending!=null)for(int j=0;j<pending.length();j++){
+        JSONObject item=pending.getJSONObject(j);String id=item.getString("id");
+        label(feed,"建议记住 · "+item.getString("name")+" = "+item.getString("value"),15);
+        LinearLayout row=new LinearLayout(this);feed.addView(row);
+        action(row,"确认",v->sendText("确认记忆 "+id));
+        action(row,"忽略",v->sendText("忽略记忆 "+id));
        }
        scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
       }

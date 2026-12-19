@@ -77,7 +77,7 @@ def make_server(rt, desk, port=0):
                     < size
                     < (
                         2850000
-                        if self.path in ("/v1/plugin-preview", "/v1/plugin-install")
+                        if self.path in ("/v1/plugin-preview", "/v1/plugin-install","/v1/share-frame")
                         else 100000
                     )
                 ):
@@ -102,6 +102,8 @@ def make_server(rt, desk, port=0):
                 else:
                     actions = {
                         "state": rt.state,
+                        "share-frame": lambda scope,image: rt.devices.share(scope,image),
+                        "emergency": lambda scope,enabled: rt.emergency(scope,enabled,desk),
                         "plugin-preview": lambda scope, data: inspect_package(data),
                         "plugin-install": rt.plugins.install,
                         "plugin-change": rt.plugins.change,
@@ -188,7 +190,8 @@ def main():
                 specialists[role] = from_env(prefix)
         model = Router(from_env(),
                        from_env("LINZE_FAST_") if os.getenv("LINZE_FAST_URL") else None,
-                       from_env("LINZE_EXPERT_") if os.getenv("LINZE_EXPERT_URL") else None, specialists)
+                       from_env("LINZE_EXPERT_") if os.getenv("LINZE_EXPERT_URL") else None, specialists,
+                       local=from_env("LINZE_LOCAL_") if os.getenv("LINZE_LOCAL_URL") else None)
     rt = Runtime(ledger, model, sources)
     threading.Thread(target=rt.radar.loop, args=(rt.stop,), daemon=True).start()
     desk = Workbench(args.host_allow, args.test_desktop)

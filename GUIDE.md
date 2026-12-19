@@ -1,6 +1,6 @@
 # 林泽 · 安装与使用指南
 
-[返回项目首页](README.md)
+[返回项目首页](README.md) · [0.11 新功能、手机接口与预算](releases/v0.11.0a1/NOTES.md)
 
 [v0.10 使用与升级说明](releases/v0.10.0a1/NOTES.md)
 

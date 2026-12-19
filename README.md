@@ -6,11 +6,14 @@
 
 林泽是一个可独立部署的开源个人 AI 助手。你只跟林泽对话，由它记下线索、分配任务，帮你找回上次做到哪儿。
 
-[**下载服务端**](https://github.com/13220103449/LinZe/releases/download/v0.10.0a1/linze.pyz)　·　[安卓测试版](https://github.com/13220103449/LinZe/releases/download/v0.10.0a1/LinZe-0.9.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
+[**下载服务端**](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.11.0a1/linze.pyz)　·　[安卓测试版](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.11.0a1/LinZe-0.11.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
 
 [![构建检查](https://github.com/13220103449/LinZe/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/13220103449/LinZe/actions/workflows/check.yml)　[![License](https://img.shields.io/badge/license-Apache_2.0-165654)](LICENSE)　![Python](https://img.shields.io/badge/Python-3.10%2B-165654)
 
 </div>
+
+> **[0.11 预览版 · 从一句“我喜欢”开始](releases/v0.11.0a1/NOTES.md)**
+> 让林泽先提出记忆建议，由你决定是否保存。现在还可以在手机上确认记忆、查看任务进度，在电脑上为模型设置每月预算。
 
 ## 如果你今晚只有十分钟
 
@@ -30,7 +33,7 @@
 
 [![林泽网页工作台实拍，阅读与网站角色分别列出任务，右侧显示本次使用 0 Token](docs/workspace.jpg)](docs/workspace.jpg)
 
-*网页端实际截图 · 本地预演 · 点击放大。此时没有调用模型，也没有创建网站。*
+*0.10 网页端实际截图 · 本地预演 · 点击放大。此时没有调用模型，也没有创建网站。*
 
 **阅读助手**先整理读者会问的问题，标出需要引用的原文。**网站助手**列出页面实现步骤、谁能看到笔记、怎么验收和回退。两个角色由同一个林泽调度，你可以输入 `团队进度` 查看最近的任务。
 
@@ -50,7 +53,7 @@
 
 ## 在自己的电脑上试一试
 
-**服务端 v0.10.0a1 · Alpha**　准备 Python 3.10 或更新版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/releases/download/v0.10.0a1/linze.pyz)，在下载目录执行以下命令。
+**服务端 v0.11.0a1 · Alpha**　准备 Python 3.10 或更新版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.11.0a1/linze.pyz)，在下载目录执行以下命令。
 
 ```sh
 python linze.pyz serve --data ./trial
@@ -61,7 +64,7 @@ python linze.pyz serve --data ./trial
 <details>
 <summary><strong>想在 Android 手机上用？</strong></summary>
 
-下载 [Android v0.9.0a1 测试签名 APK](https://github.com/13220103449/LinZe/releases/download/v0.10.0a1/LinZe-0.9.0a1.apk)。它沿用现有手机接口，需要连接运行中的服务端，尚待真机联调。
+下载 [Android v0.11.0a1 测试签名 APK](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.11.0a1/LinZe-0.11.0a1.apk)。可与旧版并存，需重新配对，新增控制和截图接口见 [手机说明](releases/v0.11.0a1/NOTES.md#手机与急停)，需要连接运行中的服务端，尚待真机联调。
 
 先按 [安卓配对指南](GUIDE.md#安卓配对) 配置 HTTPS 手机接口，再到私人分区的「通讯」生成五分钟有效的配对码。管理端请保留在本机。
 

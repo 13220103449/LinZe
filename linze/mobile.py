@@ -16,12 +16,21 @@ def digest(value):
 class Devices:
     def __init__(self, db):
         self.db = db
+        self.frame = None
         with db.db() as c:
             c.executescript("""
             CREATE TABLE IF NOT EXISTS phones(id TEXT PRIMARY KEY,label TEXT,secret TEXT UNIQUE,expires REAL);
             CREATE TABLE IF NOT EXISTS pairing(slot INTEGER PRIMARY KEY,code TEXT,expires REAL);
             CREATE TABLE IF NOT EXISTS phonejobs(device TEXT,event TEXT,job TEXT UNIQUE,PRIMARY KEY(device,event));
             """)
+
+    def share(self,scope,image=""):
+        if scope!="private" or len(image)>2600000 or (image and not image.startswith("/9j/")):
+            raise ValueError()
+        with self.db.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            self.frame=(time.monotonic()+60,image) if image else None
+        return {"ok":True}
 
     def invite(self, scope):
         if scope != "private":
@@ -54,6 +63,24 @@ class Devices:
                                (digest(key),time.time())).fetchone()
             if not device:
                 raise PermissionError()
+            if path == "/frame":
+                frame,self.frame=self.frame,None
+                return {"image":frame[1] if frame and frame[0]>time.monotonic() else ""}
+            if path == "/control":
+                job,op=data["job"],data["action"]
+                transitions={"cancel":("cancelled",("queued","working","held","paused")),
+                             "hold":("held",("queued",)), "release":("queued",("held",)),
+                             "pause":("paused",("working",))}
+                if op=="stop":
+                    c.execute("""UPDATE jobs SET status='cancelled',result=NULL WHERE scope='private'
+                        AND status IN ('queued','held','working','paused')""")
+                    return {"ok":True}
+                target,states=transitions[op]
+                row=c.execute("SELECT goal,status FROM jobs WHERE id=? AND scope='private'",(job,)).fetchone()
+                if not row or row["status"] not in states or (op=="pause" and not row["goal"].startswith("任务 ")):
+                    raise ValueError()
+                c.execute("UPDATE jobs SET status=?,result=NULL WHERE id=?",(target,job))
+                return {"ok":True}
             if path == "/send":
                 event = data["event"]
                 goal = data["text"].strip()
@@ -71,9 +98,16 @@ class Devices:
                 c.execute("INSERT INTO policy VALUES(?,'balanced')",(job,))
                 return {"job":job}
             if path == "/history":
-                rows = c.execute("""SELECT goal,status,result FROM jobs WHERE scope='private'
+                rows = c.execute("""SELECT id,goal,status,result FROM jobs WHERE scope='private'
                                     ORDER BY ts DESC, rowid DESC LIMIT 30""").fetchall()
-                return {"messages":[dict(text=r["goal"],status=r["status"],
+                events=c.execute("SELECT payload FROM log WHERE scope='private' AND kind='progress' ORDER BY seq DESC LIMIT 50")
+                progress={}
+                for event in events:
+                    item=json.loads(event[0])
+                    progress.setdefault(item.get("job"),str(item.get("role"))+" · "+str(item.get("stage")))
+                pending=[dict(r) for r in c.execute("""SELECT id,name,value FROM suggestions
+                    WHERE state='pending' ORDER BY seen DESC,ts DESC LIMIT 12""")]
+                return {"pending":pending,"controls":True,"messages":[dict(id=r["id"],progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
                     answer=(json.loads(r["result"]).get("answer") or "")[:16000] if r["result"] else "")
                     for r in rows[::-1]]}
             raise ValueError()
@@ -85,7 +119,7 @@ def mobile_server(devices, port):
             pass
 
         def do_POST(self):
-            if self.headers.get("Origin") or self.path not in ("/pair","/send","/history"):
+            if self.headers.get("Origin") or self.path not in ("/pair","/send","/history","/control","/frame"):
                 return self.send_error(403)
             try:
                 self.connection.settimeout(10)

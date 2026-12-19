@@ -13,6 +13,8 @@ with TemporaryDirectory() as temp:
         "__main__",
         "core",
         "budget",
+        "personal",
+        "limits",
         "drive",
         "connect",
         "mobile",

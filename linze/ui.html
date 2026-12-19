@@ -35,9 +35,9 @@ section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;alig
 }
 @media(max-width:1079px){body{padding:0 4% 26px}#desk{margin-top:22px}#feed{min-height:14vh}header{margin:14px 0}#quick{margin:6px 0}#talk .row{gap:6px}#due{width:136px}}
 </style>
-<header><b class="logo">林泽 <small>LINZE / 06</small></b><span id="mode"></span><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select></header>
+<header><b class="logo">林泽 <small>LINZE / 11</small></b><span id="mode"></span><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select></header>
 <nav></nav><div id="tip" role="alert"></div>
-<section id="talk"><button id="inbox" hidden></button><div id="feed"></div><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=哥">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button></div><div class="card"><textarea rows="3" id="goal" placeholder="和林泽说点什么，或输入「任务 给门店做一个销量网站」"></textarea><div class="row"><button id="mic">语音输入</button><input type="datetime-local" id="due" aria-label="计划执行时间"><button id="send" class="primary">发送 ↑</button></div></div>
+<section id="talk"><button id="inbox" hidden></button><div id="feed"></div><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=哥">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button></div><div class="card"><textarea rows="3" id="goal" placeholder="和林泽说点什么，或输入「任务 给门店做一个销量网站」"></textarea><div class="row"><button id="mic">语音输入</button><input type="datetime-local" id="due" aria-label="计划执行时间"><button id="send" class="primary">发送 ↑</button></div></div>
 <small>试试「记住 称呼=哥」「更正 称呼=小林」「回忆 称呼」。前缀“任务 ”启动派单。定时任务只在服务运行时处理。</small></section>
 <section hidden><h2>长期记忆</h2><p>按分区保存。点开历史可查看原话、修改时间并恢复版本。</p>
 <div class="row"><input id="name" placeholder="记忆名称"><input id="value" placeholder="内容"><label><input type="checkbox" id="pin">常用</label><button id="save" class="primary">记住</button></div>
@@ -45,7 +45,7 @@ section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;alig
 <section hidden><h2>技能库</h2><small>默认静默。多个触发短语用逗号分开，尽量具体。</small>
 <div class="card"><input id="triggers" placeholder="例如 亏损分析，SPC，为什么亏钱"><textarea id="method" placeholder="输入批准使用的方法，最多 700 字" maxlength="700"></textarea><button id="install">保存并建立索引</button></div>
 <div class="row"><input id="probe" placeholder="输入任务，预览会唤醒谁"><button id="preview">本地试匹配</button></div><p id="hit"></p><small>模型生成的候选方法需要批准才能再次引用。禁用后不再注入。</small><div id="skills"></div><button id="latest">最新</button><button id="older">更早的技能</button><h2>任务进度</h2><div id="events"></div></section>
-<section hidden><h2>工作现场</h2><p>默认关闭。仅在一次性测试环境启用。画面按操作刷新，点击图像会在目标位置单击。</p><div class="row"><select id="target"><option value="browser">独立浏览器</option><option value="desktop">测试桌面</option></select><button id="voicecmd">语音指令</button><button id="view">查看画面</button><button id="stop" class="stop">紧急停止</button><button id="resume">解除停止</button></div>
+<section hidden><h2>工作现场</h2><p>默认关闭。仅在一次性测试环境启用。画面按操作刷新，点击图像会在目标位置单击。</p><div class="row"><select id="target"><option value="browser">独立浏览器</option><option value="desktop">测试桌面</option></select><button id="shareFrame">分享当前截图到手机</button><button id="voicecmd">语音指令</button><button id="view">查看画面</button><button id="stop" class="stop">紧急停止</button><button id="resume">解除停止</button></div>
 <div class="row"><input id="url" placeholder="白名单 HTTPS 网址"><button id="go">打开</button><input id="text" placeholder="输入内容"><button id="type">键入</button><button id="enter">回车</button></div><img id="screen" alt=""></section>
 <section hidden><h2>主动发现</h2><p>设定你想解决的问题，林泽会从已连接的来源寻找线索。只生成草稿，不联系对方。</p>
 <div class="card"><div class="row"><input id="who" placeholder="身份，例如 咖啡店店经理"><input id="why" placeholder="目标，例如 增加企业茶歇订单"></div><div class="row"><input id="areas" placeholder="地点，如 798，酒仙桥"><input id="topics" placeholder="活动，如 开幕，放映，论坛"></div><div class="row"><label><input type="checkbox" id="active">主动发现</label><label><input type="checkbox" id="autoAI">自动分析（外部模型，每日最多 3 条）</label><button id="focusSave" class="primary">保存目标</button><button id="rescan">立即检查</button><button id="notify">允许桌面通知</button></div><small>更换目标会清空旧的机会卡片。来源由启动配置指定。</small></div>
@@ -62,7 +62,7 @@ section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;alig
 <select id="stage8"></select><button id="save8">保存想法</button><button id="clear8">清空</button></div>
 <p>我现在有 <select id="free8"><option value="0">想休息</option><option>2</option><option selected>5</option><option>15</option><option>30</option><option>120</option></select> 分钟</p>
 <div id="advice8"></div><div id="items8"></div></section>
-<aside id="desk"><h3>本次执行</h3><div id="meter">0 Token</div><div id="calls">尚无请求</div>
+<aside id="desk"><button id="haltAll" class="stop">全局急停</button><div id="monthly" style="white-space:pre-line;font-size:13px"></div><h3>本次执行</h3><div id="meter">0 Token</div><div id="calls">尚无请求</div>
 <small>任务策略 · 对下一条生效</small><select id="strategy" aria-label="用量策略"><option value="eco">省量 · 短问答</option><option selected value="balanced">均衡 · 日常工作</option><option value="deep">深度 · 多步复核</option></select>
 <small id="policyInfo"></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3>
 <label><input id="autoRead" type="checkbox"> 自动朗读新回复</label>
@@ -222,15 +222,25 @@ async function refresh(){
  for(let j of state.jobs.slice().reverse()){
  let r=JSON.parse(j.result),a=card('feed',stamp(j.ts)+' · '+j.status+'\n'+j.goal+'\n\n'+(r?.answer||'等待处理')+'\n')
  a.append(button('收为素材',()=>pickClip(j)))
- if(!r&&['working','queued'].includes(j.status))a.append(button('取消',async()=>{await api('cancel',{ident:j.id});refresh()}))
+ if((!r||r.partial)&&['working','queued','held'].includes(j.status))a.append(button('取消',async()=>{await api('cancel',{ident:j.id});refresh()}))
  if(j.goal.startsWith('任务 ')&&['paused','failed','interrupted'].includes(j.status))a.append(button('从检查点继续',async()=>{
   if(confirm('已保存步骤将复用。未确认的上次请求可能再次计费，继续？')){
    await api('resume',{ident:j.id,mode:$('strategy').value});refresh()
   }
  }))
- if(r){a.append(button('朗读',()=>speak(r.answer)),button('查看用量',()=>showUsage(r)))
+ if(r&&!r.partial){a.append(button('朗读',()=>speak(r.answer)),button('查看用量',()=>showUsage(r)))
  if(waiting.delete(j.id)&&$('autoRead').checked&&!document.hidden)speak(r.answer)
  let d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');s.textContent='查看依据与任务记录';p.textContent=JSON.stringify(r,null,2);d.append(s,p);a.append(d)}
+ }
+ $('haltAll').hidden=$('scope').value!=='private'
+ $('haltAll').textContent=state.halted?'解除全局暂停':'全局急停'
+ $('monthly').textContent=state.account||''
+ for(const x of state.pending||[]){
+  const a=card('feed','建议记住 · '+x.name+' = '+x.value+' · 提及 '+x.seen+' 次\n')
+  for(const op of ['确认','忽略'])a.append(button(op,async()=>{
+   if($('scope').value!=='private')return
+   await api('submit',{goal:op+'记忆 '+x.id});refresh()
+  }))
  }
  showUsage(JSON.parse(state.jobs[0]?.result||'null'))
  if(last)f.scrollTop=f.scrollHeight
@@ -266,6 +276,19 @@ $('voicecmd').onclick=()=>{
 async function work(action,data={}){
  let k=++cursor;let r=await api('work',{action,target:$('target').value,...data})
  if(cursor===k&&r.image)$('screen').src='data:image/jpeg;base64,'+r.image
+}
+$('shareFrame').onclick=async()=>{
+ const src=$('screen').getAttribute('src')||''
+ if(!src.startsWith('data:image/jpeg;base64,')||$('scope').value!=='private')return alert('请先在私人分区查看画面')
+ if(confirm('所有已配对设备都能领取这张截图，限一次，60 秒后失效。确认没有敏感内容？')){
+  await api('share-frame',{image:src.split(',')[1]});$('tip').textContent='已分享，请在手机点击截图'
+ }
+}
+$('haltAll').onclick=async()=>{
+ const enabled=!state.halted
+ if(confirm(enabled?'取消所有分区的运行中和排队任务，暂停调度及新模型请求？已发出的请求无法撤回。':'恢复调度？暂停期间新提交的任务会开始运行。工作现场需另行解锁。')){
+  await api('emergency',{enabled});refresh()
+ }
 }
 $('target').onchange=()=>{cursor++;$('screen').removeAttribute('src')}
 $('view').onclick=()=>work('view');$('go').onclick=()=>work('open',{url:$('url').value})

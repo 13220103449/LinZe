@@ -85,6 +85,7 @@ class Ledger:
         expires=None,
         expected=None,
         forget=False,
+        suggestion=None,
     ):
         name = norm(name)
         value = value.strip()
@@ -111,6 +112,12 @@ class Ledger:
                 raise ValueError("version conflict")
             if forget and not old:
                 raise ValueError("unknown fact")
+            if suggestion is not None:
+                if scope != "private" or not con.execute(
+                    "UPDATE suggestions SET state='accepted' WHERE id=? AND name=? AND value=? AND state='pending'",
+                    (suggestion,name,value)
+                ).rowcount:
+                    raise ValueError("stale suggestion")
             ts = now()
             src = con.execute(
                 "INSERT INTO log VALUES(NULL,?,?,?,?)",

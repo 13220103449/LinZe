@@ -1,4 +1,8 @@
 import json
+import time
+from .provider import preview
+from .personal import Personal
+from .limits import Accounts, blocked
 import re
 import threading
 from datetime import datetime, timezone
@@ -21,7 +25,9 @@ class Runtime:
         self.db = ledger
         self.projects = Projects(ledger)
         self.journal = Journal(ledger)
-        self.radar = Radar(ledger, sources, model)
+        self.accounts = Accounts(ledger)
+        self.personal = Personal(ledger)
+        self.radar = Radar(ledger, sources, self.accounts.wrap(model,"机会分析"))
         self.router = Router(ledger)
         self.plugins = Plugins(ledger, self.router)
         self.radar.hint = self.plugins.hint
@@ -31,7 +37,7 @@ class Runtime:
             c.execute(
                 "CREATE TABLE IF NOT EXISTS policy(job TEXT PRIMARY KEY, mode TEXT NOT NULL)"
             )
-            c.execute("UPDATE jobs SET status='interrupted' WHERE status='working'")
+            c.execute("UPDATE jobs SET status='interrupted',result=NULL WHERE status='working'")
 
     def submit(self, scope, goal, due=None, mode="balanced"):
         if mode not in POLICIES:
@@ -58,15 +64,28 @@ class Runtime:
             raise ValueError("Live model required")
         return self.journal.resume(scope, ident, mode)
 
+    def emergency(self,scope,enabled,desk):
+        if scope!="private" or type(enabled) is not bool:
+            raise ValueError()
+        with self.db.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("UPDATE interlock SET halted=?",(int(enabled),))
+            if enabled:
+                c.execute("UPDATE jobs SET status='cancelled',result=NULL WHERE status IN ('working','queued','held')")
+        if enabled and desk:
+            desk.act("stop")
+        return {"halted":enabled}
+
     def cancel(self, ident):
         with self.db.db() as c:
             c.execute(
-                "UPDATE jobs SET status='cancelled' WHERE id=? AND status IN ('queued','working')",
+                "UPDATE jobs SET status='cancelled',result=NULL WHERE id=? AND status IN ('queued','working','held')",
                 (ident,),
             )
 
     def state(self, scope, catalog=False, before=None):
         with self.db.db() as c:
+            halted=bool(c.execute("SELECT halted FROM interlock").fetchone()[0])
             jobs = [
                 dict(x)
                 for x in c.execute(
@@ -86,7 +105,9 @@ class Runtime:
                 else []
             )
         return dict(
-            jobs=jobs,
+            jobs=jobs,halted=halted,
+            pending=self.personal.pending() if scope=="private" else [],
+            account=self.accounts.report() if scope=="private" else "",
             skills=skills,
             memories=[dict(m, category=classify(m["name"])) for m in self.db.recall(scope, limit=200)],
             events=self.db.logs(scope, "progress", 40),
@@ -171,6 +192,8 @@ class Runtime:
     def tick(self):
         with self.db.db() as c:
             c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT halted FROM interlock").fetchone()[0]:
+                return False
             row = c.execute(
                 "SELECT * FROM jobs WHERE status='queued' AND due<=? ORDER BY due LIMIT 1",
                 (now(),),
@@ -182,7 +205,7 @@ class Runtime:
 
             mode = c.execute("SELECT mode FROM policy WHERE job=?", (ident,)).fetchone()
         mode = mode[0] if mode else "balanced"
-        meter = Meter(self.model, mode)
+        meter = Meter(self.accounts.wrap(self.model), mode)
 
         def check():
             with self.db.db() as c:
@@ -216,8 +239,17 @@ class Runtime:
                 data["context"]["skills"] = methods
                 if methods:
                     match.update(role_match, loaded=True)
-            reply = (self.journal.step(ident,meter,system,data)
-                     if goal.startswith("任务 ") else meter(system,data))
+            def partial(text):
+                check()
+                with self.db.db() as c:
+                    c.execute("UPDATE jobs SET result=? WHERE id=? AND status='working'",
+                              (json.dumps({"answer":text,"partial":True},ensure_ascii=False),ident))
+            token = preview.set(partial)
+            try:
+                reply = (self.journal.step(ident,meter,system,data)
+                         if goal.startswith("任务 ") else meter(system,data))
+            finally:
+                preview.reset(token)
             check()
             return reply
 
@@ -228,11 +260,18 @@ class Runtime:
             m = re.fullmatch(
                 r"(记住|更正|以后记住)[：: ]*([^=：:]{1,96})[=：:](.+)", goal, re.S
             )
-            if m:
+            local_answer = self.personal.command(goal,self.accounts) if scope=="private" else None
+            if scope!="private" and goal in ("待确认记忆","今日日程","主动复盘","本周简报","用量报告"):
+                result = dict(status="recalled",answer="请在私人分区使用。")
+            elif local_answer is not None:
+                result = dict(status="recalled",answer=local_answer)
+            elif m:
                 result = remember(self.db,scope,m,goal)
             elif scope == "private" and goal == "查看外援":
                 result = dict(status="recalled",answer="本机识别到的应用 · "+("、".join(installed()) or "无")+"。自动协作需要另行配置快捷指令。")
             elif scope == "private" and goal.startswith("协作 "):
+                if blocked(goal):
+                    raise Pause("命中仅本地规则，未调用外援。")
                 result = consult(goal[3:])
             elif goal == "团队进度":
                 with self.db.db() as c:
@@ -302,8 +341,12 @@ class Runtime:
                     if result["status"] == "completed":
                         candidate = "；".join(t["brief"] for t in result["tasks"])[:700]
                 elif self.model:
-                    packet = pack(goal, refs, skills, self.recent(scope), mode)
-                    refs = packet["facts"]
+                    profile = self.personal.context(goal) if scope=="private" else []
+                    ids = {f["id"] for f in profile}
+                    packet = pack(goal, [f for f in refs if f["id"] not in ids], skills, self.recent(scope), mode)
+                    if profile:
+                        packet["owner_background"] = profile
+                    refs = packet["facts"] + profile
                     if skills and not packet["approved_methods"]:
                         raise Pause(
                             "技能无法放入当前上下文预算，请缩短技能或改用更高预算。"
@@ -353,12 +396,21 @@ class Runtime:
                 )
         if changed:
             try:
+                if scope=="private":
+                    self.personal.observe(goal,ident)
                 self.projects.capture(scope, ident, goal)
             except Exception:
                 self.db.log(scope, "capture_error", {"job":ident})
         return True
 
     def loop(self):
+        review_at = 0
         while not self.stop.is_set():
             if not self.tick():
+                if time.monotonic() >= review_at:
+                    review_at = time.monotonic()+1800
+                    try:
+                        self.personal.weekly()
+                    except Exception:
+                        self.db.log("private","weekly_error",{})
                 self.stop.wait(0.3)
