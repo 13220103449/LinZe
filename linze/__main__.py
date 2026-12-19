@@ -8,6 +8,9 @@ from linze.provider import from_env
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     if sys.argv[1:2] == ["vault"]:
         from linze.vault import main as vault
         del sys.argv[1]
@@ -33,8 +36,6 @@ def main():
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--mode", choices=POLICIES, default="balanced")
     args = parser.parse_args()
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
     try:
         goal = args.goal or input("林泽 › ")
 
