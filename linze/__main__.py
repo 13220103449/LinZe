@@ -8,6 +8,10 @@ from linze.provider import from_env
 
 
 def main():
+    if sys.argv[1:2] == ["vault"]:
+        from linze.vault import main as vault
+        del sys.argv[1]
+        return vault()
     if sys.argv[1:2] == ["node"]:
         from linze.nodes import main as node
         del sys.argv[1]

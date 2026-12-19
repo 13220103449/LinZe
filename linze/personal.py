@@ -44,17 +44,26 @@ class Personal:
                 result.append(fact)
         return result
 
-    def observe(self,goal,job):
+    def observe(self,goal,job,suggestion=None):
         if blocked(goal) or os.getenv("LINZE_SUGGEST","1")=="0":
             return
         m=re.fullmatch(r"我(喜欢|更喜欢|希望你|决定|目前在|的目标是)([^。！？?\n]{2,120})[。！]?",goal)
-        if not m:
+        if m:
+            key={"希望你":"沟通偏好","决定":"近期重点","目前在":"当前状态","的目标是":"长期目标"}.get(m[1],"偏好")
+            value=m[2].strip()
+        elif isinstance(suggestion,dict) and suggestion.get("name") in ("职业","偏好","沟通偏好","长期目标"):
+            key,value=suggestion["name"],suggestion.get("value")
+            if not isinstance(value,str) or not value.isprintable() or value not in goal or not 2<=len(value)<=120:
+                return
+            value=value.strip()
+        else:
             return
-        key={"希望你":"沟通偏好","决定":"近期重点","目前在":"当前状态","的目标是":"长期目标"}.get(m[1],"偏好")
+        if not value:
+            return
         with self.db.db() as c:
             c.execute("""INSERT INTO suggestions VALUES(NULL,?,?,1,?,'pending',?)
                 ON CONFLICT(name,value) DO UPDATE SET seen=seen+1,source=excluded.source,ts=excluded.ts
-                WHERE state='pending' AND source<>excluded.source""",(key,m[2].strip(),job,now()))
+                WHERE state='pending' AND source<>excluded.source""",(key,value,job,now()))
 
     def pending(self):
         with self.db.db() as c:
@@ -107,6 +116,8 @@ class Personal:
         return "\n".join(str(e)[:160] for e in events[:30]) or "今天没有日程。"
 
     def command(self,goal,accounts):
+        if goal=="每日成本":
+            return accounts.daily_report()
         if goal=="用量报告":
             return accounts.report()
         if goal in ("今日日程","今天有什么安排","今天有什么安排？","今天的日程"):

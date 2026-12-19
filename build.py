@@ -19,6 +19,8 @@ with TemporaryDirectory() as temp:
         "connect",
         "mobile",
         "nodes",
+        "planner",
+        "vault",
         "hub",
         "echo",
         "projects",

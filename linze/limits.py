@@ -34,6 +34,16 @@ class Accounts:
         if min(self.daily,self.monthly,self.money,self.role_limit,self.rate)<0 or (self.money and not self.rate):
             raise ValueError("Budget needs nonnegative limits and a positive rate for currency caps")
 
+    def daily_report(self):
+        with self.db.db() as c:
+            rows=c.execute("""SELECT day,sum(tokens),sum(cost),count(*),sum(state='reserved')
+                FROM charges GROUP BY day ORDER BY day DESC LIMIT 14""").fetchall()
+        lines=[]
+        for day,tokens,cost,count,held in rows:
+            price=f" · 估算 ¥{cost/1e6:.4f}" if self.rate else ""
+            lines.append(f"{day} · {tokens} Token · {count} 次 · 未结算 {held} 次"+price)
+        return "\n".join(lines) or "暂无调用记录"
+
     def report(self):
         day=datetime.now().date().isoformat()
         with self.db.db() as c:

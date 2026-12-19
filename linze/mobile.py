@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
 from .memory import now
+from .vault import protect
 from .nodes import Fleet,route,expire
 
 
@@ -87,7 +88,7 @@ class Devices:
                 return {"ok":True}
             if path == "/send":
                 event = data["event"]
-                goal = data["text"].strip()
+                goal = protect(data["text"].strip())
                 if not 0 < len(event) <= 80 or not 0 < len(goal) <= 12000:
                     raise ValueError()
                 old = c.execute("SELECT job,goal FROM phonejobs JOIN jobs ON job=jobs.id WHERE device=? AND event=?",

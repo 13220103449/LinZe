@@ -10,6 +10,7 @@ import time
 from uuid import uuid4
 
 from .memory import now
+from .vault import secret as credential,protect
 
 
 class Hub:
@@ -17,6 +18,8 @@ class Hub:
         self.rt = rt
         self.owners = owners
         self.status = {}
+        self.started = now()
+        self.last_sent = {}
         with rt.db.db() as c:
             c.execute("""CREATE TABLE IF NOT EXISTS inbox(
                 channel TEXT, sender TEXT, event TEXT, job TEXT UNIQUE,
@@ -35,7 +38,7 @@ class Hub:
             job = uuid4().hex
             c.execute("INSERT INTO inbox VALUES(?,?,?,?,'waiting')", (channel, sender, str(event), job))
             c.execute("INSERT INTO jobs VALUES(?,?,?,'queued',NULL,?,?)",
-                      (job, "private", text.strip(), now(), now()))
+                      (job, "private", protect(text.strip()), now(), now()))
             c.execute("INSERT INTO policy VALUES(?,?)", (job, "balanced"))
             return job
 
@@ -49,12 +52,12 @@ class Hub:
                                  ON jobs.id=inbox.job WHERE jobs.id=?""", (job,)).fetchone()
             if not row or row["delivery"] != "waiting":
                 return
-            if row["result"] or row["status"] in ("cancelled", "interrupted") or time.monotonic() >= end:
+            if (row["result"] and row["status"]!="working") or row["status"] in ("cancelled", "interrupted") or time.monotonic() >= end:
                 with self.rt.db.db() as c:
                     if not c.execute("UPDATE inbox SET delivery='sending' WHERE job=? AND delivery='waiting'",
                                      (job,)).rowcount:
                         return
-                msg = json.loads(row["result"])["answer"] if row["result"] else (
+                msg = json.loads(row["result"])["answer"] if row["result"] and row["status"]!="working" else (
                     f"任务 {job[:8]} · {row['status']}，请在林泽查看。")
                 return msg if len(msg) <= 1200 else msg[:1160] + "…完整内容见林泽。"
             if self.rt.stop.wait(.25):
@@ -62,7 +65,9 @@ class Hub:
 
     def mark(self, job, state):
         with self.rt.db.db() as c:
-            c.execute("UPDATE inbox SET delivery=? WHERE job=?", (state, job))
+            if c.execute("UPDATE inbox SET delivery=? WHERE job=? AND delivery='sending'", (state, job)).rowcount and state=="sent":
+                channel=c.execute("SELECT channel FROM inbox WHERE job=?",(job,)).fetchone()[0]
+                self.last_sent[channel]=now()
 
     def deliver(self, job, send):
         text = self.answer(job)
@@ -78,14 +83,24 @@ class Hub:
         with self.rt.db.db() as c:
             rows = c.execute("""SELECT channel,delivery,status,substr(job,1,8) AS id
                 FROM inbox JOIN jobs ON jobs.id=inbox.job ORDER BY jobs.ts DESC LIMIT 15""")
-            return dict(channels=dict(self.status), messages=[dict(r) for r in rows])
+            health={}
+            for channel in self.owners:
+                last,pending,stale,unknown=c.execute("""SELECT max(ts),
+                    count(case when delivery in ('waiting','sending') then 1 end),
+                    count(case when delivery in ('waiting','sending') and
+                      julianday(ts)<julianday('now','-5 minutes') then 1 end),
+                    count(case when delivery='unconfirmed' then 1 end)
+                    FROM inbox JOIN jobs ON job=id WHERE channel=?""",(channel,)).fetchone()
+                health[channel]=dict(started=self.started,last=last,sent=self.last_sent.get(channel),
+                                     pending=pending,stale=stale,unknown=unknown)
+            return dict(channels=dict(self.status),health=health,messages=[dict(r) for r in rows])
 
 
 def feishu(h):
     import lark_oapi as lark
     from lark_oapi.api.im.v1 import ReplyMessageRequest, ReplyMessageRequestBody
 
-    app, secret = os.environ["FEISHU_APP_ID"], os.environ["FEISHU_APP_SECRET"]
+    app, secret = os.environ["FEISHU_APP_ID"], credential("FEISHU_APP_SECRET")
     client = lark.Client.builder().app_id(app).app_secret(secret).build()
 
     def handle(data):
@@ -129,14 +144,14 @@ def qq(h):
                 h.mark(job, "sent")
 
     Bot(intents=botpy.Intents(public_messages=True)).run(
-        appid=os.environ["QQ_APP_ID"], secret=os.environ["QQ_SECRET"])
+        appid=os.environ["QQ_APP_ID"], secret=credential("QQ_SECRET"))
 
 
 def ilink(action, **data):
     conn = http.client.HTTPSConnection("ilinkai.weixin.qq.com", timeout=55)
     try:
         data["base_info"] = {"channel_version": "3.0.0-beta-1"}
-        headers = {"Authorization": "Bearer " + os.environ["WEIXIN_TOKEN"],
+        headers = {"Authorization": "Bearer " + credential("WEIXIN_TOKEN"),
                    "AuthorizationType": "ilink_bot_token", "Content-Type": "application/json",
                    "iLink-App-Id": "bot", "iLink-App-ClientVersion": str(3 << 16),
                    "X-WECHAT-UIN": base64.b64encode(str(secrets.randbits(32)).encode()).decode()}

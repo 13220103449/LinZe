@@ -55,6 +55,9 @@ def from_env(prefix="LINZE_"):
     url, key, name = (
         os.getenv(prefix + k, "").strip() for k in ("URL", "KEY", "MODEL")
     )
+    if key=="@vault":
+        from .vault import secret
+        key=secret(prefix+"KEY")
     target = urlsplit(url)
     local = prefix=="LINZE_LOCAL_" and target.hostname in ("localhost","127.0.0.1","::1")
     if (

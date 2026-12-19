@@ -6,11 +6,14 @@
 
 林泽是一个可独立部署的开源个人 AI 助手。你只跟林泽对话，由它记下线索、分配任务，帮你找回上次做到哪儿。
 
-[**下载服务端**](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.12.0a1/linze.pyz)　·　[安卓测试版](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.11.0a1/LinZe-0.11.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
+[**下载服务端**](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.13.0a1/linze.pyz)　·　[安卓测试版](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.11.0a1/LinZe-0.11.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
 
 [![构建检查](https://github.com/13220103449/LinZe/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/13220103449/LinZe/actions/workflows/check.yml)　[![License](https://img.shields.io/badge/license-Apache_2.0-165654)](LICENSE)　![Python](https://img.shields.io/badge/Python-3.10%2B-165654)
 
 </div>
+
+> **[0.13 预览 · 每天八点，让林泽帮你记着](releases/v0.13.0a1/NOTES.md)**
+> 试试「每天 08:00 提醒 查看日程」。计划、到期清单和执行记录都可以在私人会话里查看。
 
 > **[0.12 预览 · 在手机上把草稿送到 Mac](releases/v0.12.0a1/NOTES.md)**
 > 配对电脑后试试「设备 Mini 保存草稿 海边的邮局关门了」。同一个便携程序也能在自备云电脑或 U 盘里启动 CLI。
@@ -56,7 +59,7 @@
 
 ## 在自己的电脑上试一试
 
-**服务端 v0.12.0a1 · Alpha**　准备 Python 3.10 或更新版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.12.0a1/linze.pyz)，在下载目录执行以下命令。
+**服务端 v0.13.0a1 · Alpha**　准备 Python 3.10 或更新版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.13.0a1/linze.pyz)，在下载目录执行以下命令。
 
 ```sh
 python linze.pyz serve --data ./trial

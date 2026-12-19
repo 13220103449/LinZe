@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, ProxyHandler
 
 from .memory import now
+from . import planner
 from .provider import NoRedirect
 
 ACTIONS = ("状态", "保存草稿", "打开计算器")
@@ -39,6 +40,12 @@ def expire(c):
 
 
 def route(c,job,goal):
+    if goal in planner.COMMANDS or goal.startswith(("每天 ","定时 ","取消计划 ")):
+        try:
+            answer=planner.command(c,goal,planner.datetime.now(planner.CN))
+        except (ValueError,OverflowError,IndexError):
+            return finish(c,job,"rejected","示例：每天 08:00 提醒 查看简报，或定时 0 8 * * 1-5 任务 整理工作重点")
+        return finish(c,job,"recalled",answer)
     if goal.startswith("追加 "):
         match=re.fullmatch(r"追加 ([0-9a-f]{8,32}) (.+)",goal,re.S)
         if not match:
@@ -71,7 +78,16 @@ def route(c,job,goal):
         return finish(c,job,"rejected","请检查设备指令和敏感信息。")
     name,action=parts[1:3]
     text=parts[3] if len(parts)==4 else ""
-    node=c.execute("SELECT id,caps FROM nodes WHERE name=? AND expires>?",(name,time.time())).fetchone()
+    if name=="自动":
+        if action not in ACTIONS:
+            return finish(c,job,"rejected","无法识别动作")
+        node=c.execute("""SELECT n.id,n.caps FROM nodes n WHERE n.expires>? AND n.seen>?
+          AND instr(' '||n.caps||' ',?)>0 ORDER BY
+          (SELECT count(*) FROM dispatch d JOIN jobs j ON j.id=d.job WHERE d.node=n.id
+          AND j.status IN ('waiting_node','dispatched')),n.seen DESC,n.name LIMIT 1""",
+          (time.time(),time.time()-40," "+action+" ")).fetchone()
+    else:
+        node=c.execute("SELECT id,caps FROM nodes WHERE name=? AND expires>?",(name,time.time())).fetchone()
     if (not node or action not in node[1].split() or (action=="保存草稿")!=bool(text)
             or c.execute("SELECT halted FROM interlock").fetchone()[0]):
         return finish(c,job,"rejected","设备未配对、动作未授权、参数错误或全局暂停。")
@@ -103,7 +119,7 @@ class Fleet:
                 for row in c.execute("SELECT job FROM dispatch JOIN jobs ON job=id WHERE node=? AND status='waiting_node'",(revoke,)).fetchall():
                     finish(c,row[0],"cancelled","配对已撤销。")
             if name:
-                if not re.fullmatch(r"[\w-]{1,32}",name):
+                if name=="自动" or not re.fullmatch(r"[\w-]{1,32}",name):
                     raise ValueError()
                 if c.execute("SELECT 1 FROM nodes WHERE name=? AND expires>?",(name,time.time())).fetchone():
                     raise ValueError("revoke old pairing first")
