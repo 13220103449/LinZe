@@ -8,6 +8,7 @@ import re
 import time
 from contextvars import ContextVar
 
+pictures = ContextVar("pictures",default=())
 preview = ContextVar("reply_preview",default=None)
 
 
@@ -87,6 +88,10 @@ def from_env(prefix="LINZE_"):
                 },
             ],
         }
+        if pictures.get():
+            msg=body["messages"][1]
+            msg["content"]=[{"type":"text","text":msg["content"]}]+[
+                {"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+b}} for b in pictures.get()]
         if cap is not None:
             body["max_tokens"] = cap
         show = preview.get() if os.getenv("LINZE_STREAM")=="1" and "question" in data else None

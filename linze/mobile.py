@@ -1,4 +1,5 @@
 """Separate loopback HTTP handler for an HTTPS reverse proxy."""
+from . import uploads
 import hashlib
 import json
 import secrets
@@ -20,6 +21,7 @@ def digest(value):
 
 class Devices:
     def __init__(self, db,desk=None,live=False):
+        uploads.init(db)
         self.session=Session(db,desk)
         self.live=live
         self.slots=threading.BoundedSemaphore(12)
@@ -127,16 +129,35 @@ class Devices:
                 return {"ok":True}
             if path == "/send":
                 event = data["event"]
+                if not isinstance(event,str) or not 1<=len(event)<=80:
+                    raise ValueError()
+                if 'chunk' in data:
+                    return uploads.stage(c,device[0],event,data)
+                attachment='parts' in data
                 goal = protect(data["text"].strip())
+                if attachment:
+                    if not goal or goal!=data['text'].strip():
+                        raise ValueError()
+                    goal="附件分析 · "+goal
                 if not 0 < len(event) <= 80 or not 0 < len(goal) <= 12000:
                     raise ValueError()
                 old = c.execute("SELECT job,goal FROM phonejobs JOIN jobs ON job=jobs.id WHERE device=? AND event=?",
                                 (device[0],event)).fetchone()
                 if old:
-                    if old["goal"] != goal:
+                    receipt=c.execute("SELECT digest FROM receipts WHERE job=?",(old["job"],)).fetchone()
+                    if (bool(receipt)!=attachment or (old["goal"]!=goal if not attachment else
+                            not old["goal"].startswith(goal+"\n📎 ") or receipt[0]!=data.get("digest"))):
                         raise ValueError()
+                    c.execute("DELETE FROM pieces WHERE owner=? AND event=?",(device[0],event))
                     return {"job":old["job"]}
                 job = uuid4().hex
+                if attachment:
+                    payload=uploads.prepare(c,device[0],event,data)
+                    names="、".join(d["name"] for d in json.loads(payload)[0])
+                    goal+="\n📎 "+names
+                    c.execute("INSERT INTO inputs VALUES(?,?,?)",(job,payload,time.time()))
+                    c.execute("INSERT INTO receipts VALUES(?,?)",(job,data["digest"]))
+                    c.execute("DELETE FROM pieces WHERE owner=? AND event=?",(device[0],event))
                 c.execute("INSERT INTO phonejobs VALUES(?,?,?)",(device[0],event,job))
                 c.execute("INSERT INTO jobs VALUES(?,?,?,'queued',NULL,?,?)",(job,"private",goal,now(),now()))
                 c.execute("INSERT INTO policy VALUES(?,'balanced')",(job,))
@@ -153,7 +174,7 @@ class Devices:
                     progress.setdefault(item.get("job"),str(item.get("role"))+" · "+str(item.get("stage")))
                 pending=[dict(r) for r in c.execute("""SELECT id,name,value FROM suggestions
                     WHERE state='pending' ORDER BY seen DESC,ts DESC LIMIT 12""")]
-                return {"resume":bool(self.live),"alertSeq":c.execute("SELECT coalesce(max(seq),0) FROM alerts").fetchone()[0],"pending":pending,"controls":True,"messages":[dict(id=r["id"],progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
+                return {"attachments":1,"modelOnline":bool(self.live),"resume":bool(self.live),"alertSeq":c.execute("SELECT coalesce(max(seq),0) FROM alerts").fetchone()[0],"pending":pending,"controls":True,"messages":[dict(id=r["id"],progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
                     answer=(json.loads(r["result"]).get("answer") or "")[:16000] if r["result"] else "")
                     for r in rows[::-1]]}
             raise ValueError()
@@ -170,9 +191,12 @@ def mobile_server(devices, port):
             try:
                 self.connection.settimeout(10)
                 size = int(self.headers["Content-Length"])
-                if not 0 < size <= 80000:
+                if not 0 < size <= (530000 if self.path=="/send" else 80000):
                     raise ValueError()
                 auth = self.headers.get("Authorization","")
+                if size>80000:
+                    with devices.db.db() as c:
+                        authenticate(c,auth.removeprefix("Bearer "))
                 result = devices.call(self.path,auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else "",
                                       json.loads(self.rfile.read(size)))
             except PermissionError:

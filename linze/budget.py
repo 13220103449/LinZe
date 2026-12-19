@@ -96,6 +96,8 @@ class Meter:
         n = estimate(
             system + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         )
+        from .provider import pictures
+        n+=1800*len(pictures.get())
         if len(self.calls) >= max_calls or self.used + n + cap > ceiling:
             self.reason = "预计超过单任务预算，已在下一次调用前暂停。可查看已有任务记录，选择更高档位重新提交。"
             raise Pause(self.reason)

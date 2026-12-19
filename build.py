@@ -19,6 +19,7 @@ with TemporaryDirectory() as temp:
         "connect",
         "mobile",
         "mobile_auth",
+        "uploads",
         "session",
         "segments",
         "nodes",

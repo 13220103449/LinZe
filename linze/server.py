@@ -195,6 +195,7 @@ def main():
         model = Router(from_env(),
                        from_env("LINZE_FAST_") if os.getenv("LINZE_FAST_URL") else None,
                        from_env("LINZE_EXPERT_") if os.getenv("LINZE_EXPERT_URL") else None, specialists,
+                       vision=from_env("LINZE_VISION_") if os.getenv("LINZE_VISION_URL") else None,
                        local=from_env("LINZE_LOCAL_") if os.getenv("LINZE_LOCAL_URL") else None)
     rt = Runtime(ledger, model, sources)
     threading.Thread(target=rt.radar.loop, args=(rt.stop,), daemon=True).start()

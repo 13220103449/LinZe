@@ -47,12 +47,16 @@ def remember(db, scope, match, goal):
 class Router:
     metered = True
 
-    def __init__(self, primary, fast=None, expert=None, specialists=None, local=None):
+    def __init__(self, primary, fast=None, expert=None, specialists=None, local=None, vision=None):
+        self.vision=vision
         self.local = local
         self.specialists = specialists or {}
         self.primary, self.fast, self.expert = primary, fast, expert
 
     def choose(self, system, data, mode):
+        from .provider import pictures
+        if pictures.get():
+            return (self.vision or self.primary), "视觉" if self.vision else "主模型"
         if "brief" in data and "draft" not in data:
             from .core import ROLES
             for role, endpoint in self.specialists.items():

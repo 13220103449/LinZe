@@ -6,11 +6,14 @@
 
 林泽是一个可独立部署的开源个人 AI 助手。你只跟林泽对话，由它记下线索、分配任务，帮你找回上次做到哪儿。
 
-[**下载服务端**](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.15.0a1/linze.pyz)　·　[安卓测试版](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/android-0.17.0a1/LinZe-0.17.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
+[**下载服务端**](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.18.0a1/linze.pyz)　·　[安卓测试版](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.18.0a1/LinZe-0.18.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
 
 [![构建检查](https://github.com/13220103449/LinZe/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/13220103449/LinZe/actions/workflows/check.yml)　[![License](https://img.shields.io/badge/license-Apache_2.0-165654)](LICENSE)　![Python](https://img.shields.io/badge/Python-3.10%2B-165654)
 
 </div>
+
+> **[0.18 手机上传图片、PDF、Word、Excel 和演示文稿](releases/v0.18.0a1/NOTES.md)**
+> 先升级服务端，再在手机输入框旁点加号。图片与 PDF 需要视觉模型。
 
 > **[0.15 预览 · 用手机接手电脑上的操作](releases/v0.15.0a1/NOTES.md)**
 > 在电脑前授权十分钟，手机上点图操作。新增笔记分段接续、安卓即时提醒和独立离线阅读器。
@@ -65,7 +68,7 @@
 
 ## 在自己的电脑上试一试
 
-**服务端 v0.15.0a1 · Alpha**　准备 Python 3.10 或更新版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.15.0a1/linze.pyz)，在下载目录执行以下命令。
+**服务端 v0.18.0a1 · Alpha**　准备 Python 3.10 或更新版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.18.0a1/linze.pyz)，在下载目录执行以下命令。
 
 ```sh
 python linze.pyz serve --data ./trial
@@ -76,7 +79,7 @@ python linze.pyz serve --data ./trial
 <details>
 <summary><strong>想在 Android 手机上用？</strong></summary>
 
-下载 [Android v0.17.0a1 测试签名 APK](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/android-0.17.0a1/LinZe-0.17.0a1.apk)。可覆盖安装 0.16 预览版，0.15 用户需重新配对，兼容 0.15 服务端，新增控制和截图接口见 [手机说明](releases/v0.11.0a1/NOTES.md#手机与急停)，需要连接运行中的服务端，尚待真机联调。
+下载 [Android v0.18.0a1 测试签名 APK](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.18.0a1/LinZe-0.18.0a1.apk)。可覆盖安装 0.16 预览版，0.15 用户需重新配对，附件需 0.18 服务端，新增控制和截图接口见 [手机说明](releases/v0.11.0a1/NOTES.md#手机与急停)，需要连接运行中的服务端，尚待真机联调。
 
 先按 [安卓配对指南](GUIDE.md#安卓配对) 配置 HTTPS 手机接口，再到私人分区的「通讯」生成五分钟有效的配对码。管理端请保留在本机。
 

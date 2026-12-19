@@ -26,7 +26,7 @@ public class Main extends Activity {
  int generation;
  final Handler timer=new Handler(Looper.getMainLooper());
  final Runnable poll=new Runnable(){public void run(){
-  if(visible && token!=null && !busy && (panel==null||!panel.isShowing()))request("/history",new JSONObject());
+  if(visible && token!=null && !loading && !busy && (panel==null||!panel.isShowing()))request("/history",new JSONObject());
   if(visible)timer.postDelayed(this,running?1200:5000);
  }};
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -63,7 +63,7 @@ public class Main extends Activity {
  Icon talk;
  void refreshVoice(){
   if(talk==null||entry==null)return;
-  boolean typing=!live&&!entry.getText().toString().trim().isEmpty();
+  boolean typing=!live&&(files.length()>0||!entry.getText().toString().trim().isEmpty());
   talk.setVisibility(typing?View.GONE:View.VISIBLE);
   talk.setContentDescription(live?"结束对话":"连续对话");talk.invalidate();
   LinearLayout row=(LinearLayout)talk.getParent();
@@ -90,8 +90,106 @@ public class Main extends Activity {
   posting=true;
   sendText("语音聊天 "+value);
  }
+ JSONArray files=new JSONArray();
+ LinearLayout chips;
+ boolean supports,online,loading,uploading;
+ String uploadEvent="",uploadQuestion="";
+ void notice(String message){
+  Toast.makeText(this,message,Toast.LENGTH_LONG).show();status.setText(message);
+ }
+ void pick(boolean pictures){
+  if(loading||uploading||live){notice("请先结束连续对话或等待上传完成");return;}
+  android.content.Intent i=new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT);
+  i.setType(pictures?"image/*":"*/*");i.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+  i.putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE,true);
+  try{startActivityForResult(i,54);}catch(Exception ex){notice("请启用系统文件选择器");}
+ }
+ void selected(android.content.Intent data){
+  if(data==null||token==null||loading||uploading)return;
+  int g=generation;loading=true;status.setText("正在读取附件…");
+  JSONArray before=files;
+  new Thread(()->{
+   try{
+    JSONArray next=new JSONArray();int size=0;
+    for(int k=0;k<before.length();k++){next.put(before.get(k));size+=before.getJSONObject(k).getString("data").length();}
+    android.content.ClipData clip=data.getClipData();
+    for(int i=0;i<(clip==null?1:clip.getItemCount());i++){
+     if(next.length()>=8)throw new IOException("每次最多 8 个附件，PDF 按页计算");
+     android.net.Uri u=clip==null?data.getData():clip.getItemAt(i).getUri();
+     JSONArray add=Attachments.load(getContentResolver(),u,8-next.length());
+     for(int j=0;j<add.length();j++){
+      size+=add.getJSONObject(j).getString("data").length();
+      if(size>11500000)throw new IOException("附件合计过大，请分批选择");
+      next.put(add.get(j));
+     }
+    }
+    runOnUiThread(()->{if(g==generation){loading=false;files=next;showFiles();}});
+   }catch(Exception e){
+    String reason=e instanceof IOException&&e.getMessage()!=null&&e.getMessage().matches("^[一-龥].*")?e.getMessage():"无法读取，请检查文件格式、权限或 PDF 密码";
+    runOnUiThread(()->{if(g==generation){loading=false;notice(reason);}});
+   }
+  }).start();
+ }
+ void showFiles(){
+  uploadEvent="";chips.removeAllViews();
+  for(int i=0;i<files.length();i++){
+   int pos=i;String name=files.optJSONObject(i).optString("name");
+   if(name.endsWith(".jpg")){
+    byte[] bytes=Base64.decode(files.optJSONObject(i).optString("data"),2);
+    android.graphics.BitmapFactory.Options opts=new android.graphics.BitmapFactory.Options();opts.inSampleSize=8;
+    ImageView preview=new ImageView(this);
+    preview.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts));
+    preview.setContentDescription("预览"+name);preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    preview.setOnClickListener(v->{
+     ImageView large=new ImageView(this);large.setAdjustViewBounds(true);
+     large.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length));
+     android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setView(large).setPositiveButton("关闭",null).create();
+     dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
+    });
+    chips.addView(preview,dp(44),dp(44));
+   }
+   Button b=pill(chips,name+"   ×",v->{if(!loading&&!uploading){files.remove(pos);showFiles();}});
+   b.setSingleLine();b.setMaxWidth(dp(230));b.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+  }
+  chips.setVisibility(files.length()>0?View.VISIBLE:View.GONE);refreshVoice();
+ }
+ void submitFiles(String q){
+  if(!supports){notice("请更新林泽服务端至 0.18，并等待同步完成");return;}
+  if(!online){notice("服务端未启用模型，请先配置");return;}
+  String question=q.isEmpty()?"请分析这些材料，提炼重点、数据和下一步行动。":q;
+  new android.app.AlertDialog.Builder(this).setTitle("发送 "+files.length()+" 份材料？")
+   .setMessage("所选附件将上传至你的服务器，提取的文字和图片会交给配置的模型。请先遮住隐私和凭据。PDF 按页转图片，需视觉模型。")
+   .setNegativeButton("取消",null).setPositiveButton("发送",(d,w)->{
+    if(busy||loading||token==null||files.length()==0){notice("正在同步，请稍后重试");return;}
+    if(uploadEvent.isEmpty()||!question.equals(uploadQuestion))uploadEvent=UUID.randomUUID().toString();
+    uploadQuestion=question;uploading=true;draft=q;event=UUID.randomUUID().toString();entry.setEnabled(false);
+    try{request("/send",new JSONObject().put("event",uploadEvent).put("text",question));}catch(Exception ignored){}
+   }).show();
+ }
+ void chunks(String address,String auth,JSONObject body)throws Exception{
+  byte[] bytes=files.toString().getBytes("UTF-8");
+  if(bytes.length>12*1024*1024)throw new IOException();
+  int step=360*1024,count=(bytes.length+step-1)/step;
+  for(int i=0;i<count;i++){
+   final int part=i+1;runOnUiThread(()->status.setText("上传中 · "+part+" / "+count));
+   JSONObject item=new JSONObject().put("event",body.getString("event")).put("part",i)
+    .put("chunk",Base64.encodeToString(bytes,i*step,Math.min(step,bytes.length-i*step),Base64.NO_WRAP));
+   HttpsURLConnection c=(HttpsURLConnection)new URL(address).openConnection();
+   try{
+    c.setInstanceFollowRedirects(false);c.setConnectTimeout(10000);c.setReadTimeout(45000);c.setDoOutput(true);
+    c.setRequestMethod("POST");c.setRequestProperty("Authorization","Bearer "+auth);c.setRequestProperty("Content-Type","application/json");
+    try(OutputStream out=c.getOutputStream()){out.write(item.toString().replace("\\/","/").getBytes("UTF-8"));}
+    if(c.getResponseCode()!=200)throw new IOException();
+    try(InputStream in=c.getInputStream()){while(in.read()!=-1){}}
+   }finally{c.disconnect();}
+  }
+  StringBuilder digest=new StringBuilder();
+  for(byte b:java.security.MessageDigest.getInstance("SHA-256").digest(bytes))digest.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
+  body.put("parts",count).put("digest",digest.toString());
+ }
  protected void onActivityResult(int request,int result,android.content.Intent data){
   super.onActivityResult(request,result,data);
+  if(request==54){if(result==RESULT_OK)selected(data);return;}
   if(request==42){
    recognizing=false;
    if(!live)return;
@@ -230,7 +328,7 @@ public class Main extends Activity {
   d.show();w.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,dp(540)),-2);
  }
  void screen(){
-  page.removeAllViews();last="";
+  files=new JSONArray();loading=uploading=supports=online=false;uploadEvent="";page.removeAllViews();last="";
   if(token==null){
    page.addView(new Mark(),dp(58),dp(58));
    label(page,"连接林泽",26).setTypeface(null,1);
@@ -261,10 +359,12 @@ public class Main extends Activity {
    scroll=new ScrollView(this);feed=new LinearLayout(this);feed.setOrientation(1);scroll.addView(feed);
    scroll.setFillViewport(true);feed.setGravity(Gravity.CENTER_VERTICAL);
    page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+   chips=new LinearLayout(this);chips.setGravity(16);HorizontalScrollView tray=new HorizontalScrollView(this);tray.addView(chips);page.addView(tray);
    LinearLayout compose=new LinearLayout(this);compose.setGravity(16);compose.setBackground(shape(0xfff4f5f6,28));
    compose.setPadding(dp(1),dp(4),dp(4),dp(4));page.addView(compose);
    LinearLayout quick=new LinearLayout(this);quick.setOrientation(1);
    new Icon(compose,"plus","快捷操作",v->sheet("快捷操作",quick));
+   action(quick,"选择图片",v->pick(true));action(quick,"上传文件",v->pick(false));
    for(String title:new String[]{"帮我起草一封邮件","把下面的内容整理成会议纪要","帮我规划今天的工作"})
     action(quick,title,v->{entry.getText().insert(Math.max(0,entry.getSelectionStart()),title+"，");entry.requestFocus();
      getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(entry,0);});
@@ -276,7 +376,10 @@ public class Main extends Activity {
    talk=new Icon(compose,"voice","连续对话",null);
    Icon send=new Icon(compose,"send","发送消息",v->{
     if(busy){status.setText("同步中，请稍后再发");return;}
-    String text=entry.getText().toString().trim();if(text.isEmpty())return;
+    String text=entry.getText().toString().trim();
+    if(loading){notice("正在准备附件");return;}
+    if(files.length()>0){submitFiles(text);return;}
+    if(text.isEmpty())return;
     if(!text.equals(draft)){draft=text;event=UUID.randomUUID().toString();}
     try{request("/send",new JSONObject().put("text",text).put("event",event));}catch(Exception ignored){}
    });
@@ -311,6 +414,7 @@ public class Main extends Activity {
    action(audio,"静音",v->stopTalk());
    talk.setOnClickListener(v->{
     if(live){stopTalk();return;}
+    if(loading||uploading){notice("请等待附件处理完成");return;}
     if(!ready){status.setText("请先配置中文语音引擎");return;}
     new android.app.AlertDialog.Builder(this).setMessage("识别结果会自动作为聊天发送，系统识别与朗读可能联网。说停止或点结束即可退出。")
      .setNegativeButton("取消",null).setPositiveButton("开始",(d,w)->{
@@ -327,7 +431,7 @@ public class Main extends Activity {
       new android.content.ComponentName(this,Updates.class)).setRequiredNetworkType(1).setPeriodic(900000L).build());
     status.setText("已安排定期检查，提醒取决于系统权限和省电策略");
    });
-   action(settings,"断开本机连接",v->new android.app.AlertDialog.Builder(this).setMessage("断开后需要重新配对，确定继续？").setNegativeButton("取消",null).setPositiveButton("断开",(dialog,index)->{getSystemService(android.app.job.JobScheduler.class).cancel(11);stopService(new android.content.Intent(this,Live.class));stopTalk();latest="";generation++;busy=false;token=null;draft="";prefs.edit().clear().apply();screen();}).show());
+   action(settings,"断开本机连接",v->new android.app.AlertDialog.Builder(this).setMessage("断开后需要重新配对，确定继续？").setNegativeButton("取消",null).setPositiveButton("断开",(dialog,index)->{if(uploading||loading){notice("请等待附件处理完毕");return;}getSystemService(android.app.job.JobScheduler.class).cancel(11);stopService(new android.content.Intent(this,Live.class));stopTalk();latest="";generation++;busy=false;token=null;draft="";prefs.edit().clear().apply();screen();}).show());
   }
  }
  void IntentLive(){
@@ -407,16 +511,17 @@ public class Main extends Activity {
   caption.setText(res.getString("target")+" · 剩余 "+res.getInt("seconds")+" 秒 · 点图操作");
  }
  void request(String path,JSONObject body){
-  busy=true;int g=generation;String address=host+path,auth=token;
+  boolean attached=uploading&&path.equals("/send");busy=true;int g=generation;String address=host+path,auth=token;
   new Thread(()->{
    HttpsURLConnection c=null;
    try{
+    if(attached)chunks(address,auth,body);
     c=(HttpsURLConnection)new URL(address).openConnection();c.setInstanceFollowRedirects(false);
     c.setConnectTimeout(8000);c.setReadTimeout(15000);c.setDoOutput(true);c.setRequestMethod("POST");
     c.setRequestProperty("Content-Type","application/json");
     if(auth!=null)c.setRequestProperty("Authorization","Bearer "+auth);
     try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes("UTF-8"));}
-    if(c.getResponseCode()==401)throw new SecurityException();
+    if(c.getResponseCode()==401&&c.getHeaderField("WWW-Authenticate")==null)throw new SecurityException();
     if(c.getResponseCode()!=200)throw new IOException();
     ByteArrayOutputStream buf=new ByteArrayOutputStream();
     try(InputStream in=c.getInputStream()){byte[] b=new byte[8192];int n;
@@ -437,10 +542,12 @@ public class Main extends Activity {
       }
       else if(path.equals("/control"))request("/history",new JSONObject());
       else if(path.equals("/send")){
+       if(attached){uploading=false;entry.setEnabled(true);files=new JSONArray();showFiles();}
        if(posting){posting=false;turn=res.getString("job");}
        else if(entry.getText().toString().trim().equals(draft))entry.setText("");
        draft="";request("/history",new JSONObject());
       }else{
+       supports=res.optInt("attachments")==1;online=res.optBoolean("modelOnline");
        JSONArray msgs=res.getJSONArray("messages");status.setText("已连接");status.setVisibility(View.GONE);
        if(last.equals(res.toString()))return;last=res.toString();feed.removeAllViews();running=false;latest="";
        feed.setGravity(msgs.length()==0?16:48);if(msgs.length()==0)welcome();
@@ -478,6 +585,10 @@ public class Main extends Activity {
     });
    }catch(Exception ex){runOnUiThread(()->{
     if(g!=generation||isDestroyed())return;busy=false;
+    if(attached){
+     uploading=false;entry.setEnabled(true);
+     notice("未确认发送，附件已保留。请检查网络、文件格式、敏感信息和正文长度（最多 16000 字符）。");return;
+    }
     if(path.equals("/workspace")&&!(ex instanceof SecurityException)){
      if(panel!=null)panel.dismiss();
      status.setText("请在电脑端通讯页授权，或检查 /workspace 转发。若操作结果不明，请刷新确认。");return;
