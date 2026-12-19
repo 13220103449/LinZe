@@ -1,11 +1,11 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.linze.preview16" android:versionCode="5" android:versionName="0.16.0a1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.linze.preview16" android:versionCode="6" android:versionName="0.17.0a1">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
 <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
-<application android:icon="@drawable/linze" android:label="林泽 · 预览" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+<application android:icon="@drawable/linze" android:label="林泽" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
 <service android:name="cn.linze.pilot.Updates" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>
 <service android:name="cn.linze.pilot.Live" android:exported="false" android:foregroundServiceType="dataSync"/>
 <activity android:name="cn.linze.pilot.Main" android:exported="true" android:windowSoftInputMode="adjustResize">
