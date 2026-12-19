@@ -1,0 +1,7 @@
+[
+  {"name":"活动邮件","scope":"operations","kind":"agently","cli":"agently-cli"},
+  {"name":"场馆日历","scope":"operations","kind":"calendar","url":"https://example.invalid/events.ics"},
+  {"name":"日程忙闲","scope":"operations","kind":"busy","file":"availability.ics"},
+  {"name":"园区公告","scope":"operations","kind":"feed","url":"https://example.invalid/news.rss"},
+  {"name":"活动网页","scope":"operations","kind":"events","url":"https://example.invalid/events"}
+]

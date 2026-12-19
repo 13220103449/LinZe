@@ -1,0 +1,344 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>林泽 · 工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1080px;background:#f6f6f1;color:#203731;font:16px/1.65 system-ui,sans-serif;padding:0 5% 80px}
+header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{margin:30px 0;justify-content:space-between}b.logo{font-size:28px;letter-spacing:1px}
+button,select,input,textarea{font:inherit;color:inherit;border:1px solid #dce1dc;border-radius:12px;padding:9px 14px;background:white;max-width:100%}button{cursor:pointer}button:hover{border-color:#36786a}button.on,.primary{background:#15564a;color:white}button.stop{background:#983e30;color:white}small,#mode{color:#5c7168;font-size:13px}
+section{margin-top:22px}article,.card{background:white;padding:18px;border:1px solid #e1e5dc;border-radius:17px;margin:12px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+article button{font-size:14px;padding:5px 12px;margin:6px 6px 0 0}
+textarea{width:100%;resize:vertical;border:0;background:#f6f6f1}h2{font-size:23px;margin-bottom:0}#tip{color:#a73f29}img{width:100%;cursor:crosshair}input{min-width:0;flex:1}details{font-size:13px;color:#4b655c}details pre{white-space:pre-wrap}#feed{max-height:46vh;overflow:auto}
+@media(max-width:540px){button,select,input{font-size:14px;padding:8px}nav{gap:5px}header{margin:20px 0}#mode{width:100%}.card{padding:12px}}
+
+:root{--accent:#175d50;--paper:#f7f9fa}
+body{background:var(--paper);color:#243140;max-width:1600px;font-size:15px}
+#desk{background:white;border:1px solid #dfe6e5;border-radius:17px;padding:19px;margin-top:20px}
+#desk h3{font-size:15px;margin:0 0 12px}#desk small{display:block;margin:12px 0 5px}
+#desk select{width:100%;font-size:14px}#desk label{display:block;margin:12px 0}#desk button{font-size:13px}
+#meter{font-size:25px;letter-spacing:-.4px;font-weight:650;color:var(--accent)}
+#calls{font-size:13px;white-space:pre-wrap}#feed article{border:none;line-height:1.85;background:transparent;padding:15px 0}
+#feed article:first-line{color:#597079;font-size:13px}
+#feed{min-height:28vh;overflow-x:hidden}
+#feed article button{background:#eef4f3;border:none}
+#goal{background:white;min-height:100px}#talk .card{box-shadow:0 5px 20px #102b3810}
+#talk .row{white-space:normal}#talk .row input{min-width:138px}
+#quick{display:flex;gap:6px;flex-wrap:wrap;margin:15px 0}#quick button{font-size:13px}
+#voiceName{overflow:hidden}
+@media(min-width:1080px){
+body{display:grid;grid-template-columns:206px minmax(0,1fr) 260px;column-gap:30px;grid-template-rows:90px auto 1fr;padding:0 30px 40px}
+header{grid-column:1/-1;grid-row:1;margin:0;border-bottom:1px solid #dce4e4}
+nav{grid-column:1;grid-row:3;display:flex;flex-direction:column;align-items:stretch;margin-top:24px;gap:6px;min-height:78vh;padding-right:18px;border-right:1px solid #dce4e4}
+nav button{text-align:left;padding:13px 18px;border:none;background:transparent}
+nav:before{content:'工作空间';font-size:12px;color:#687984;padding:8px 15px}
+#tip{grid-column:2;grid-row:2}
+section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;align-self:start}
+#feed{min-height:36vh;max-height:51vh}#talk .card{position:sticky;bottom:10px}
+}
+@media(max-width:1079px){body{padding:0 4% 26px}#desk{margin-top:22px}#feed{min-height:14vh}header{margin:14px 0}#quick{margin:6px 0}#talk .row{gap:6px}#due{width:136px}}
+</style>
+<header><b class="logo">林泽 <small>LINZE / 06</small></b><span id="mode"></span><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select></header>
+<nav></nav><div id="tip" role="alert"></div>
+<section id="talk"><button id="inbox" hidden></button><div id="feed"></div><div id="quick"><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=哥">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button></div><div class="card"><textarea rows="3" id="goal" placeholder="和林泽说点什么，或输入「任务 给门店做一个销量网站」"></textarea><div class="row"><button id="mic">语音输入</button><input type="datetime-local" id="due" aria-label="计划执行时间"><button id="send" class="primary">发送 ↑</button></div></div>
+<small>试试「记住 称呼=哥」「更正 称呼=小林」「回忆 称呼」。前缀“任务 ”启动派单。定时任务只在服务运行时处理。</small></section>
+<section hidden><h2>长期记忆</h2><p>按分区保存。点开历史可查看原话、修改时间并恢复版本。</p>
+<div class="row"><input id="name" placeholder="记忆名称"><input id="value" placeholder="内容"><label><input type="checkbox" id="pin">常用</label><button id="save" class="primary">记住</button></div>
+<div class="row" style="margin-top:12px"><input id="query" placeholder="检索或查看已停用记忆的历史"><button id="search">搜索</button><button id="versions">按名称查历史</button><button id="export">导出记录</button></div><div id="mem"></div><div id="history"></div></section>
+<section hidden><h2>技能库</h2><small>默认静默。多个触发短语用逗号分开，尽量具体。</small>
+<div class="card"><input id="triggers" placeholder="例如 亏损分析，SPC，为什么亏钱"><textarea id="method" placeholder="输入批准使用的方法，最多 700 字" maxlength="700"></textarea><button id="install">保存并建立索引</button></div>
+<div class="row"><input id="probe" placeholder="输入任务，预览会唤醒谁"><button id="preview">本地试匹配</button></div><p id="hit"></p><small>模型生成的候选方法需要批准才能再次引用。禁用后不再注入。</small><div id="skills"></div><button id="latest">最新</button><button id="older">更早的技能</button><h2>任务进度</h2><div id="events"></div></section>
+<section hidden><h2>工作现场</h2><p>默认关闭。仅在一次性测试环境启用。画面按操作刷新，点击图像会在目标位置单击。</p><div class="row"><select id="target"><option value="browser">独立浏览器</option><option value="desktop">测试桌面</option></select><button id="voicecmd">语音指令</button><button id="view">查看画面</button><button id="stop" class="stop">紧急停止</button><button id="resume">解除停止</button></div>
+<div class="row"><input id="url" placeholder="白名单 HTTPS 网址"><button id="go">打开</button><input id="text" placeholder="输入内容"><button id="type">键入</button><button id="enter">回车</button></div><img id="screen" alt=""></section>
+<section hidden><h2>主动发现</h2><p>设定你想解决的问题，林泽会从已连接的来源寻找线索。只生成草稿，不联系对方。</p>
+<div class="card"><div class="row"><input id="who" placeholder="身份，例如 咖啡店店经理"><input id="why" placeholder="目标，例如 增加企业茶歇订单"></div><div class="row"><input id="areas" placeholder="地点，如 798，酒仙桥"><input id="topics" placeholder="活动，如 开幕，放映，论坛"></div><div class="row"><label><input type="checkbox" id="active">主动发现</label><label><input type="checkbox" id="autoAI">自动分析（外部模型，每日最多 3 条）</label><button id="focusSave" class="primary">保存目标</button><button id="rescan">立即检查</button><button id="notify">允许桌面通知</button></div><small>更换目标会清空旧的机会卡片。来源由启动配置指定。</small></div>
+<div id="agenda"></div><div id="sourceList"></div><details><summary>手动录入活动线索</summary><input id="eventName" placeholder="活动名称"><textarea id="eventText" placeholder="请包含日期、地点和活动信息"></textarea><button id="checkEvent">匹配目标</button></details>
+<div id="leads"></div></section><section hidden><h2>插件</h2><small>当前分区独立安装。先检查文件，再选择允许林泽参考的文本。脚本、工具服务和网页组件不会启动。</small>
+<div class="card"><input id="package" type="file" accept=".md,.zip"><button id="inspect">检查文件</button></div><div id="review"></div><h3>已安装</h3><div id="installed"></div></section><section hidden><h2>素材库</h2><p>从对话中选「收为素材」，只收录你的原话。承诺分类不会创建提醒。</p>
+<div id="clip" class="card" hidden><article id="original"></article><select id="category"><option>思想笔记</option><option>生活日记</option><option>书稿素材</option><option>管理经验</option><option>创意</option><option>承诺</option><option>阅读笔记</option></select>
+<input id="project" maxlength="100" placeholder="项目或章节"><textarea id="annotation" maxlength="2000" placeholder="补充想法、下一步或重启条件"></textarea><button id="keep">保存素材</button></div>
+<input id="filterClip" placeholder="搜索原话、项目、分类"><button id="downloadClip">导出筛选结果 Markdown</button><div id="clips"></div></section><section hidden><h2>通讯</h2><div class="card"><h3>安卓手机</h3><small>需启用 --mobile-port。设备可读取最近 30 条私人对话并发送消息。</small><p><button id="invite">生成配对码</button><button id="phones">设备列表</button></p><div id="paircode"></div><div id="devices"></div></div><p>仅限绑定账号私聊。通过启动选项启用。切换到私人分区查看投递记录。</p><button id="checkChannels">刷新连接状态</button><div id="channels"></div></section><section hidden><h2>想法与时间</h2>
+<label><input type="checkbox" id="autoClip"> 按关键词将本分区新对话收进素材库</label>
+<p>只收录用户原话，分类待复核，不会自动执行承诺。</p>
+<div class="card"><input id="topic8" placeholder="项目名称"><textarea id="next8" placeholder="最小的下一步"></textarea>
+<input id="trigger8" placeholder="等待什么条件"><input type="number" min="1" max="1440" id="mins8" value="5" aria-label="预计分钟">
+<select id="stage8"></select><button id="save8">保存想法</button><button id="clear8">清空</button></div>
+<p>我现在有 <select id="free8"><option value="0">想休息</option><option>2</option><option selected>5</option><option>15</option><option>30</option><option>120</option></select> 分钟</p>
+<div id="advice8"></div><div id="items8"></div></section>
+<aside id="desk"><h3>本次执行</h3><div id="meter">0 Token</div><div id="calls">尚无请求</div>
+<small>任务策略 · 对下一条生效</small><select id="strategy" aria-label="用量策略"><option value="eco">省量 · 短问答</option><option selected value="balanced">均衡 · 日常工作</option><option value="deep">深度 · 多步复核</option></select>
+<small id="policyInfo"></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3>
+<label><input id="autoRead" type="checkbox"> 自动朗读新回复</label>
+<select id="voiceName" aria-label="声音"><option value="">系统中文声音</option></select>
+<small>语速</small><input type="range" id="rate" min=".7" max="1.5" step=".1" value="1"><div class="row"><button id="demo">试听</button><button id="quiet">停止朗读</button></div>
+<small>仅朗读本页新发送的即时任务。优先使用设备本地语音。</small></aside><script>
+const $=id=>document.getElementById(id), token=location.hash.slice(1), sections=document.querySelectorAll('section')
+let state,voice,epoch=0
+function button(label,fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
+function card(parent,v){let a=document.createElement('article');a.textContent=v;$(parent).append(a);return a}
+function err(e){$('tip').textContent='操作未完成 · '+e.message}
+window.onunhandledrejection=e=>err(e.reason)
+async function api(action,data={}){
+ let old=epoch
+ let r=await fetch('/v1/'+action,{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...data,scope:$('scope').value})})
+ if(!r.ok)throw Error('请从终端中的完整链接进入')
+ let x=await r.json()
+ if(old!==epoch) throw Error('已切换分区')
+ if(x?.error)throw Error(x.error+'，请检查启动选项或输入')
+ return x
+}
+;['对话','记忆','学习与任务','工作现场','机会','插件','素材库','通讯','想法'].forEach((name,i)=>{
+ let b=button(name,()=>{sections.forEach((s,j)=>s.hidden=i!==j);document.querySelectorAll('nav button').forEach((el,j)=>el.className=i===j?'on':'');$('tip').textContent='';refresh()});document.querySelector('nav').append(b);if(!i)b.className='on'
+})
+const stamp=x=>new Date(x).toLocaleString()
+async function historyOf(name){
+ let rows=await api('history',{name});$('history').replaceChildren();card('history',name+' · '+rows.length+' 个版本')
+ for(let [i,x] of rows.entries()){
+ let prev=rows[i+1], display=v=>v.state==='forgotten'?'（已停用）':v.value
+ let change=prev?'上版 · '+display(prev)+'\\n':'首次记录\\n'
+ let a=card('history','#'+x.id+' · '+stamp(x.ts)+'\\n'+change+'本版 · '+display(x)+'\\n原始记录 · '+x.raw+'\\n'+(x.expires?'有效至 '+stamp(x.expires)+'\\n':''))
+ if(x.state==='confirmed')a.append(button('恢复此版本',async()=>{await api('restore',{name,ident:x.id,expected:rows[0].id});await historyOf(name);refresh()}))}
+}
+function renderMem(rows){
+ $('mem').replaceChildren()
+ for(let m of rows){
+ let a=card('mem',(m.pinned?'★ ':'')+m.name+' · #'+m.id+'\n'+m.value+'\n')
+ a.append(button('历史',()=>historyOf(m.name)),button('更正',async()=>{let v=prompt('更正内容',m.value);if(v){await api('remember',{name:m.name,value:v,expected:m.id,pinned:!!m.pinned});refresh()}}),button('停用',async()=>{await api('remember',{name:m.name,value:'',forget:true,expected:m.id});refresh()}))
+ }}
+const waiting=new Set(), synth=window.speechSynthesis
+let voices=[]
+let edit8=null
+for(let stage of ['灵感','调研','验证','孵化','等待','成长','归档'])$('stage8').add(new Option(stage,stage))
+function fill8(r){
+ edit8=r
+ $('topic8').value=r?.topic||'';$('next8').value=r?.step||'';$('trigger8').value=r?.trigger_text||''
+ $('mins8').value=r?.minutes||5;$('stage8').value=r?.stage||'灵感'
+}
+async function load8(enabled){
+ let x=await api('projects',{minutes:Number($('free8').value),enabled})
+ $('autoClip').checked=x.enabled
+ $('items8').replaceChildren();$('advice8').replaceChildren()
+ card('advice8',x.suggestion?'可以先做 · '+x.suggestion.step:'今天先休息也可以。')
+ for(let r of x.plans){
+ let a=card('items8',[r.stage+' · '+r.topic,r.step+' · '+r.minutes+' 分钟',r.trigger_text].join('\n'))
+ a.append(button('编辑',()=>fill8(r)))
+ }
+}
+document.querySelectorAll('nav button')[8].addEventListener('click',()=>load8())
+$('autoClip').onchange=()=>load8($('autoClip').checked)
+$('free8').onchange=()=>load8()
+$('clear8').onclick=()=>fill8(null)
+$('save8').onclick=async()=>{
+ await api('project-save',{topic:$('topic8').value,step:$('next8').value,trigger_text:$('trigger8').value,stage:$('stage8').value,minutes:Number($('mins8').value),ident:edit8?.id,expected:edit8?.updated})
+ fill8(null);await load8()
+}
+let clips=[], selectedJob=null
+$('invite').onclick=async()=>{
+ let code=await api('invite');$('paircode').textContent=code+' · 5 分钟内单次有效'
+ setTimeout(()=>{if($('paircode').textContent.startsWith(code))$('paircode').replaceChildren()},300000)
+}
+async function phones(revoke){
+ let rows=await api('devices',{revoke});$('devices').replaceChildren()
+ if(!rows.length)card('devices','暂无设备')
+ for(let r of rows)card('devices',r.label+' · '+r.id.slice(0,6)).append(button('撤销',()=>phones(r.id)))
+}
+$('phones').onclick=()=>phones()
+$('checkChannels').onclick=async()=>{
+ let x=await api('channels');$('channels').replaceChildren()
+ if(!x.channels)return card('channels','未启用或当前分区不可见')
+ for(let [k,v] of Object.entries(x.channels))card('channels',k+' · '+v)
+ for(let r of x.messages)card('channels',r.channel+' · '+r.id+' · '+r.status+' · '+r.delivery)
+}
+document.querySelectorAll('nav button')[7].addEventListener('click',()=>$('checkChannels').click())
+const clipTab=document.querySelectorAll('nav button')[6]
+function clearClip(){
+ selectedJob=null;clips=[];$('clip').hidden=true;$('original').textContent=''
+ for(let id of ['project','annotation','filterClip'])$(id).value=''
+ $('clips').replaceChildren()
+}
+function pickClip(j){
+ clearClip();selectedJob=j.id;$('original').textContent=j.goal;$('clip').hidden=false
+ $('category').value=/书稿|章节|情节|小说/.test(j.goal)?'书稿素材':/想做|开发|创意/.test(j.goal)?'创意':'思想笔记'
+ clipTab.click()
+}
+function renderClips(){
+ let rows=clips.filter(x=>[x.original,x.project,x.category,x.note].some(t=>t.includes($('filterClip').value.trim())))
+ $('clips').replaceChildren()
+ if(!rows.length)card('clips','暂无匹配素材')
+ return rows.map(x=>{
+ let body=[x.category+' · '+(x.project||'未分组'),stamp(x.date),'原话',x.original,'补充',x.note||'—'].join('\n')
+ card('clips',body)
+ return '## '+x.category+'\n\n'+body.split('\n').map(t=>'    '+t).join('\n')
+ }).join('\n\n')
+}
+clipTab.addEventListener('click',async()=>{clips=await api('materials');renderClips()})
+$('filterClip').oninput=renderClips
+$('keep').onclick=async()=>{
+ await api('collect',{job:selectedJob,category:$('category').value,project:$('project').value,note:$('annotation').value})
+ clearClip();clipTab.click()
+}
+$('downloadClip').onclick=()=>{
+ let t=renderClips();if(!t)return
+ let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/markdown'}));a.download='LinZe-notes.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+function listVoices(){
+ voices=(synth?.getVoices()||[]).filter(v=>/^zh|^cmn/i.test(v.lang)).sort((a,b)=>Number(b.localService)-Number(a.localService))
+ let choice=$('voiceName').value
+ $('voiceName').replaceChildren(new Option('系统中文声音',''))
+ for(let v of voices)$('voiceName').add(new Option(v.name+(v.localService?' · 本地':' · 在线'),v.voiceURI))
+ $('voiceName').value=choice
+}
+listVoices()
+if(synth)synth.onvoiceschanged=listVoices
+function speak(text){
+ if(!synth||!window.SpeechSynthesisUtterance)return err(Error('本设备未提供语音合成'))
+ let v=voices.find(v=>v.voiceURI===$('voiceName').value)||voices[0]
+ if(!v?.localService&&!confirm('未确认是本地声音，语音服务可能联网处理回复。继续？'))return
+ synth.cancel()
+ for(let part of text.match(/[^。！？\n]{1,150}[。！？]?|[。！？]/gu)||[]){
+ let u=new SpeechSynthesisUtterance(part);u.lang='zh-CN';if(v)u.voice=v;u.rate=Number($('rate').value)
+ u.onerror=e=>{if(!['canceled','interrupted'].includes(e.error))err(Error('语音不可用，请选择其他声音'))}
+ synth.speak(u)
+ }
+}
+$('demo').onclick=()=>speak('哥，我是林泽。任务已经整理好了。')
+$('quiet').onclick=()=>synth?.cancel()
+$('strategy').onchange=()=>{$('policyInfo').textContent=({eco:'6 次 · 预计上限 12,000 Token',balanced:'12 次 · 预计上限 36,000 Token',deep:'18 次 · 预计上限 120,000 Token'})[$('strategy').value]}
+$('strategy').onchange()
+for(let b of document.querySelectorAll('#quick button'))b.onclick=()=>{$('goal').value=b.dataset.goal;$('goal').focus()}
+function showUsage(r){
+ let u=r?.usage
+ $('meter').textContent=(u?.estimated?'约 ':'')+(u?.total||0).toLocaleString()+' Token'
+ $('calls').textContent=u?.calls.length?u.calls.map(c=>c.stage+' · '+(c.total??('估 '+(c.estimated_total??c.estimated_input)))+(c.cached?' · 缓存 '+c.cached:'')).join('\n'):(r?'本地处理 · 无模型调用':'等待任务')
+}
+let before=null
+$('older').onclick=()=>{if(state.skills.length){before=state.skills.at(-1).id;refresh()}}
+$('latest').onclick=()=>{before=null;refresh()}
+$('install').onclick=async()=>{let id=await api('register',{phrases:$('triggers').value.split(/[,，]/),body:$('method').value});$('method').value=$('triggers').value='';before=null;$('hit').textContent='已保存 #'+id;refresh()}
+$('preview').onclick=async()=>{let m=await api('preview',{goal:$('probe').value});$('hit').textContent=m.id?'唤醒 #'+m.id+' · '+m.trigger:m.conflict?'候选 '+m.conflict.join('、'):'保持静默'}
+async function refresh(){
+ state=await api('state',{catalog:!sections[2].hidden,before})
+ $('mode').textContent=(state.live?'已开启外部模型':'本地预演')+' · '+(state.vector?'Mem0 + 本地记忆':'本地记忆')
+ let f=$('feed');let last=f.scrollHeight-f.scrollTop-f.clientHeight<60
+ f.replaceChildren()
+ if(!state.jobs.length)card('feed','你好，我是林泽。\n把想做的事告诉我，或者先存一条记忆。')
+ for(let j of state.jobs.slice().reverse()){
+ let r=JSON.parse(j.result),a=card('feed',stamp(j.ts)+' · '+j.status+'\n'+j.goal+'\n\n'+(r?.answer||'等待处理')+'\n')
+ a.append(button('收为素材',()=>pickClip(j)))
+ if(!r&&['working','queued'].includes(j.status))a.append(button('取消',async()=>{await api('cancel',{ident:j.id});refresh()}))
+ if(r){a.append(button('朗读',()=>speak(r.answer)),button('查看用量',()=>showUsage(r)))
+ if(waiting.delete(j.id)&&$('autoRead').checked&&!document.hidden)speak(r.answer)
+ let d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');s.textContent='查看依据与任务记录';p.textContent=JSON.stringify(r,null,2);d.append(s,p);a.append(d)}
+ }
+ showUsage(JSON.parse(state.jobs[0]?.result||'null'))
+ if(last)f.scrollTop=f.scrollHeight
+ renderMem($('query').value?await api('search',{q:$('query').value}):state.memories)
+ $('skills').replaceChildren();$('events').replaceChildren()
+ for(let s of state.skills){let a=card('skills','#'+s.id+' · '+s.state+' · '+s.source.slice(0,8)+'\n'+s.body+'\n');if(!s.source.startsWith('plugin:'))a.append(button(s.state==='approved'?'禁用':'批准',async()=>{await api('skill',{ident:s.id,approve:s.state!=='approved'});refresh()}))}
+ for(let e of state.events.slice().reverse())card('events',stamp(e.ts)+' · '+e.payload.role+' · '+e.payload.stage+' '+(e.payload.reason||e.payload.brief||e.payload.action||''))
+}
+$('send').onclick=async()=>{let d=$('due').value;let id=await api('submit',{mode:$('strategy').value,goal:$('goal').value,due:d?new Date(d).toISOString():null});if(!d&&$('autoRead').checked)waiting.add(id);$('goal').value=$('due').value='';await refresh();$('feed').scrollTop=1e8}
+$('mic').onclick=()=>{let C=window.SpeechRecognition||window.webkitSpeechRecognition;if(!C)return err(Error('浏览器不支持语音识别'));if(!confirm('浏览器可能使用云端语音服务，继续？'))return;voice=new C();let e=epoch;voice.lang='zh-CN';voice.onresult=r=>{if(e===epoch)$('goal').value+=r.results[0][0].transcript};voice.onerror=r=>err(Error(r.error));voice.start()}
+$('scope').onchange=()=>{epoch++;$('paircode').replaceChildren();$('devices').replaceChildren();fill8(null);$('items8').replaceChildren();$('advice8').replaceChildren();$('autoClip').checked=false;if(!sections[8].hidden)load8();$('channels').replaceChildren();clearClip();before=null;$('hit').textContent='';['triggers','method','probe'].forEach(id=>$(id).value='');waiting.clear();voice?.abort();window.speechSynthesis?.cancel();['goal','query','name','value','due'].forEach(x=>$(x).value='');['history','mem','feed','skills','events'].forEach(x=>$(x).replaceChildren());refresh()}
+$('save').onclick=async()=>{await api('remember',{name:$('name').value,value:$('value').value,pinned:$('pin').checked});$('name').value=$('value').value='';refresh()}
+$('search').onclick=refresh;$('versions').onclick=()=>historyOf($('query').value)
+$('export').onclick=async()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(await api('export'),null,2)]));a.download='linze.json';a.click();URL.revokeObjectURL(a.href)}
+let cursor=0
+$('voicecmd').onclick=()=>{
+ const C=window.SpeechRecognition||window.webkitSpeechRecognition
+ if(!C)return err(Error('当前浏览器不支持语音识别'))
+ if(!confirm('可说：查看画面、停止、回车、向下翻页、输入加文字。语音识别可能使用外部服务。'))return
+ let target=$('target').value
+ let rec=new C();rec.lang='zh-CN'
+ rec.onresult=r=>{
+  let t=r.results[0][0].transcript.trim().replace(/[。，！]$/,'')
+  if(t==='停止')return $('stop').click()
+  if(target!==$('target').value)return
+  if(t==='查看画面')return work('view')
+  let key={'回车':'Enter','向下翻页':'PageDown','向上翻页':'PageUp','退出':'Escape'}[t]
+  if(!key&&!t.startsWith('输入'))return err(Error('没有匹配到支持的指令'))
+  if(confirm('向 '+target+' 发送「'+t+'」？'))return key?work('key',{key}):work('text',{text:t.slice(2).trim()})
+ }
+ rec.start()
+}
+async function work(action,data={}){
+ let k=++cursor;let r=await api('work',{action,target:$('target').value,...data})
+ if(cursor===k&&r.image)$('screen').src='data:image/jpeg;base64,'+r.image
+}
+$('target').onchange=()=>{cursor++;$('screen').removeAttribute('src')}
+$('view').onclick=()=>work('view');$('go').onclick=()=>work('open',{url:$('url').value})
+$('type').onclick=()=>work('text',{text:$('text').value});$('enter').onclick=()=>work('key',{key:'Enter'})
+$('screen').onclick=e=>work('click',{x:e.offsetX/e.target.width,y:e.offsetY/e.target.height})
+$('stop').onclick=()=>{$('screen').removeAttribute('src');work('stop');$('tip').textContent='已请求停止工作现场'};$('resume').onclick=()=>work('resume')
+const pluginTab=document.querySelectorAll('nav button')[5]
+async function installed(){
+ let rows=await api('plugins');$('installed').replaceChildren()
+ if(!rows.length)card('installed','本分区暂无插件。')
+ for(let r of rows){
+ let a=card('installed',r.name+' · '+r.version+' · '+r.format+' · '+(r.enabled?'静默待命':'已停用')+'\n'+r.entries.map(e=>'#'+e.skill+' '+e.path).join('\n')+'\n')
+ for(let [action,title] of [[r.enabled?'disable':'enable',r.enabled?'停用':'启用'],['remove','卸载']])a.append(button(title,async()=>{if(action==='remove'&&!confirm('卸载插件和关联技能？'))return;await api('plugin-change',{ident:r.id,action});await installed();radar()}))
+ }}
+pluginTab.addEventListener('click',installed)
+function clearPackage(){ $('review').replaceChildren();$('installed').replaceChildren();$('package').value='' }
+$('scope').addEventListener('change',()=>{clearPackage();if(!sections[5].hidden)installed()})
+$('package').onchange=()=>$('review').replaceChildren()
+$('inspect').onclick=async()=>{
+ const f=$('package').files[0],start=epoch;if(!f||f.size>2000000)return err(Error('请选择小于 2 MB 的 ZIP 或 SKILL.md'))
+ const bytes=new Uint8Array(await f.arrayBuffer());let raw=''
+ for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.slice(i,i+16384))
+ const data=btoa(raw),pkg=await api('plugin-preview',{data})
+ if(start!==epoch||f!==$('package').files[0])return
+ $('review').replaceChildren()
+ card('review',pkg.name+' · '+pkg.format+' · '+pkg.version+'\n可选文本 '+pkg.skills.length+' 项 · 不加载 '+pkg.skipped.length+' 项\n'+pkg.skipped.join('\n')+'\nSHA256 '+pkg.digest)
+ const choices=[]
+ for(let s of pkg.skills){
+ let a=card('review',s.path+'\n'+s.description+'\n'+s.body+'\n'+(s.hint?'机会提示：'+s.hint+'\n':''))
+ let check=document.createElement('input'),phr=document.createElement('input');check.type='checkbox';phr.placeholder='输入触发短语，逗号分隔';a.append(check,' 允许使用 ',phr);choices.push({check,phr,s})
+ }
+ if(choices.length)$('review').append(button('批准并安装已选内容',async()=>{
+ if(start!==epoch)return
+ const chosen=Object.fromEntries(choices.filter(x=>x.check.checked).map(x=>[x.s.path,x.phr.value.split(/[,，]/)]))
+ if(!Object.keys(chosen).length)return err(Error('请勾选技能并填写触发词'))
+ await api('plugin-install',{data,digest:pkg.digest,chosen});clearPackage();await installed();radar()
+ }))
+}
+const tab=document.querySelectorAll('nav button')[4]
+let lastFocus=-1
+async function radar(){
+ let d=await api('opportunities'),p=d.profile,items=d.items.filter(x=>x.state==='new')
+ tab.textContent='机会'+(items.length?' · '+items.length:'')
+ $('inbox').hidden=!items.length
+ if(items.length)$('inbox').textContent='林泽发现 '+items.length+' 条线索 · '+items[0].title
+ if(lastFocus!==epoch){
+  $('who').value=p.role||'';$('why').value=p.goal||'';$('areas').value=(p.areas||[]).join('，');$('topics').value=(p.topics||[]).join('，');$('active').checked=!!p.enabled;$('autoAI').checked=!!p.auto
+  lastFocus=epoch
+ }
+ $('agenda').replaceChildren()
+ if(d.agenda.length)card('agenda','近期日程 · '+d.agenda.length+' 项\n'+d.agenda.map(x=>stamp(x.start)+' · '+x.title).join('\n'))
+ $('sourceList').textContent=d.scans.map(x=>x.source+' · '+x.status+' · '+stamp(x.checked)).join(' / ')||'尚无检查记录。未配置来源时仅支持手动录入。'
+ $('leads').replaceChildren()
+ let hour=new Date().getHours(),today=new Date().toDateString()
+ for(let x of d.items){
+  let slot='lz-'+$('scope').value+'-'+x.id,soon=(Date.parse(x.start)-Date.now())/36e5
+  let key=slot+(soon>0&&soon<48?'-soon':'-new')
+  if(!x.stale&&x.state==='new'&&localStorage['linze-opt-in']==='yes'&&hour>=8&&hour<21&&window.Notification?.permission==='granted'&&!localStorage[key]&&Number(localStorage['lz-count-'+today]||0)<3){
+    new Notification('林泽 · '+(soon>0&&soon<48?'活动临近':'发现新机会'),{body:'有新的待核实线索，打开工作台查看。',tag:key})
+    localStorage[key]='1';localStorage['lz-count-'+today]=Number(localStorage['lz-count-'+today]||0)+1
+  }
+  let a=card('leads',x.date+' · '+({new:'待核实',saved:'已收藏',contacted:'已联系',dismissed:'已忽略'})[x.state]+'\n'+x.title+'\n'+x.why.join(' / ')+'\n来源：'+x.sources.join('、')+'\n'+x.action+'\n')
+  if(x.hint)a.append(document.createTextNode('插件提示 · '+x.hint+'\n'))
+  if(x.stale)a.append(document.createTextNode('来源刷新失败，请核实是否仍有效。'))
+  if(x.advice)a.append(document.createTextNode('\n林泽的分析 · '+(x.usage?.estimated?'约 ':'')+(x.usage?.total||0)+' Token\n'+x.advice+'\n'))
+  if(x.link){let link=document.createElement('a');link.href=x.link;link.target='_blank';link.rel='noopener noreferrer';link.textContent='核对原文';a.append(link)}
+  if(x.draft){let draft=document.createElement('details'),summary=document.createElement('summary');summary.textContent='查看联系草稿';draft.append(summary,document.createTextNode(x.draft));a.append(draft)}
+  a.append(button('交给林泽分析',()=>{document.querySelector('nav button').click();$('goal').value='我是'+p.role+'，目标是'+p.goal+'。以下活动信息未经核实，仅供参考。请分析机会、限制和联络方案，不要对外发送。'+JSON.stringify({title:x.title,date:x.date,evidence:x.why,conflict:x.conflict})}))
+  for(let [k,label] of Object.entries({saved:'收藏',contacted:'已联系',dismissed:'忽略',new:'重新关注'}))if(k!==x.state)a.append(button(label,async()=>{await api('feedback',{ident:x.id,state:k});radar()}))
+ }
+}
+$('inbox').onclick=()=>tab.click()
+tab.addEventListener('click',radar)
+$('focusSave').onclick=async()=>{await api('focus',{role:$('who').value,goal:$('why').value,areas:$('areas').value,topics:$('topics').value,enabled:$('active').checked,auto:$('autoAI').checked});radar()}
+$('checkEvent').onclick=async()=>{let yes=await api('signal',{title:$('eventName').value,body:$('eventText').value});$('tip').textContent=yes?'已生成线索':'未匹配目标或有效日期';radar()}
+$('rescan').onclick=async()=>{await api('rescan');$('tip').textContent='已请求检查配置的来源';setTimeout(radar,1500)}
+$('notify').onclick=async()=>{if(!window.Notification)return err(Error('浏览器不支持通知'));let status=await Notification.requestPermission();localStorage['linze-opt-in']=status==='granted'?'yes':'no';$('tip').textContent=status;radar()}
+$('scope').addEventListener('change',()=>{for(let x of ['who','why','areas','topics','eventName','eventText'])$(x).value='';$('active').checked=false;$('inbox').hidden=true;$('sourceList').replaceChildren();$('agenda').replaceChildren();$('leads').replaceChildren();radar()})
+radar();setInterval(radar,60000)
+refresh();setInterval(()=>{if(state?.jobs.some(j=>['queued','working'].includes(j.status)))refresh()},1200)
+</script></html>

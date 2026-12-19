@@ -1,0 +1,76 @@
+name: LinZe checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.12", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+      - run: python build.py
+      - run: python linze.pyz --json "store website"
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        with:
+          name: linze-portable
+          path: linze.pyz
+  integrations:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: python -m pip install mcp==1.29.0
+      - run: python -m pip install -r requirements-signals.txt
+      - run: python -m unittest discover -s tests -p 'test_radar.py'
+      - run: python tests/mcp_smoke.py
+      - run: node --test tests/mausbot.test.mjs tests/dsh.test.mjs
+  memory:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements-vector.txt
+      - run: PYTHONPATH=. python tests/vector_smoke.py
+  screen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xauth x11-utils scrot
+      - run: python -m pip install -r requirements-workbench.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python build.py && PYTHONPATH=. python tests/browser_smoke.py
+      - run: LINZE_XVFB_TEST=1 PYTHONPATH=. xvfb-run -a python tests/desktop_smoke.py
+  release:
+    needs: [check, integrations, memory, screen]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linze-portable
+      - run: gh release create "$GITHUB_REF_NAME" linze.pyz --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

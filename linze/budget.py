@@ -1,0 +1,123 @@
+"""Estimate input locally. Provider measurements always take precedence."""
+
+import json
+import re
+
+from .memory import terms
+
+# Optional context characters, maximum calls, estimated task tokens, output per call.
+POLICIES = {
+    "eco": (1200, 6, 12000, 1400),
+    "balanced": (3200, 12, 36000, 3200),
+    "deep": (14800, 18, 120000, 8000),
+}
+
+
+class Pause(Exception):
+    pass
+
+
+def pack(goal, refs, skills, recent, mode):
+    room = POLICIES[mode][0]
+    out = {"question": goal, "facts": [], "approved_methods": [], "recent_dialogue": []}
+    query = terms(goal)
+
+    def add(k, v):
+        nonlocal room
+        size = len(json.dumps(v, ensure_ascii=False))
+        if size <= room:
+            out[k].append(v)
+            room -= size
+
+    def rank(v):
+        return len(terms(str(v)) & query)
+
+    follow = bool(
+        re.search(
+            "上次|刚才|继续|那[个些]|这[个些]|之前|再改|刚刚|接着|上面|上述|它|他|换成|缩短|再来|展开|第二|第一|重写",
+            goal,
+        )
+    )
+    if mode == "deep":
+        return dict(
+            question=goal, facts=refs, approved_methods=skills, recent_dialogue=recent
+        )
+    if recent and follow:
+        room = max(room, len(json.dumps(recent[-1], ensure_ascii=False)) + 760)
+        add("recent_dialogue", recent[-1])
+    if len(skills) == 1:
+        add("approved_methods", skills[0])
+        skills = []
+    for item in sorted(refs, key=rank, reverse=True):
+        add("facts", item)
+    for item in sorted(skills, key=rank, reverse=True):
+        if rank(item) or len(skills) == 1:
+            add("approved_methods", item)
+    for item in reversed(recent):
+        if (rank(item) or follow) and item not in out["recent_dialogue"]:
+            if len(out["recent_dialogue"]) >= (2 if mode == "eco" else 4):
+                break
+            add("recent_dialogue", item)
+    out["recent_dialogue"].reverse()
+    return out
+
+
+def estimate(text):
+    # Heuristic only. Provider tokenizers and chat wrappers vary.
+    return 16 + sum(1.5 if ord(c) > 127 else 0.4 for c in text).__ceil__()
+
+
+class Meter:
+    def __init__(self, model, mode):
+        self.model = model
+        self.mode = mode
+        self.calls = []
+        self.used = 0
+        self.reason = None
+
+    def __call__(self, system, data):
+        _, max_calls, ceiling, cap = POLICIES[self.mode]
+        stage = next(
+            (
+                s
+                for k, s in [
+                    ("draft", "验收"),
+                    ("tasks", "整合"),
+                    ("roles", "拆单"),
+                    ("revision", "返工"),
+                    ("brief", "执行"),
+                ]
+                if k in data
+            ),
+            "对话",
+        )
+        if stage in ("验收", "拆单"):
+            cap = min(cap, 1200)
+        n = estimate(
+            system + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        )
+        if len(self.calls) >= max_calls or self.used + n + cap > ceiling:
+            self.reason = "预计超过单任务预算，已在下一次调用前暂停。可查看已有任务记录，选择更高档位重新提交。"
+            raise Pause(self.reason)
+        row = dict(stage=stage, estimated_input=n, output_cap=cap)
+        self.calls.append(row)
+        if getattr(self.model, "metered", None) is True:
+            obj = self.model(system, data, cap, row)
+        else:
+            obj = self.model(system, data)
+        if "total" not in row:
+            row["estimated_total"] = n + estimate(json.dumps(obj, ensure_ascii=False))
+        self.used += row.get("total", row.get("estimated_total", 0))
+        return obj
+
+    def summary(self):
+        return dict(
+            mode=self.mode,
+            calls=self.calls,
+            total=sum(
+                r.get("total", r.get("estimated_total", r["estimated_input"]))
+                for r in self.calls
+            ),
+            estimated=any("total" not in r for r in self.calls),
+            limit=POLICIES[self.mode][2],
+        )

@@ -1,0 +1,11 @@
+LinZe
+Copyright 2026 LinZe contributors
+
+Includes an adapted subset of OpenMausBot SDK 0.2.0-rc.3
+Copyright 2026 Milind Soni and OpenMausBot contributors
+Apache License 2.0. Original notices in vendor/mausbot/NOTICE.
+Source: https://github.com/milind-soni/OpenMausBot/blob/c456920391afcd19481fc5401b6277a5d35a2196/packages/mausbot-sdk/src/index.ts
+Changes: retained lines 3-130, omitted re-exports and wider platform clients,
+renamed to session.mts. No enterprise code included.
+Optional external MCP Python SDK (MIT), installed separately:
+https://github.com/modelcontextprotocol/python-sdk

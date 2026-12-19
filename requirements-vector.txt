@@ -1,0 +1,4 @@
+mem0ai==1.0.1
+qdrant-client==1.20.1
+model2vec==0.13.0
+socksio==1.0.0
