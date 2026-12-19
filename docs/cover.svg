@@ -1,0 +1,30 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 390" width="1200" height="390">
+<title>林泽 LinZe · Personal AI Agent</title>
+<defs>
+<linearGradient id="sky" x2="1" y2=".25"><stop stop-color="#f7f4e9"/><stop offset=".52" stop-color="#f4edda"/><stop offset="1" stop-color="#a5d0ca"/></linearGradient>
+<linearGradient id="water" x2="0" y2="1"><stop stop-color="#fff2cb"/><stop offset="1" stop-color="#6faea6"/></linearGradient>
+<path id="pine" d="M0 0l-6 20 3-2-7 17 5-2-9 19 10-3-13 23 15-3v9h4v-9l15 3-13-23 10 3-9-19 5 2-7-17 3 2Z"/>
+<g id="wood"><use xlink:href="#pine" transform="translate(0 18) scale(.85)"/><use xlink:href="#pine" x="18"/><use xlink:href="#pine" transform="translate(38 34) scale(.64)"/></g>
+</defs>
+<rect width="1200" height="390" fill="url(#sky)"/>
+<circle cx="891" cy="165" r="130" fill="#ffefcd" opacity=".35"/>
+<circle cx="891" cy="165" r="89" fill="#ff9462"/>
+<path fill="#fff5d9" d="M684 136l169-4 39 4zm246-28 110-5 81 5zm-120 48 130-2 47 2z"/>
+<path fill="#acc9bb" d="M420 283Q550 258 665 202L765 171 868 214 953 188 1080 112 1200 156V306H420Z"/>
+<path fill="#649d94" d="M430 303Q623 255 701 222T866 247Q984 195 1015 200L1200 117V304Z"/>
+<path fill="#317872" d="M535 285L720 241 868 277 1006 231 1101 193 1200 178V303Z"/>
+<path fill="url(#water)" d="M0 277H1200V390H0Z"/>
+<path fill="#ffebbc" d="M748 283h270l-203 6 153 6-132 6 96 8-109 3 86 5-45 7 70 6-142-7 51-8-69-6 69-10-79-5 89-4Z"/>
+<path fill="#165654" d="M1200 202Q1080 214 1000 260L912 283H1200Z"/>
+<path fill="#327b72" d="M0 260Q246 308 460 268T816 287L584 298 324 348H0Z"/>
+<g fill="#103e3c">
+<use xlink:href="#wood" transform="translate(510 245) scale(.82)"/><use xlink:href="#wood" transform="translate(560 265) scale(.55)"/>
+<use xlink:href="#wood" transform="translate(1040 228) scale(.8)"/><use xlink:href="#wood" transform="translate(1081 166) scale(1.5)"/><use xlink:href="#wood" transform="translate(1145 76) scale(2.5)"/>
+<path d="M0 310Q200 346 414 296Q493 279 661 310L466 332 212 390H0ZM1200 225L1109 281 978 309 1152 317 948 357 700 390H1200Z"/>
+<text x="90" y="113" font-family="sans-serif" font-weight="bold" font-size="20" letter-spacing="6">PERSONAL AI AGENT</text>
+<text x="80" y="229" font-family="Georgia,serif" font-size="138" font-weight="bold" letter-spacing="-6">LinZe</text>
+<text x="458" y="219" font-family="serif" font-size="56" font-weight="bold">林泽</text>
+</g>
+<path d="M538 139Q628 174 674 100T635 98Q624 152 750 65" fill="none" stroke="#32635c" stroke-dasharray="6 7" stroke-width="2"/>
+<path fill="#124a45" d="M730 59l83-28-39 64-14-25Z"/><path fill="#fff4d6" d="M751 67l62-36-53 39-7 14Z"/>
+</svg>
