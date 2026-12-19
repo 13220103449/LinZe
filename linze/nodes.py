@@ -15,10 +15,10 @@ from urllib.parse import urlsplit
 from urllib.request import Request, build_opener, ProxyHandler
 
 from .memory import now
-from . import planner
+from . import planner,segments
 from .provider import NoRedirect
 
-ACTIONS = ("状态", "保存草稿", "打开计算器", "协作")
+ACTIONS = ("状态", "保存草稿", "打开计算器", "协作", segments.ACTION)
 
 
 def digest(value):
@@ -31,6 +31,13 @@ def finish(c, job, status, text):
 
 
 def expire(c):
+    ts=time.time()
+    for entry in c.execute("""SELECT d.job FROM dispatch d JOIN jobs j ON j.id=d.job
+         JOIN movable m ON m.job=d.job WHERE j.status='dispatched' AND d.action=? AND d.until<=?""",
+         (segments.ACTION,ts)).fetchall():
+        c.execute("UPDATE segments SET lease=NULL WHERE job=?",(entry[0],))
+        c.execute("UPDATE dispatch SET until=? WHERE job=?",(ts+900,entry[0]))
+        c.execute("UPDATE jobs SET status='waiting_node' WHERE id=?",(entry[0],))
     for row in c.execute("""SELECT j.id,j.status FROM jobs j JOIN dispatch d ON j.id=d.job
           WHERE j.status IN ('waiting_node','dispatched') AND d.until<=?""",(time.time(),)).fetchall():
         if row[1]=="dispatched":
@@ -88,10 +95,12 @@ def route(c,job,goal):
           (time.time(),time.time()-40," "+action+" ")).fetchone()
     else:
         node=c.execute("SELECT id,caps FROM nodes WHERE name=? AND expires>?",(name,time.time())).fetchone()
-    if (not node or action not in node[1].split() or (action in ("保存草稿","协作"))!=bool(text)
+    if (not node or action not in node[1].split() or (action in ("保存草稿","协作",segments.ACTION))!=bool(text)
             or c.execute("SELECT halted FROM interlock").fetchone()[0]):
         return finish(c,job,"rejected","设备未配对、动作未授权、参数错误或全局暂停。")
     c.execute("INSERT INTO dispatch VALUES(?,?,?,?,?)",(job,node[0],action,text,time.time()+900))
+    if action==segments.ACTION:
+        segments.create(c,job,text)
     if name=="自动":
         c.execute("INSERT INTO movable VALUES(?)",(job,))
     c.execute("UPDATE jobs SET status='waiting_node' WHERE id=?",(job,))
@@ -102,6 +111,8 @@ class Fleet:
         self.db=db
         with db.db() as c:
             c.executescript("""
+            CREATE TABLE IF NOT EXISTS segments(job TEXT,pos INTEGER,body TEXT,lease TEXT,output TEXT,
+              PRIMARY KEY(job,pos));
             CREATE TABLE IF NOT EXISTS movable(job TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS amendments(job TEXT,note TEXT,source TEXT,PRIMARY KEY(job,note));
             CREATE TABLE IF NOT EXISTS nodes(id TEXT PRIMARY KEY,name TEXT UNIQUE,secret TEXT UNIQUE,
@@ -155,10 +166,16 @@ class Fleet:
             c.execute("UPDATE nodes SET seen=? WHERE id=?",(t,node[0]))
             expire(c)
             if data["op"]=="ack":
-                row=c.execute("SELECT status FROM dispatch JOIN jobs ON job=id WHERE node=? AND job=?",
+                row=c.execute("SELECT status,action FROM dispatch JOIN jobs ON job=id WHERE node=? AND job=?",
                               (node[0],data["job"])).fetchone()
                 if not row:
+                    if data.get("lease"):
+                        return {"stale":True}
                     raise PermissionError()
+                if row[1]==segments.ACTION:
+                    if row[0]=="dispatched":
+                        segments.record(c,data,t)
+                    return {"ok":True}
                 if row[0] in ("dispatched","uncertain"):
                     ok=data["ok"] is True
                     finish(c,data["job"],"completed" if ok else "uncertain",
@@ -181,6 +198,8 @@ class Fleet:
                     return {}
                 c.execute("UPDATE dispatch SET node=? WHERE job=?",(node[0],row[0]))
             c.execute("UPDATE jobs SET status='dispatched' WHERE id=?",(row[0],))
+            if row["action"]==segments.ACTION:
+                return segments.claim(c,row[0],t)
             c.execute("UPDATE dispatch SET until=? WHERE job=?",(t+120,row[0]))
             return dict(row)
 
@@ -189,6 +208,8 @@ def perform(item,caps,folder):
     action,job=item["action"],item["job"]
     if action not in caps or not re.fullmatch("[a-f0-9]{32}",job):
         raise PermissionError()
+    if action==segments.ACTION:
+        return segments.organize(item["body"])
     if action=="状态":
         return f"{sys.platform} · 可用空间 {shutil.disk_usage(folder or Path.cwd()).free//(1024**2)} MiB"
     if action=="保存草稿" and folder:
@@ -222,6 +243,7 @@ def main():
     p.add_argument("--drafts",type=Path)
     p.add_argument("--calculator",action="store_true")
     p.add_argument("--assist",action="store_true")
+    p.add_argument("--notes",action="store_true")
     args=p.parse_args()
     u=urlsplit(args.url)
     if not (u.hostname and not u.username and not u.password and not u.query and not u.fragment
@@ -229,6 +251,8 @@ def main():
                 (u.scheme=="http" and u.hostname in ("127.0.0.1","::1")))):
         p.error("需要 HTTPS 根地址或本机回环地址")
     caps=["状态"]
+    if args.notes:
+        caps.append(segments.ACTION)
     if args.drafts:
         args.drafts=args.drafts.resolve(strict=True)
         if not args.drafts.is_dir():
@@ -291,6 +315,8 @@ def main():
                     ack=dict(op="ack",job=item["job"],ok=True,message=message)
                 except Exception:
                     ack=dict(op="ack",job=item["job"],ok=False,message="")
+                if "lease" in item:
+                    ack["lease"]=item["lease"]
                 continue
         except HTTPError as e:
             if e.code in (401,403):

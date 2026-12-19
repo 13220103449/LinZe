@@ -99,9 +99,12 @@ def make_server(rt, desk, port=0):
                         },
                     )
                     answer = desk.act(**data)
+                    if data["action"]=="stop" and hasattr(rt,"devices"):
+                        rt.devices.session.authorize("private")
                 else:
                     actions = {
                         "state": rt.state,
+                        "session": lambda scope,**kw: rt.devices.session.authorize(scope,**kw),
                         "share-frame": lambda scope,image: rt.devices.share(scope,image),
                         "emergency": lambda scope,enabled: rt.emergency(scope,enabled,desk),
                         "plugin-preview": lambda scope, data: inspect_package(data),
@@ -203,7 +206,7 @@ def main():
         rt.hub = start(rt,args.connect)
     if args.mobile_port:
         from .mobile import Devices,mobile_server
-        rt.devices = Devices(ledger)
+        rt.devices = Devices(ledger,desk,model is not None)
         mobile = mobile_server(rt.devices,args.mobile_port)
         threading.Thread(target=mobile.serve_forever,daemon=True).start()
     worker.start()

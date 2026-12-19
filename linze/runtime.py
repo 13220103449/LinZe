@@ -85,8 +85,12 @@ class Runtime:
             c.execute("UPDATE interlock SET halted=?",(int(enabled),))
             if enabled:
                 c.execute("UPDATE jobs SET status='cancelled',result=NULL WHERE status IN ('working','queued','held','waiting_node')")
+                c.execute("""UPDATE jobs SET status='cancelled',result=NULL WHERE status='dispatched'
+                    AND id IN (SELECT job FROM dispatch WHERE action='整理笔记')""")
         if enabled and desk:
             desk.act("stop")
+        if enabled and hasattr(self,"devices"):
+            self.devices.session.authorize("private")
         return {"halted":enabled}
 
     def cancel(self, ident):
@@ -449,6 +453,8 @@ class Runtime:
                     review_at = time.monotonic()+1800
                     try:
                         self.personal.weekly()
+                        if self.model:
+                            self.personal.study()
                     except Exception:
                         self.db.log("private","weekly_error",{})
                 self.stop.wait(0.3)

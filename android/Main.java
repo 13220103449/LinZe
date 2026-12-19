@@ -26,7 +26,7 @@ public class Main extends Activity {
  int generation;
  final Handler timer=new Handler(Looper.getMainLooper());
  final Runnable poll=new Runnable(){public void run(){
-  if(visible && token!=null && !busy)request("/history",new JSONObject());
+  if(visible && token!=null && !busy && (panel==null||!panel.isShowing()))request("/history",new JSONObject());
   if(visible)timer.postDelayed(this,running?1200:5000);
  }};
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -126,7 +126,7 @@ public class Main extends Activity {
   setContentView(page);screen();
  }
  protected void onResume(){super.onResume();visible=true;timer.post(poll);}
- protected void onPause(){if(!recognizing)stopTalk();visible=false;timer.removeCallbacks(poll);super.onPause();}
+ protected void onPause(){if(panel!=null)panel.dismiss();if(!recognizing)stopTalk();visible=false;timer.removeCallbacks(poll);super.onPause();}
  void screen(){
   page.removeAllViews();last="";
   label(page,"林泽    /    LINZE",23);
@@ -161,6 +161,10 @@ public class Main extends Activity {
    action(bar,"用量",v->sendText("用量报告"));
    action(bar,"进度",v->sendText("团队进度"));
    action(bar,"复盘",v->sendText("主动复盘"));
+   action(bar,"工作现场",v->remote("view","",0,0));
+   action(bar,"即时提醒",v->{
+    IntentLive();
+   });
    action(bar,"截图",v->{if(!busy)request("/frame",new JSONObject());});
    action(bar,"停止",v->control("","stop","停止所有私人分区排队和运行中的任务？已发出的请求可能继续计费。"));
    LinearLayout audio=new LinearLayout(this);HorizontalScrollView strip=new HorizontalScrollView(this);strip.addView(audio);page.addView(strip);
@@ -175,6 +179,7 @@ public class Main extends Activity {
     if(ready&&!latest.isEmpty())voice.speak(latest.substring(0,Math.min(latest.length(),3900)),0,null,"reply");
     else status.setText("暂无回复或缺少中文语音引擎");
    });
+   action(audio,"打断",v->{if(live&&!utter.isEmpty()){utter="";voice.stop();listen();}else voice.stop();});
    action(audio,"静音",v->stopTalk());
    talk=new Button(this);talk.setText("连续对话");page.addView(talk);
    talk.setOnClickListener(v->{
@@ -195,8 +200,17 @@ public class Main extends Activity {
       new android.content.ComponentName(this,Updates.class)).setRequiredNetworkType(1).setPeriodic(900000L).build());
     status.setText("已安排定期检查，提醒取决于系统权限和省电策略");
    });
-   button("断开本机连接",v->{getSystemService(android.app.job.JobScheduler.class).cancel(11);stopTalk();latest="";generation++;busy=false;token=null;draft="";prefs.edit().clear().apply();screen();});
+   button("断开本机连接",v->{getSystemService(android.app.job.JobScheduler.class).cancel(11);stopService(new android.content.Intent(this,Live.class));stopTalk();latest="";generation++;busy=false;token=null;draft="";prefs.edit().clear().apply();screen();});
   }
+ }
+ void IntentLive(){
+  android.content.Intent i=new android.content.Intent(this,Live.class);
+  if(Live.enabled){stopService(i);status.setText("即时提醒已停用");return;}
+  if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0){
+   requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},4);status.setText("授权后再次点击即时提醒");return;
+  }
+  getSystemService(android.app.job.JobScheduler.class).cancel(11);
+  startForegroundService(i);
  }
  void action(LinearLayout parent,String name,View.OnClickListener fn){
   Button b=new Button(this);b.setText(name);b.setOnClickListener(fn);parent.addView(b);
@@ -210,6 +224,60 @@ public class Main extends Activity {
    .setPositiveButton("确定",(d,w)->{
     if(!busy)try{request("/control",new JSONObject().put("job",id).put("action",op));}catch(Exception ignored){}
    }).show();
+ }
+ android.app.AlertDialog panel;
+ ImageView monitor;
+ TextView caption;
+ String nonce="";
+ void remote(String act,String input,double x,double y){
+  if(busy)return;
+  try{
+   JSONObject obj=new JSONObject().put("action",act).put("nonce",nonce);
+   if(act.equals("click"))obj.put("x",x).put("y",y);
+   if(act.equals("text"))obj.put("text",input);
+   if(act.equals("key"))obj.put("key",input);
+   request("/workspace",obj);
+  }catch(Exception ignored){}
+ }
+ void picture(JSONObject res)throws Exception{
+  if(res.optBoolean("ended")){if(panel!=null)panel.dismiss();return;}
+  if(!visible)return;
+  if(panel==null||!panel.isShowing()){
+   LinearLayout box=new LinearLayout(this);box.setOrientation(1);
+   caption=label(box,"工作现场",14);
+   monitor=new ImageView(this);monitor.setScaleType(ImageView.ScaleType.FIT_CENTER);
+   box.addView(monitor,new LinearLayout.LayoutParams(-1,0,1));
+   monitor.setOnTouchListener((v,e)->{
+    if(e.getAction()==MotionEvent.ACTION_UP&&monitor.getDrawable()!=null){
+     android.graphics.Matrix inverse=new android.graphics.Matrix();
+     float[] xy={e.getX(),e.getY()};
+     if(monitor.getImageMatrix().invert(inverse)){
+      inverse.mapPoints(xy);
+      double x=xy[0]/monitor.getDrawable().getIntrinsicWidth(),y=xy[1]/monitor.getDrawable().getIntrinsicHeight();
+      if(x>=0&&x<1&&y>=0&&y<1)remote("click","",x,y);
+     }
+    }
+    return true;
+   });
+   EditText input=new EditText(this);input.setHint("输入到当前焦点");input.setSingleLine();box.addView(input);
+   HorizontalScrollView strip=new HorizontalScrollView(this);LinearLayout actions=new LinearLayout(this);
+   strip.addView(actions);box.addView(strip);
+   action(actions,"刷新",v->remote("view","",0,0));
+   action(actions,"输入",v->remote("text",input.getText().toString(),0,0));
+   for(String key:new String[]{"Enter","Tab","Backspace","Escape","PageUp","PageDown"})
+     action(actions,key,v->remote("key",key,0,0));
+   action(actions,"结束授权",v->remote("end","",0,0));
+   panel=new android.app.AlertDialog.Builder(this).setView(box).setNegativeButton("关闭画面",null).create();
+   panel.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+   panel.setOnDismissListener(d->{monitor.setImageDrawable(null);nonce="";});
+   panel.show();panel.getWindow().setLayout(-1,-1);
+  }
+  byte[] bytes=Base64.decode(res.getString("image"),2);
+  nonce=res.getString("nonce");
+  final String shown=nonce;
+  timer.postDelayed(()->{if(shown.equals(nonce)&&panel!=null)panel.dismiss();},1000L*res.getInt("seconds"));
+  monitor.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length));
+  caption.setText(res.getString("target")+" · 剩余 "+res.getInt("seconds")+" 秒 · 点图操作");
  }
  void request(String path,JSONObject body){
   busy=true;int g=generation;String address=host+path,auth=token;
@@ -231,6 +299,7 @@ public class Main extends Activity {
      if(g!=generation||isDestroyed())return;busy=false;
      try{
       if(path.equals("/pair")){save(res.getString("token"));screen();request("/history",new JSONObject());}
+      else if(path.equals("/workspace"))picture(res);
       else if(path.equals("/frame")){
        byte[] raw=Base64.decode(res.getString("image"),2);
        if(raw.length==0){status.setText("电脑端尚未分享截图或已失效");return;}
@@ -257,6 +326,8 @@ public class Main extends Activity {
          if(voice.speak(a.substring(0,Math.min(a.length(),3900)),0,null,utter)<0)stopTalk();
         }
         if(state.equals("working")||state.equals("queued")||state.equals("waiting_node")||state.equals("dispatched"))running=true;
+        if(res.optBoolean("resume")&&m.optString("text").startsWith("任务 ")&&state.matches("paused|failed|interrupted"))
+         action(feed,"从检查点继续",v->control(id,"resume","复用已保存步骤，未记录的调用可能重新计费。确认继续？"));
         if(res.optBoolean("controls") && (state.equals("queued")||state.equals("working")||state.equals("held"))){
          label(feed,m.optString("progress"),13);
          LinearLayout row=new LinearLayout(this);feed.addView(row);
@@ -280,6 +351,10 @@ public class Main extends Activity {
     });
    }catch(Exception ex){runOnUiThread(()->{
     if(g!=generation||isDestroyed())return;busy=false;
+    if(path.equals("/workspace")&&!(ex instanceof SecurityException)){
+     if(panel!=null)panel.dismiss();
+     status.setText("请在电脑端通讯页授权，或检查 /workspace 转发。若操作结果不明，请刷新确认。");return;
+    }
     stopTalk();if(ex instanceof SecurityException){token=null;prefs.edit().clear().apply();screen();status.setText("授权失效，请重新配对");}
     else status.setText("连接失败，请检查网络、证书或地址");
    });}finally{if(c!=null)c.disconnect();}

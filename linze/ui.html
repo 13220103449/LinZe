@@ -35,7 +35,7 @@ section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;alig
 }
 @media(max-width:1079px){body{padding:0 4% 26px}#desk{margin-top:22px}#feed{min-height:14vh}header{margin:14px 0}#quick{margin:6px 0}#talk .row{gap:6px}#due{width:136px}}
 </style>
-<header><b class="logo">林泽 <small>LINZE / 14</small></b><span id="mode"></span><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select></header>
+<header><b class="logo">林泽 <small>LINZE / 15</small></b><span id="mode"></span><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select></header>
 <nav></nav><div id="tip" role="alert"></div>
 <section id="talk"><button id="inbox" hidden></button><div id="feed"></div><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="每日成本">每日成本</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="我的设备">我的设备</button><button data-goal="计划列表">计划列表</button><button data-goal="执行台账">执行台账</button><button data-goal="渠道健康">渠道健康</button><button data-goal="到期清单">到期清单</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=哥">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button></div><div class="card"><textarea rows="3" id="goal" placeholder="和林泽说点什么，或输入「任务 给门店做一个销量网站」"></textarea><div class="row"><button id="mic">语音输入</button><input type="datetime-local" id="due" aria-label="计划执行时间"><button id="send" class="primary">发送 ↑</button></div></div>
 <small>试试「记住 称呼=哥」「更正 称呼=小林」「回忆 称呼」。前缀“任务 ”启动派单。定时任务只在服务运行时处理。</small></section>
@@ -54,7 +54,7 @@ section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;alig
 <div class="card"><input id="package" type="file" accept=".md,.zip"><button id="inspect">检查文件</button></div><div id="review"></div><h3>已安装</h3><div id="installed"></div></section><section hidden><h2>素材库</h2><p>从对话中选「收为素材」，只收录你的原话。承诺分类不会创建提醒。</p>
 <div id="clip" class="card" hidden><article id="original"></article><select id="category"><option>思想笔记</option><option>生活日记</option><option>书稿素材</option><option>管理经验</option><option>创意</option><option>承诺</option><option>阅读笔记</option></select>
 <input id="project" maxlength="100" placeholder="项目或章节"><textarea id="annotation" maxlength="2000" placeholder="补充想法、下一步或重启条件"></textarea><button id="keep">保存素材</button></div>
-<input id="filterClip" placeholder="搜索原话、项目、分类"><button id="downloadClip">导出筛选结果 Markdown</button><div id="clips"></div></section><section hidden><h2>通讯</h2><div class="card"><h3>我的电脑与云端节点</h3><p>先开启手机接口。每台电脑独立配对，授权有效 24 小时。</p><input id="nodeName" placeholder="设备名称，如 Mini"><button id="addNode">生成电脑配对码</button><button id="listNodes">刷新节点</button><div id="nodeCode"></div><div id="nodeRows"></div><small>在对话中输入「我的设备」或「设备 Mini 状态」。离线等待 15 分钟，已领取的任务不会自动重发。</small></div><div class="card"><h3>安卓手机</h3><small>需启用 --mobile-port。设备可读取最近 30 条私人对话并发送消息。</small><p><button id="invite">生成配对码</button><button id="phones">设备列表</button></p><div id="paircode"></div><div id="devices"></div></div><p>仅限绑定账号私聊。通过启动选项启用。切换到私人分区查看投递记录。</p><button id="checkChannels">刷新连接状态</button><div id="channels"></div></section><section hidden><h2>想法与时间</h2>
+<input id="filterClip" placeholder="搜索原话、项目、分类"><button id="downloadClip">导出筛选结果 Markdown</button><div id="clips"></div></section><section hidden><h2>通讯</h2><div class="card"><h3>我的电脑与云端节点</h3><p>先开启手机接口。每台电脑独立配对，授权有效 24 小时。</p><input id="nodeName" placeholder="设备名称，如 Mini"><button id="addNode">生成电脑配对码</button><button id="listNodes">刷新节点</button><div id="nodeCode"></div><div id="nodeRows"></div><small>在对话中输入「我的设备」或「设备 Mini 状态」。离线等待 15 分钟，已领取的任务不会自动重发。</small></div><div class="card"><h3>安卓手机</h3><small>需启用 --mobile-port。设备可读取最近 30 条私人对话并发送消息。</small><p><button id="invite">生成配对码</button><button id="phones">设备列表</button></p><div id="paircode"></div><div id="devices"></div><button id="endSession">立即收回手机控制</button><p id="shareState"></p></div><p>仅限绑定账号私聊。通过启动选项启用。切换到私人分区查看投递记录。</p><button id="checkChannels">刷新连接状态</button><div id="channels"></div></section><section hidden><h2>想法与时间</h2>
 <label><input type="checkbox" id="autoClip"> 按关键词将本分区新对话收进素材库</label>
 <p>只收录用户原话，分类待复核，不会自动执行承诺。</p>
 <div class="card"><input id="topic8" placeholder="项目名称"><textarea id="next8" placeholder="最小的下一步"></textarea>
@@ -147,8 +147,17 @@ $('invite').onclick=async()=>{
 async function phones(revoke){
  let rows=await api('devices',{revoke});$('devices').replaceChildren()
  if(!rows.length)card('devices','暂无设备')
- for(let r of rows)card('devices',r.label+' · '+r.id.slice(0,6)).append(button('撤销',()=>phones(r.id)))
+ for(let r of rows){
+  const a=card('devices',r.label+' · '+r.id.slice(0,6))
+  a.append(button('撤销',()=>phones(r.id)))
+  for(const [target,label] of [['browser','共享浏览器'],['desktop','共享测试桌面']])a.append(button(label,async()=>{
+   if(!confirm('允许 '+r.label+' 查看并操作'+label.slice(2)+' 10 分钟？此设备可看到屏幕内容并执行点击和输入。仅在隔离测试环境开启。'))return
+   await api('session',{device:r.id,target})
+   $('shareState').textContent=r.label+' · '+label+' · '+new Date(Date.now()+600000).toLocaleTimeString()+' 前有效'
+  }))
+ }
 }
+$('endSession').onclick=async()=>{await api('session');$('shareState').textContent='已收回'}
 $('phones').onclick=()=>phones()
 $('checkChannels').onclick=async()=>{
  let x=await api('channels');$('channels').replaceChildren()

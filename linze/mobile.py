@@ -7,6 +7,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
 from .memory import now
+from .mobile_auth import authenticate
+from .session import Session
+import threading
 from .vault import protect
 from .nodes import Fleet,route,expire
 
@@ -16,7 +19,10 @@ def digest(value):
 
 
 class Devices:
-    def __init__(self, db):
+    def __init__(self, db,desk=None,live=False):
+        self.session=Session(db,desk)
+        self.live=live
+        self.slots=threading.BoundedSemaphore(12)
         self.db = db
         self.fleet = Fleet(db)
         self.frame = None
@@ -52,6 +58,30 @@ class Devices:
             return [dict(r) for r in c.execute("SELECT id,label FROM phones WHERE expires>?",(time.time(),))]
 
     def call(self, path, key, data):
+        if path=="/workspace":
+            with self.db.db() as c:
+                authenticate(c,key)
+            try:
+                return self.session.call(key,data)
+            except PermissionError as exc:
+                raise ValueError("No active share") from exc
+        if path=="/events":
+            if not self.slots.acquire(blocking=False):
+                raise ValueError()
+            try:
+                cursor=data.get("after",-1)
+                if type(cursor) is not int or cursor< -1:
+                    raise ValueError()
+                deadline=time.monotonic()+20
+                while True:
+                    with self.db.db() as c:
+                        authenticate(c,key)
+                        seq=c.execute("SELECT coalesce(max(seq),0) FROM alerts").fetchone()[0]
+                    if seq!=cursor or time.monotonic()>=deadline:
+                        return {"seq":seq}
+                    time.sleep(.6)
+            finally:
+                self.slots.release()
         if path=="/node":
             return self.fleet.call(key,data)
         with self.db.db() as c:
@@ -79,6 +109,15 @@ class Devices:
                 if op=="stop":
                     c.execute("""UPDATE jobs SET status='cancelled',result=NULL WHERE scope='private'
                         AND status IN ('queued','held','working','paused','waiting_node')""")
+                    return {"ok":True}
+                if op=="resume":
+                    if not self.live or c.execute("SELECT halted FROM interlock").fetchone()[0]:
+                        raise ValueError()
+                    changed=c.execute("""UPDATE jobs SET status='queued',result=NULL,due=?
+                        WHERE id=? AND scope='private' AND substr(goal,1,3)='任务 '
+                        AND status IN ('paused','failed','interrupted')""",(now(),job))
+                    if not changed.rowcount:
+                        raise ValueError()
                     return {"ok":True}
                 target,states=transitions[op]
                 row=c.execute("SELECT goal,status FROM jobs WHERE id=? AND scope='private'",(job,)).fetchone()
@@ -114,7 +153,7 @@ class Devices:
                     progress.setdefault(item.get("job"),str(item.get("role"))+" · "+str(item.get("stage")))
                 pending=[dict(r) for r in c.execute("""SELECT id,name,value FROM suggestions
                     WHERE state='pending' ORDER BY seen DESC,ts DESC LIMIT 12""")]
-                return {"alertSeq":c.execute("SELECT coalesce(max(seq),0) FROM alerts").fetchone()[0],"pending":pending,"controls":True,"messages":[dict(id=r["id"],progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
+                return {"resume":bool(self.live),"alertSeq":c.execute("SELECT coalesce(max(seq),0) FROM alerts").fetchone()[0],"pending":pending,"controls":True,"messages":[dict(id=r["id"],progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
                     answer=(json.loads(r["result"]).get("answer") or "")[:16000] if r["result"] else "")
                     for r in rows[::-1]]}
             raise ValueError()
@@ -126,7 +165,7 @@ def mobile_server(devices, port):
             pass
 
         def do_POST(self):
-            if self.headers.get("Origin") or self.path not in ("/pair","/send","/history","/control","/frame","/node"):
+            if self.headers.get("Origin") or self.path not in ("/pair","/send","/history","/control","/frame","/node","/events","/workspace"):
                 return self.send_error(403)
             try:
                 self.connection.settimeout(10)
