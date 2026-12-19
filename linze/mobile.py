@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
 from .memory import now
+from .nodes import Fleet,route,expire
 
 
 def digest(value):
@@ -16,6 +17,7 @@ def digest(value):
 class Devices:
     def __init__(self, db):
         self.db = db
+        self.fleet = Fleet(db)
         self.frame = None
         with db.db() as c:
             c.executescript("""
@@ -49,6 +51,8 @@ class Devices:
             return [dict(r) for r in c.execute("SELECT id,label FROM phones WHERE expires>?",(time.time(),))]
 
     def call(self, path, key, data):
+        if path=="/node":
+            return self.fleet.call(key,data)
         with self.db.db() as c:
             c.execute("BEGIN IMMEDIATE")
             if path == "/pair":
@@ -68,12 +72,12 @@ class Devices:
                 return {"image":frame[1] if frame and frame[0]>time.monotonic() else ""}
             if path == "/control":
                 job,op=data["job"],data["action"]
-                transitions={"cancel":("cancelled",("queued","working","held","paused")),
+                transitions={"cancel":("cancelled",("queued","working","held","paused","waiting_node")),
                              "hold":("held",("queued",)), "release":("queued",("held",)),
                              "pause":("paused",("working",))}
                 if op=="stop":
                     c.execute("""UPDATE jobs SET status='cancelled',result=NULL WHERE scope='private'
-                        AND status IN ('queued','held','working','paused')""")
+                        AND status IN ('queued','held','working','paused','waiting_node')""")
                     return {"ok":True}
                 target,states=transitions[op]
                 row=c.execute("SELECT goal,status FROM jobs WHERE id=? AND scope='private'",(job,)).fetchone()
@@ -96,8 +100,10 @@ class Devices:
                 c.execute("INSERT INTO phonejobs VALUES(?,?,?)",(device[0],event,job))
                 c.execute("INSERT INTO jobs VALUES(?,?,?,'queued',NULL,?,?)",(job,"private",goal,now(),now()))
                 c.execute("INSERT INTO policy VALUES(?,'balanced')",(job,))
+                route(c,job,goal)
                 return {"job":job}
             if path == "/history":
+                expire(c)
                 rows = c.execute("""SELECT id,goal,status,result FROM jobs WHERE scope='private'
                                     ORDER BY ts DESC, rowid DESC LIMIT 30""").fetchall()
                 events=c.execute("SELECT payload FROM log WHERE scope='private' AND kind='progress' ORDER BY seq DESC LIMIT 50")
@@ -119,7 +125,7 @@ def mobile_server(devices, port):
             pass
 
         def do_POST(self):
-            if self.headers.get("Origin") or self.path not in ("/pair","/send","/history","/control","/frame"):
+            if self.headers.get("Origin") or self.path not in ("/pair","/send","/history","/control","/frame","/node"):
                 return self.send_error(403)
             try:
                 self.connection.settimeout(10)

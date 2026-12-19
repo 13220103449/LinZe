@@ -8,6 +8,10 @@ from linze.provider import from_env
 
 
 def main():
+    if sys.argv[1:2] == ["node"]:
+        from linze.nodes import main as node
+        del sys.argv[1]
+        return node()
     if sys.argv[1:2] == ["drive"]:
         from linze.drive import main as drive
         del sys.argv[1]

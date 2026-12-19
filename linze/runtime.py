@@ -2,6 +2,7 @@ import json
 import time
 from .provider import preview
 from .personal import Personal
+from .nodes import Fleet,route,expire
 from .limits import Accounts, blocked
 import re
 import threading
@@ -27,6 +28,7 @@ class Runtime:
         self.journal = Journal(ledger)
         self.accounts = Accounts(ledger)
         self.personal = Personal(ledger)
+        self.fleet = Fleet(ledger)
         self.radar = Radar(ledger, sources, self.accounts.wrap(model,"机会分析"))
         self.router = Router(ledger)
         self.plugins = Plugins(ledger, self.router)
@@ -39,7 +41,10 @@ class Runtime:
             )
             c.execute("UPDATE jobs SET status='interrupted',result=NULL WHERE status='working'")
 
-    def submit(self, scope, goal, due=None, mode="balanced"):
+    def web_submit(self,scope,goal,due=None,mode="balanced"):
+        return self.submit(scope,goal,due,mode,owner=True)
+
+    def submit(self, scope, goal, due=None, mode="balanced", *, owner=False):
         if mode not in POLICIES:
             raise ValueError()
         goal = goal.strip()
@@ -57,6 +62,10 @@ class Runtime:
                 (ident, scope, goal, now(), due or now()),
             )
             c.execute("INSERT INTO policy VALUES(?,?)", (ident, mode))
+            if scope=="private" and owner and (goal.startswith(("设备 ","追加 ")) or goal=="我的设备"):
+                if due:
+                    raise ValueError("device jobs are immediate")
+                route(c,ident,goal)
         return ident
 
     def resume(self, scope, ident, mode):
@@ -71,7 +80,7 @@ class Runtime:
             c.execute("BEGIN IMMEDIATE")
             c.execute("UPDATE interlock SET halted=?",(int(enabled),))
             if enabled:
-                c.execute("UPDATE jobs SET status='cancelled',result=NULL WHERE status IN ('working','queued','held')")
+                c.execute("UPDATE jobs SET status='cancelled',result=NULL WHERE status IN ('working','queued','held','waiting_node')")
         if enabled and desk:
             desk.act("stop")
         return {"halted":enabled}
@@ -79,12 +88,13 @@ class Runtime:
     def cancel(self, ident):
         with self.db.db() as c:
             c.execute(
-                "UPDATE jobs SET status='cancelled',result=NULL WHERE id=? AND status IN ('queued','working','held')",
+                "UPDATE jobs SET status='cancelled',result=NULL WHERE id=? AND status IN ('queued','working','held','waiting_node')",
                 (ident,),
             )
 
     def state(self, scope, catalog=False, before=None):
         with self.db.db() as c:
+            expire(c)
             halted=bool(c.execute("SELECT halted FROM interlock").fetchone()[0])
             jobs = [
                 dict(x)
@@ -182,7 +192,7 @@ class Runtime:
             history = []
             for row in rows:
                 response = json.loads(row["result"])
-                if response.get("refs") or row["goal"].startswith("任务 "):
+                if row["goal"].startswith("设备 ") or response.get("refs") or row["goal"].startswith("任务 "):
                     continue
                 history.append(
                     {"question": row["goal"][:600], "answer": response["answer"][:800]}
@@ -201,6 +211,9 @@ class Runtime:
             if row is None:
                 return False
             ident, scope, goal = row["id"], row["scope"], row["goal"]
+            if goal.startswith("任务 "):
+                for item in c.execute("SELECT note FROM amendments WHERE job=? ORDER BY rowid",(ident,)):
+                    goal+="\n补充："+item[0]
             c.execute("UPDATE jobs SET status='working' WHERE id=?", (ident,))
 
             mode = c.execute("SELECT mode FROM policy WHERE job=?", (ident,)).fetchone()
