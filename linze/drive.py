@@ -77,6 +77,11 @@ class Archive:
             raise
         return key
 
+    def pending(self):
+        return self.db.execute("""SELECT id,name,size,CASE WHEN size>=? THEN '大文件' ELSE '低频' END AS reason
+            FROM items WHERE remote IS NULL AND pinned=0 AND (size>=? OR touched<=?)""",
+            (32*1024**2,32*1024**2,time.time()-30*86400)).fetchall()
+
     def sync(self):
         rows = self.db.execute("SELECT * FROM items WHERE remote IS NULL AND pinned=0 AND (size>=? OR touched<=?)",
                                (32*1024**2, time.time()-30*86400)).fetchall()
@@ -135,13 +140,17 @@ def main():
     add.add_argument("path")
     add.add_argument("--pin",action="store_true")
     sub.add_parser("list")
+    sub.add_parser("preview")
     sub.add_parser("sync")
     get = sub.add_parser("get")
     get.add_argument("key")
     get.add_argument("target")
     args = parser.parse_args()
     a = Archive(Path.home()/".linze-drive")
-    if args.action == "list":
+    if args.action == "preview":
+        for row in a.pending():
+            print(json.dumps(dict(row),ensure_ascii=False))
+    elif args.action == "list":
         for row in a.db.execute("SELECT * FROM items"):
             print(json.dumps(dict(row),ensure_ascii=False))
     elif args.action == "get":

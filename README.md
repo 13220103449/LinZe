@@ -1,4 +1,5 @@
-# 林泽 · LinZe 0.9.0a1
+# 林泽 · LinZe 0.10.0a1
+[v0.10 使用与升级说明](releases/v0.10.0a1/NOTES.md)
 
 [下载最新源码 ZIP](https://github.com/13220103449/LinZe/archive/refs/heads/main.zip) · [构建检查](https://github.com/13220103449/LinZe/actions) · [发布记录](https://github.com/13220103449/LinZe/releases)
 

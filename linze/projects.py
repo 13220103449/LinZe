@@ -36,6 +36,13 @@ class Projects:
             rows = [dict(r) for r in c.execute(
                 "SELECT * FROM plans WHERE scope=? ORDER BY updated DESC", (scope,))]
         active = [r for r in rows if r["stage"] not in ("等待", "归档") and r["minutes"] <= minutes]
+        waiting = [r for r in rows if r["stage"]=="等待" and len(r["trigger_text"].strip())>=2]
+        if waiting:
+            with self.db.db() as c:
+                events = c.execute("SELECT ts,goal FROM jobs WHERE scope=? ORDER BY ts DESC LIMIT 100",(scope,)).fetchall()
+            for r in waiting:
+                r["match"] = next((e["goal"][:150] for e in events if e["ts"]>r["updated"]
+                                   and r["trigger_text"].strip().casefold() in e["goal"].casefold()),None)
         return dict(enabled=bool(opt and opt[0]), plans=rows, suggestion=active[-1] if active else None)
 
     def save(self, scope, topic, step, minutes, stage="灵感", trigger_text="", ident=None, expected=None):

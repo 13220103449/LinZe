@@ -37,7 +37,7 @@ section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;alig
 </style>
 <header><b class="logo">林泽 <small>LINZE / 06</small></b><span id="mode"></span><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select></header>
 <nav></nav><div id="tip" role="alert"></div>
-<section id="talk"><button id="inbox" hidden></button><div id="feed"></div><div id="quick"><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=哥">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button></div><div class="card"><textarea rows="3" id="goal" placeholder="和林泽说点什么，或输入「任务 给门店做一个销量网站」"></textarea><div class="row"><button id="mic">语音输入</button><input type="datetime-local" id="due" aria-label="计划执行时间"><button id="send" class="primary">发送 ↑</button></div></div>
+<section id="talk"><button id="inbox" hidden></button><div id="feed"></div><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=哥">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button></div><div class="card"><textarea rows="3" id="goal" placeholder="和林泽说点什么，或输入「任务 给门店做一个销量网站」"></textarea><div class="row"><button id="mic">语音输入</button><input type="datetime-local" id="due" aria-label="计划执行时间"><button id="send" class="primary">发送 ↑</button></div></div>
 <small>试试「记住 称呼=哥」「更正 称呼=小林」「回忆 称呼」。前缀“任务 ”启动派单。定时任务只在服务运行时处理。</small></section>
 <section hidden><h2>长期记忆</h2><p>按分区保存。点开历史可查看原话、修改时间并恢复版本。</p>
 <div class="row"><input id="name" placeholder="记忆名称"><input id="value" placeholder="内容"><label><input type="checkbox" id="pin">常用</label><button id="save" class="primary">记住</button></div>
@@ -99,7 +99,7 @@ async function historyOf(name){
 function renderMem(rows){
  $('mem').replaceChildren()
  for(let m of rows){
- let a=card('mem',(m.pinned?'★ ':'')+m.name+' · #'+m.id+'\n'+m.value+'\n')
+ let a=card('mem',(m.pinned?'★ ':'')+(m.category||'记忆')+' · '+m.name+' · #'+m.id+'\n'+m.value+'\n')
  a.append(button('历史',()=>historyOf(m.name)),button('更正',async()=>{let v=prompt('更正内容',m.value);if(v){await api('remember',{name:m.name,value:v,expected:m.id,pinned:!!m.pinned});refresh()}}),button('停用',async()=>{await api('remember',{name:m.name,value:'',forget:true,expected:m.id});refresh()}))
  }}
 const waiting=new Set(), synth=window.speechSynthesis
@@ -117,7 +117,7 @@ async function load8(enabled){
  $('items8').replaceChildren();$('advice8').replaceChildren()
  card('advice8',x.suggestion?'可以先做 · '+x.suggestion.step:'今天先休息也可以。')
  for(let r of x.plans){
- let a=card('items8',[r.stage+' · '+r.topic,r.step+' · '+r.minutes+' 分钟',r.trigger_text].join('\n'))
+ let a=card('items8',[r.stage+' · '+r.topic,r.step+' · '+r.minutes+' 分钟',r.trigger_text,r.match?'近期提到该条件，请核实 · '+r.match:''].join('\n'))
  a.append(button('编辑',()=>fill8(r)))
  }
 }
@@ -206,7 +206,7 @@ for(let b of document.querySelectorAll('#quick button'))b.onclick=()=>{$('goal')
 function showUsage(r){
  let u=r?.usage
  $('meter').textContent=(u?.estimated?'约 ':'')+(u?.total||0).toLocaleString()+' Token'
- $('calls').textContent=u?.calls.length?u.calls.map(c=>c.stage+' · '+(c.total??('估 '+(c.estimated_total??c.estimated_input)))+(c.cached?' · 缓存 '+c.cached:'')).join('\n'):(r?'本地处理 · 无模型调用':'等待任务')
+ $('calls').textContent=u?.calls.length?u.calls.map(c=>c.stage+(c.replayed?' · 已复用':'')+' · '+(c.route||'默认')+' · '+(c.total??('估 '+(c.estimated_total??c.estimated_input)))+(c.cached?' · 缓存 '+c.cached:'')).join('\n'):(r?'本地处理 · 无模型调用':'等待任务')
 }
 let before=null
 $('older').onclick=()=>{if(state.skills.length){before=state.skills.at(-1).id;refresh()}}
@@ -223,6 +223,11 @@ async function refresh(){
  let r=JSON.parse(j.result),a=card('feed',stamp(j.ts)+' · '+j.status+'\n'+j.goal+'\n\n'+(r?.answer||'等待处理')+'\n')
  a.append(button('收为素材',()=>pickClip(j)))
  if(!r&&['working','queued'].includes(j.status))a.append(button('取消',async()=>{await api('cancel',{ident:j.id});refresh()}))
+ if(j.goal.startsWith('任务 ')&&['paused','failed','interrupted'].includes(j.status))a.append(button('从检查点继续',async()=>{
+  if(confirm('已保存步骤将复用。未确认的上次请求可能再次计费，继续？')){
+   await api('resume',{ident:j.id,mode:$('strategy').value});refresh()
+  }
+ }))
  if(r){a.append(button('朗读',()=>speak(r.answer)),button('查看用量',()=>showUsage(r)))
  if(waiting.delete(j.id)&&$('autoRead').checked&&!document.hidden)speak(r.answer)
  let d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');s.textContent='查看依据与任务记录';p.textContent=JSON.stringify(r,null,2);d.append(s,p);a.append(d)}

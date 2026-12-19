@@ -11,9 +11,9 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def from_env():
+def from_env(prefix="LINZE_"):
     url, key, name = (
-        os.getenv("LINZE_" + k, "").strip() for k in ("URL", "KEY", "MODEL")
+        os.getenv(prefix + k, "").strip() for k in ("URL", "KEY", "MODEL")
     )
     target = urlsplit(url)
     if (

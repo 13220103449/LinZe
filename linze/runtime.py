@@ -7,6 +7,7 @@ from uuid import uuid4
 from .budget import POLICIES, Meter, Pause, pack
 from .core import ROLES, field, run
 from .memory import now
+from .hub import Journal, classify, consult, installed, remember
 from .plugins import Plugins
 from .projects import Projects
 from .radar import Radar
@@ -19,6 +20,7 @@ class Runtime:
     def __init__(self, ledger, model=None, sources=None):
         self.db = ledger
         self.projects = Projects(ledger)
+        self.journal = Journal(ledger)
         self.radar = Radar(ledger, sources, model)
         self.router = Router(ledger)
         self.plugins = Plugins(ledger, self.router)
@@ -51,6 +53,11 @@ class Runtime:
             c.execute("INSERT INTO policy VALUES(?,?)", (ident, mode))
         return ident
 
+    def resume(self, scope, ident, mode):
+        if not self.model:
+            raise ValueError("Live model required")
+        return self.journal.resume(scope, ident, mode)
+
     def cancel(self, ident):
         with self.db.db() as c:
             c.execute(
@@ -81,7 +88,7 @@ class Runtime:
         return dict(
             jobs=jobs,
             skills=skills,
-            memories=self.db.recall(scope, limit=200),
+            memories=[dict(m, category=classify(m["name"])) for m in self.db.recall(scope, limit=200)],
             events=self.db.logs(scope, "progress", 40),
             live=bool(self.model),
             vector=bool(self.db.index),
@@ -209,7 +216,8 @@ class Runtime:
                 data["context"]["skills"] = methods
                 if methods:
                     match.update(role_match, loaded=True)
-            reply = meter(system, data)
+            reply = (self.journal.step(ident,meter,system,data)
+                     if goal.startswith("任务 ") else meter(system,data))
             check()
             return reply
 
@@ -221,8 +229,21 @@ class Runtime:
                 r"(记住|更正|以后记住)[：: ]*([^=：:]{1,96})[=：:](.+)", goal, re.S
             )
             if m:
-                rev = self.db.write(scope, m[2], m[3], raw=goal)
-                result = dict(status="saved", answer=f"已更新 {m[2]} · #{rev}")
+                result = remember(self.db,scope,m,goal)
+            elif scope == "private" and goal == "查看外援":
+                result = dict(status="recalled",answer="本机识别到的应用 · "+("、".join(installed()) or "无")+"。自动协作需要另行配置快捷指令。")
+            elif scope == "private" and goal.startswith("协作 "):
+                result = consult(goal[3:])
+            elif goal == "团队进度":
+                with self.db.db() as c:
+                    tasks = c.execute("""SELECT goal,status,id FROM jobs
+                        WHERE scope=? AND substr(goal,1,3)='任务 ' ORDER BY ts DESC LIMIT 8""",(scope,)).fetchall()
+                result = dict(status="recalled",answer="\n".join(
+                    f"{t['id'][:8]} · {t['status']} · {t['goal'][3:90]}" for t in tasks) or "暂无团队任务。")
+            elif goal == "我的画像":
+                facts = self.db.recall(scope,limit=80)
+                result = dict(status="recalled",answer="\n".join(
+                    f"{classify(f['name'])} · {f['name']} = {f['value']}  #{f['id']}" for f in facts) or "暂无有效记录。")
             else:
                 hits = self.db.recall(scope, goal, limit=6, include_pins=True)
                 refs = [

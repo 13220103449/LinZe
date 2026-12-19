@@ -99,7 +99,7 @@ class Meter:
         if len(self.calls) >= max_calls or self.used + n + cap > ceiling:
             self.reason = "预计超过单任务预算，已在下一次调用前暂停。可查看已有任务记录，选择更高档位重新提交。"
             raise Pause(self.reason)
-        row = dict(stage=stage, estimated_input=n, output_cap=cap)
+        row = dict(stage=stage, policy=self.mode, estimated_input=n, output_cap=cap)
         self.calls.append(row)
         if getattr(self.model, "metered", None) is True:
             obj = self.model(system, data, cap, row)

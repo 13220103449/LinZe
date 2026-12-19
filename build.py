@@ -16,6 +16,7 @@ with TemporaryDirectory() as temp:
         "drive",
         "connect",
         "mobile",
+        "hub",
         "echo",
         "projects",
         "skills",

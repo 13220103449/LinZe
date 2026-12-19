@@ -112,6 +112,7 @@ def make_server(rt, desk, port=0):
                         "feedback": rt.radar.mark,
                         "rescan": lambda scope: rt.radar.wake.set(),
                         "submit": rt.submit,
+                        "resume": rt.resume,
                         "remember": rt.db.write,
                         "search": rt.db.recall,
                         "history": rt.db.history,
@@ -176,7 +177,19 @@ def main():
         or len({(x["scope"], x["name"]) for x in sources}) != len(sources)
     ):
         raise ValueError("Invalid source configuration")
-    rt = Runtime(ledger, from_env() if args.live else None, sources)
+    model = None
+    if args.live:
+        from .hub import Router
+        from .core import ROLES
+        specialists = {}
+        for role in ROLES:
+            prefix = "LINZE_" + role.upper() + "_"
+            if os.getenv(prefix+"URL"):
+                specialists[role] = from_env(prefix)
+        model = Router(from_env(),
+                       from_env("LINZE_FAST_") if os.getenv("LINZE_FAST_URL") else None,
+                       from_env("LINZE_EXPERT_") if os.getenv("LINZE_EXPERT_URL") else None, specialists)
+    rt = Runtime(ledger, model, sources)
     threading.Thread(target=rt.radar.loop, args=(rt.stop,), daemon=True).start()
     desk = Workbench(args.host_allow, args.test_desktop)
     server, url = make_server(rt, desk, args.port)
