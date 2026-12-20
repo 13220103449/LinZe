@@ -59,6 +59,12 @@ def from_env(prefix="LINZE_"):
     if key=="@vault":
         from .vault import secret
         key=secret(prefix+"KEY")
+    return endpoint(url,key,name,"openai",prefix)
+
+
+def endpoint(url,key,name,kind,prefix=""):
+    if kind not in ("openai","anthropic"):
+        raise ValueError()
     target = urlsplit(url)
     local = prefix=="LINZE_LOCAL_" and target.hostname in ("localhost","127.0.0.1","::1")
     if (
@@ -95,12 +101,22 @@ def from_env(prefix="LINZE_"):
         if cap is not None:
             body["max_tokens"] = cap
         show = preview.get() if os.getenv("LINZE_STREAM")=="1" and "question" in data else None
+        headers = {"Content-Type":"application/json", "Authorization":"Bearer "+key}
+        if kind=="anthropic":
+            show = None
+            headers = {"Content-Type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01"}
+            message = body["messages"].pop()
+            if pictures.get():
+                message["content"][1:] = [
+                    {"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":b}}
+                    for b in pictures.get()]
+            body = dict(model=name, system=system, messages=[message], max_tokens=cap or 3200)
         if show:
             body.update(stream=True,stream_options={"include_usage":True})
         req = Request(
             url,
             json.dumps(body).encode(),
-            {"Content-Type": "application/json", "Authorization": "Bearer " + key},
+            headers,
         )
         with client.open(req, timeout=60) as response:
             if show:
@@ -110,6 +126,19 @@ def from_env(prefix="LINZE_"):
                 if len(raw) > 2_000_000:
                     raise ValueError("Response too large")
                 parsed = json.loads(raw)
+        if kind=="anthropic":
+            reason = parsed["stop_reason"]
+            if reason not in ("end_turn","stop_sequence","max_tokens"):
+                raise ValueError("Incomplete response")
+            text = "".join(part["text"] for part in parsed["content"] if part["type"]=="text")
+            counts = parsed.get("usage") or {}
+            usage = {}
+            if "input_tokens" in counts and "output_tokens" in counts:
+                cached = counts.get("cache_read_input_tokens",0)
+                usage = dict(prompt_tokens=counts["input_tokens"]+cached+counts.get("cache_creation_input_tokens",0),
+                             completion_tokens=counts["output_tokens"],prompt_cache_hit_tokens=cached)
+            parsed = dict(choices=[dict(message=dict(content=text),
+                                        finish_reason="length" if reason=="max_tokens" else "stop")],usage=usage)
         response = parsed
         usage = response.get("usage") or {}
         if row is not None:

@@ -32,6 +32,10 @@ class Devices:
         self.db = db
         self.fleet = Fleet(db)
         self.frame = None
+        self.admin_lock = threading.Lock()
+        self.admins = set()
+        self.browser_code = self.browser_session = None
+        self.settings = None
         with db.db() as c:
             c.executescript("""
             CREATE TABLE IF NOT EXISTS phones(id TEXT PRIMARY KEY,label TEXT,secret TEXT UNIQUE,expires REAL);
@@ -55,15 +59,52 @@ class Devices:
             c.execute("INSERT OR REPLACE INTO pairing VALUES(1,?,?)",(digest(code),time.time()+300))
         return code
 
-    def manage(self, scope, revoke=None):
+    def manage(self, scope, revoke=None, grant=None, allow=False):
         if scope != "private":
             raise ValueError()
-        with self.db.db() as c:
+        with self.admin_lock, self.db.db() as c:
             if revoke:
+                self.admins.discard(revoke)
                 c.execute("DELETE FROM phones WHERE id=?", (revoke,))
-            return [dict(r) for r in c.execute("SELECT id,label FROM phones WHERE expires>?",(time.time(),))]
+            if grant:
+                (self.admins.add if allow is True else self.admins.discard)(grant)
+            return [dict(r,models=r["id"] in self.admins) for r in c.execute("SELECT id,label FROM phones WHERE expires>?",(time.time(),))]
+
+    def model_access(self, scope, enable):
+        if scope!="private" or type(enable) is not bool:
+            raise PermissionError()
+        with self.admin_lock:
+            self.browser_session = self.browser_code = None
+            if not enable:
+                return {}
+            code = secrets.token_hex(16)
+            self.browser_code = digest(code), time.monotonic()+300
+            return {"code":code}
+
+    def browser_models(self, key, data):
+        with self.admin_lock:
+            unlock = data.get("op")=="unlock"
+            grant = self.browser_code if unlock else self.browser_session
+            if not grant or time.monotonic()>=grant[1] or not secrets.compare_digest(grant[0],digest(key)):
+                raise PermissionError()
+            if unlock:
+                self.browser_code = None
+                session = secrets.token_urlsafe(32)
+                self.browser_session = digest(session), time.monotonic()+600
+                return {"session":session}
+            if data.get("op")=="logout":
+                self.browser_session = None
+                return {}
+            return self.settings.call("private",**data)
 
     def call(self, path, key, data):
+        if path=="/models":
+            with self.admin_lock:
+                with self.db.db() as c:
+                    device=authenticate(c,key)
+                    if device not in self.admins or not self.settings:
+                        raise ValueError()
+                return self.settings.call("private",**data)
         if path=="/workspace":
             with self.db.db() as c:
                 authenticate(c,key)
@@ -185,8 +226,8 @@ class Devices:
                     answer=json.loads(row[1] or "{}").get("answer") or ""
                     return {"messages":[dict(id=job,status=row[0],text=row[2],answer=answer[:16000])]}
                 expire(c)
-                rows = c.execute("""SELECT id,goal,status,result FROM jobs WHERE scope='private'
-                                    ORDER BY ts DESC, rowid DESC LIMIT 30""").fetchall()
+                from .runtime import history_page
+                rows, more = history_page(c,"private",data.get("before"),30)
                 events=c.execute("SELECT payload FROM log WHERE scope='private' AND kind='progress' ORDER BY seq DESC LIMIT 50")
                 progress={}
                 for event in events:
@@ -194,7 +235,7 @@ class Devices:
                     progress.setdefault(item.get("job"),str(item.get("role"))+" · "+str(item.get("stage")))
                 pending=[dict(r) for r in c.execute("""SELECT id,name,value FROM suggestions
                     WHERE state='pending' ORDER BY seen DESC,ts DESC LIMIT 12""")]
-                return {"attachments":1,"modelOnline":bool(self.live),"resume":bool(self.live),"alertSeq":c.execute("SELECT coalesce(max(seq),0) FROM alerts").fetchone()[0],"pending":pending,"controls":True,"messages":[dict(id=r["id"],progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
+                return {"older":more,"attachments":1,"modelOnline":bool(self.live),"resume":bool(self.live),"alertSeq":c.execute("SELECT coalesce(max(seq),0) FROM alerts").fetchone()[0],"pending":pending,"controls":True,"messages":[dict(id=r["id"],progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
                     answer=(json.loads(r["result"]).get("answer") or "")[:16000] if r["result"] else "")
                     for r in rows[::-1]]}
             raise ValueError()
@@ -205,8 +246,24 @@ def mobile_server(devices, port):
         def log_message(self,*args):
             pass
 
+        def do_GET(self):
+            if self.path!="/models":
+                return self.send_error(404)
+            from .settings import browser_page
+            body = browser_page().encode()
+            self.send_response(200)
+            self.send_header("Content-Type","text/html; charset=utf-8")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("Content-Security-Policy","default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+            self.send_header("Content-Length",str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_POST(self):
-            if self.headers.get("Origin") or self.path not in ("/pair","/send","/history","/control","/frame","/node","/events","/workspace"):
+            origin=self.headers.get("Origin")
+            browser=self.path=="/models" and origin and origin=="https://"+self.headers.get("Host","")
+            if (origin and not browser) or self.path not in ("/pair","/models","/send","/history","/control","/frame","/node","/events","/workspace"):
                 return self.send_error(403)
             try:
                 self.connection.settimeout(10)
@@ -217,8 +274,9 @@ def mobile_server(devices, port):
                 if size>80000:
                     with devices.db.db() as c:
                         authenticate(c,auth.removeprefix("Bearer "))
-                result = devices.call(self.path,auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else "",
-                                      json.loads(self.rfile.read(size)))
+                key = auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else ""
+                body = json.loads(self.rfile.read(size))
+                result = devices.browser_models(key,body) if browser else devices.call(self.path,key,body)
             except EventConflict:
                 return self.send_error(409, "Event conflicts with an earlier request")
             except PermissionError:

@@ -26,7 +26,7 @@ public class Main extends Activity {
  int generation;
  final Handler timer=new Handler(Looper.getMainLooper());
  final Runnable poll=new Runnable(){public void run(){
-  if(visible && Call.active==null && token!=null && !loading && !busy && (panel==null||!panel.isShowing()))request("/history",new JSONObject());
+  if(visible && !browsing && Call.active==null && token!=null && !loading && !busy && (panel==null||!panel.isShowing()))request("/history",new JSONObject());
   if(visible)timer.postDelayed(this,running?1200:5000);
  }};
  int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -405,6 +405,7 @@ public class Main extends Activity {
   d.show();w.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,dp(540)),-2);
  }
  void screen(){
+  browsing=false;
   files=new JSONArray();loading=uploading=supports=online=false;uploadEvent="";page.removeAllViews();last="";
   if(token==null){
    page.addView(new Mark(),dp(58),dp(58));
@@ -469,6 +470,8 @@ public class Main extends Activity {
    action(bar,"语音与朗读",v->sheet("语音设置",audio));
    action(settings,"通话音色和语速",v->voiceOptions());
    action(settings,"查看未确认发送",v->recover(true));
+   action(settings,"模型管理",v->models(new JSONObject()));
+   action(settings,"检查服务端更新",v->sendText("检查更新"));
    action(settings,"模型用量",v->sendText("用量报告"));
    action(bar,"团队进度",v->sendText("团队进度"));
    action(bar,"复盘最近的想法",v->sendText("主动复盘"));
@@ -580,6 +583,66 @@ public class Main extends Activity {
   monitor.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length));
   caption.setText(res.getString("target")+" · 剩余 "+res.getInt("seconds")+" 秒 · 点图操作");
  }
+ boolean browsing;
+ void older(String cursor){
+  if(busy||loading||uploading)return;
+  try{
+   JSONObject data=new JSONObject();
+   if(cursor!=null)data.put("before",cursor);
+   request("/history",data);
+  }catch(Exception e){notice("无法读取历史");}
+ }
+ void models(JSONObject body){
+  if(busy||loading||uploading){notice("同步中，请稍后再试");return;}
+  request("/models",body);
+ }
+ EditText modelInput(LinearLayout parent,String hint){
+  EditText field=new EditText(this);field.setHint(hint);field.setSingleLine();
+  field.setSaveEnabled(false);parent.addView(field);return field;
+ }
+ void modelForm(String existing){
+  LinearLayout form=new LinearLayout(this);form.setOrientation(1);form.setPadding(dp(20),0,dp(20),0);
+  ScrollView wrap=new ScrollView(this);wrap.addView(form);
+  EditText vendor=modelInput(form,"厂商名称"),url=modelInput(form,"HTTPS API 地址");
+  Spinner kind=new Spinner(this);
+  kind.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"OpenAI","Anthropic"}));form.addView(kind);
+  EditText secret=modelInput(form,"API 密钥");
+  secret.setInputType(129);secret.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+  EditText name=modelInput(form,"模型名称");
+  if(existing!=null){vendor.setText(existing);vendor.setEnabled(false);url.setVisibility(8);kind.setVisibility(8);secret.setVisibility(8);}
+  android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle(existing==null?"添加厂商":"添加模型")
+   .setView(wrap).setNegativeButton("取消",null).setPositiveButton("保存",(d,w)->{
+    try{
+     JSONObject body=new JSONObject().put("vendor",vendor.getText().toString()).put("name",name.getText().toString())
+      .put("op",existing==null?"create":"add");
+     if(existing==null)body.put("kind",kind.getSelectedItemPosition()==0?"openai":"anthropic")
+      .put("key",secret.getText().toString()).put("url",url.getText().toString());
+     secret.setText("");models(body);
+    }catch(Exception e){notice("请检查厂商信息");}
+   }).create();
+  dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
+ }
+ void modelList(JSONObject data)throws Exception{
+  LinearLayout options=new LinearLayout(this);options.setOrientation(1);
+  action(options,"＋ 添加厂商",v->modelForm(null));
+  JSONArray list=data.getJSONArray("vendors"),selected=data.optJSONArray("active");
+  for(int i=0;i<list.length();i++){
+   JSONObject item=list.getJSONObject(i);
+   String vendor=item.getString("vendor"),url=item.getString("url");
+   action(options,vendor+" · 添加模型",v->modelForm(vendor));
+   JSONArray names=item.getJSONArray("models");
+   for(int j=0;j<names.length();j++){
+    String name=names.getString(j);
+    boolean chosen=selected!=null&&vendor.equals(selected.optString(0))&&name.equals(selected.optString(1));
+    action(options,(chosen?"当前主模型 · ":"启用 · ")+name,v->new android.app.AlertDialog.Builder(this)
+     .setMessage("新任务和相关记忆可能发往 "+url+" 并产生费用。启用 "+name+"？").setNegativeButton("取消",null)
+     .setPositiveButton("启用",(d,w)->{try{models(new JSONObject().put("op","use").put("vendor",vendor).put("name",name));}
+      catch(Exception e){notice("未能切换模型");}}).show());
+   }
+  }
+  action(options,"恢复启动配置",v->{try{models(new JSONObject().put("op","reset"));}catch(Exception e){notice("未能恢复");}});
+  sheet("模型管理",options);
+ }
  void recover(boolean manual){
   if(token==null||Call.active!=null){if(manual)notice("请先结束通话");return;}
   int g=generation;
@@ -608,7 +671,15 @@ public class Main extends Activity {
        catch(Exception e){notice("未能恢复请求");}
       }).show();
     });
-   }catch(Exception e){runOnUiThread(()->{if(g==generation)notice("无法读取待确认请求，请先核对历史，未自动重发");});}
+   }catch(Exception e){runOnUiThread(()->{
+    if(g!=generation||isDestroyed())return;
+    new android.app.AlertDialog.Builder(this).setTitle("无法读取待确认请求")
+     .setMessage("没有自动重发。请核对聊天历史。隔离后保留损坏密文，不能撤销已登记的任务。")
+     .setNegativeButton("返回",null).setPositiveButton("隔离损坏记录",(dialog,index)->new Thread(()->{
+      try{new Outbox(getNoBackupFilesDir(),server,auth,key()).quarantine();}
+      catch(Exception failure){runOnUiThread(()->notice("隔离失败，请检查存储或密钥"));}}
+     ).start()).show();
+   });}
   }).start();
  }
  void request(String path,JSONObject body){request(path,body,null);}
@@ -648,6 +719,7 @@ public class Main extends Activity {
      if(g!=generation||isDestroyed())return;busy=false;
      try{
       if(path.equals("/pair")){save(res.getString("token"));screen();request("/history",new JSONObject());}
+      else if(path.equals("/models"))modelList(res);
       else if(path.equals("/workspace"))picture(res);
       else if(path.equals("/frame")){
        byte[] raw=Base64.decode(res.getString("image"),2);
@@ -666,8 +738,11 @@ public class Main extends Activity {
       }else{
        supports=res.optInt("attachments")==1;online=res.optBoolean("modelOnline");
        JSONArray msgs=res.getJSONArray("messages");status.setText("已连接");status.setVisibility(View.GONE);
+       browsing=body.has("before");
        if(last.equals(res.toString()))return;last=res.toString();feed.removeAllViews();running=false;latest="";
        feed.setGravity(msgs.length()==0?16:48);if(msgs.length()==0)welcome();
+       if(!res.isNull("older"))action(feed,"查看更早消息",v->older(res.optString("older")));
+       if(browsing)action(feed,"回到最新消息",v->older(null));
        for(int i=0;i<msgs.length();i++){
         JSONObject m=msgs.getJSONObject(i);message(m.getString("text"),true);
         String a=m.getString("answer");if(!a.isEmpty()&&!m.getString("status").equals("working"))latest=a;message(a.isEmpty()?("queued".equals(m.optString("status"))?"等待处理…":"working".equals(m.optString("status"))?"正在思考…":m.optString("status")):a,false);
@@ -692,13 +767,16 @@ public class Main extends Activity {
         action(row,"确认",v->sendText("确认记忆 "+id));
         action(row,"忽略",v->sendText("忽略记忆 "+id));
        }
-       if(msgs.length()>0)scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
+       if(msgs.length()>0)scroll.post(()->scroll.fullScroll(browsing?View.FOCUS_UP:View.FOCUS_DOWN));
       }
      }catch(Exception ex){status.setText("响应或设备存储异常");}
     });
    }catch(Exception ex){runOnUiThread(()->{
     if(g!=generation||isDestroyed())return;busy=false;
     if(attached){uploading=false;entry.setEnabled(true);}
+    if(path.equals("/models")&&!(ex instanceof SecurityException)){
+     notice("操作未完成。请在网页通讯中授权模型管理，并检查地址和加密依赖。");return;
+    }
     if(sending&&!(ex instanceof SecurityException)){
      notice(ex instanceof Outbox.Pending?"有未确认的发送或编号冲突，请先核对历史":"发送未确认，请检查网络、存储和内容。可在设置中恢复");
      recover(false);return;

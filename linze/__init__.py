@@ -1,3 +1,3 @@
 """LinZe: a coordinator for specialist agents."""
 
-__version__ = "0.23.0.dev1"
+__version__ = "0.23.0.dev2"

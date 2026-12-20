@@ -131,6 +131,10 @@ with tempfile.TemporaryDirectory() as tmp:
     finally:
         app.terminate()
         app.wait(timeout=8)
+        if os.name=="nt":
+            # Windows may release handles shortly after TerminateProcess returns.
+            import time
+            time.sleep(.6)
 
 w = Workbench(fixture=True)
 try:

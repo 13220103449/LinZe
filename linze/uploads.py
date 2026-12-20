@@ -159,6 +159,25 @@ def parse(raw):
     return json.dumps([docs,images],ensure_ascii=False)
 
 
+def unique_evidence(documents, images):
+    """Coalesce exact extracted content only, keeping every original source label."""
+    seen, docs, pictures = {}, [], []
+    for item in documents:
+        image = "image" in item
+        content = images[item["image"]-1] if image else item["text"]
+        key = (image,content)
+        if key in seen:
+            seen[key].setdefault("also_in",[]).append(item["name"])
+            continue
+        record = dict(item)
+        if image:
+            pictures.append(content)
+            record["image"] = len(pictures)
+        docs.append(record)
+        seen[key] = record
+    return docs,pictures
+
+
 def reference(c,owner,job,goal):
     if goal=="附件列表":
         rows=c.execute("""SELECT substr(job,1,10),names,host FROM library WHERE owner=?

@@ -118,6 +118,7 @@ class Journal:
     def __init__(self, db):
         self.db = db
         with db.db() as c:
+            c.execute("CREATE TABLE IF NOT EXISTS running_steps(job TEXT PRIMARY KEY, attempt TEXT)")
             c.execute("""CREATE TABLE IF NOT EXISTS checkpoints(
                 job TEXT,step INTEGER,signature TEXT,response TEXT,usage TEXT,
                 PRIMARY KEY(job,step))""")
@@ -144,13 +145,39 @@ class Journal:
         if saved:
             if saved["signature"] != key:
                 raise Pause("上下文已改变，旧成果未复用。请新建任务。")
-            row = json.loads(saved["usage"])
+            try:
+                row = json.loads(saved["usage"])
+                response = json.loads(saved["response"])
+                if not isinstance(response,dict) or not isinstance(row,dict) or "stage" not in row:
+                    raise ValueError()
+            except (TypeError,ValueError):
+                raise Pause("检查点不完整，已暂停。请核对历史后新建任务。") from None
             row["replayed"] = True
             meter.calls.append(row)
             meter.used += row.get("total", row.get("estimated_total", 0))
-            return json.loads(saved["response"])
-        reply = meter(system,data)
+            return response
+        # A process kill during a paid call leaves a marker. Do not automatically
+        # retry on startup. A manual resume supersedes the old attempt.
+        from uuid import uuid4
+        attempt = uuid4().hex
         with self.db.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute("SELECT 1 FROM jobs WHERE id=? AND status='working'",(job,)).fetchone():
+                raise InterruptedError()
+            c.execute("INSERT OR REPLACE INTO running_steps VALUES(?,?)",(job,attempt))
+        try:
+            reply = meter(system,data)
+        except InterruptedError:
+            with self.db.db() as c:
+                c.execute("DELETE FROM running_steps WHERE job=? AND attempt=?",(job,attempt))
+            raise
+        with self.db.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if not c.execute("DELETE FROM running_steps WHERE job=? AND attempt=?",(job,attempt)).rowcount:
+                raise InterruptedError()
+            state=c.execute("SELECT status FROM jobs WHERE id=?",(job,)).fetchone()
+            if not state or state[0] not in ("working","paused"):
+                raise InterruptedError()
             c.execute("INSERT INTO checkpoints VALUES(?,?,?,?,?)",
                       (job,pos,key,json.dumps(reply),json.dumps(meter.calls[-1])))
         return reply

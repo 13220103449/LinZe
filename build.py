@@ -36,6 +36,8 @@ with TemporaryDirectory() as temp:
         "signals",
         "radar",
         "provider",
+        "settings",
+        "updates",
         "memory",
         "index",
         "runtime",

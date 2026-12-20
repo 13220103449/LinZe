@@ -50,6 +50,19 @@ class MobileUpload(unittest.TestCase):
             self.assertEqual(post(part=i,chunk=encoded(raw[offset:offset+step])),{"part":i})
         return post(text=question,parts=i+1,digest=hashlib.sha256(raw).hexdigest())
 
+    def test_duplicate_evidence(self):
+        pic = b'\xff\xd8\xff'+b'a'*300+b'\xff\xd9'
+        self.send([("a.jpg",pic),("b.jpg",pic),("a.csv",b"test,35"),("b.csv",b"test,35"),
+                   ("c.csv",b"test,36")])
+        self.rt.tick()
+        content = self.calls[0]["messages"][1]["content"]
+        docs = json.loads(content[0]["text"])["documents"]
+        self.assertEqual(len(content),2)
+        self.assertEqual(len(docs),3)
+        self.assertEqual(docs[0]["also_in"],["b.jpg"])
+        self.assertEqual(docs[1]["also_in"],["b.csv"])
+        self.assertEqual(docs[2]["text"],"test,36")
+
     def test_mixed(self):
         pic=b'\xff\xd8\xff'+b'a'*400000+b'\xff\xd9'
         files=[("会议.jpg",pic),("数据.csv","单量,35".encode())]

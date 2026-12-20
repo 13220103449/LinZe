@@ -32,6 +32,28 @@ body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0
 @media(max-height:530px){#art,.shortcut{display:none}#talk.empty{padding-bottom:8px}#welcome{margin:6px 0}h1{font-size:21px}}
 @media(min-width:801px){#menu{display:grid}body.collapsed{grid-template-columns:0 minmax(0,1fr)}body.collapsed #rail{display:none}}
 #goal:disabled,#send:disabled{opacity:.65}#feed article.highlight{border-radius:15px;box-shadow:inset 0 0 0 2px var(--on);padding-inline:12px}
+.studio{padding:24px max(5%,(100% - 820px)/2) 60px;background:linear-gradient(180deg,color-mix(in srgb,var(--on) 27%,var(--bg)),var(--bg) 340px)}
+.studio .heading{display:flex;align-items:center;gap:16px;margin:4px 0 28px}
+.studio h2,.studio h3{margin:0;line-height:1.42}.studio h3{font-size:17px}.studio h2{font-size:25px}
+.studio svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.emblem{display:grid;place-items:center;flex:none;background:var(--on);color:var(--accent);width:52px;height:52px;border-radius:16px}
+.studio .card,.studio article{white-space:normal;padding:24px;box-shadow:var(--shadow);margin:0 0 22px}
+.studio article{white-space:pre-wrap;margin-top:14px}.studio .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 22px;margin:20px 0}
+.fields label{display:grid;gap:7px;font-size:14px;font-weight:600}.fields input,.fields select{width:100%;font-weight:400;background:var(--rail);height:45px}
+.studio input:focus,.studio select:focus{background:var(--bg)}.studio button{font-size:14px;border-radius:10px;padding:8px 15px}.studio button:disabled{opacity:.55;cursor:default}
+.rhythm{border-top:1px solid var(--line)}.rhythm label{position:relative;display:block;padding:15px 54px 15px 0;border-bottom:1px solid var(--line);cursor:pointer}.rhythm small{display:block}
+.rhythm input{position:absolute;right:0;top:50%;transform:translateY(-50%);appearance:none;padding:0;margin:0;border:0;background:var(--muted)!important;width:40px;height:24px;border-radius:30px;cursor:pointer}
+.rhythm input:before{content:"";display:block;width:18px;height:18px;margin:3px;border-radius:50%;background:white;transition:transform .17s}
+.rhythm input:checked{background:#6356db!important}.rhythm input:checked:before{transform:translateX(16px)}
+.studio .endrow{margin-top:20px;justify-content:flex-end}.endrow small{margin-right:auto}.studio details{border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
+.studio summary{color:var(--accent);font-size:14px;font-weight:600}.studio details>input,.studio details>textarea{margin:10px 0;width:100%}
+#sourceList,#versionNote,.studio output,.studio .hint{display:block;color:var(--muted);font-size:14px;margin:12px 0 0}
+#drop{position:relative;margin-top:18px;display:grid;justify-items:center;gap:6px;padding:36px 12px;background:var(--rail);border:1.5px dashed color-mix(in srgb,var(--accent) 48%,var(--line));border-radius:15px;text-align:center}
+#drop:focus-within,#drop:hover{background:var(--on)}#drop svg,#drop strong{color:var(--accent)}#package{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#installed .emptyBox{text-align:center;padding:32px;color:var(--muted);background:var(--rail);box-shadow:none}
+.vendor{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}.vendor .row{margin-top:10px}.vendor small{display:block}.vendor b{color:var(--accent)}
+#olderJobs{display:block;margin:10px auto;font-size:13px}
+@media(max-width:620px){.studio{padding:14px 15px 60px}.studio .fields{grid-template-columns:1fr;gap:13px}.studio .card,.studio article{padding:17px}.studio .heading{margin-bottom:18px}.studio .endrow small{width:100%}.studio .row h3{flex-basis:100%}.studio .row input{width:100%}.emblem{width:42px;height:42px}.studio button{padding:8px 11px}}
 </style>
 <div id="mask"></div><aside id="rail"><div class="brand"><span class="mark"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 10v4m4.5-8v12M12 2v20m4.5-16v12m4.5-8v4"/></svg></span>林泽 <small>LinZe</small><span class="grow"></span><button id="theme" class="icon" aria-label="切换明暗主题" title="切换明暗主题"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button></div>
 <nav aria-label="工作空间"></nav><div id="recentTitle" class="caption" hidden>最近消息</div><div id="recent"></div>
@@ -63,11 +85,26 @@ body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0
 <div class="row"><input id="probe" placeholder="输入任务，预览会唤醒谁"><button id="preview">本地试匹配</button></div><p id="hit"></p><small>模型生成的候选方法需要批准才能再次引用。禁用后不再注入。</small><div id="skills"></div><button id="latest">最新</button><button id="older">更早的技能</button><h2>任务进度</h2><div id="events"></div></section>
 <section hidden><h2>工作现场</h2><p>默认关闭。仅在一次性测试环境启用。画面按操作刷新，点击图像会在目标位置单击。</p><div class="row"><select id="target"><option value="browser">独立浏览器</option><option value="desktop">测试桌面</option></select><button id="shareFrame">分享当前截图到手机</button><button id="voicecmd">语音指令</button><button id="view">查看画面</button><button id="stop" class="stop">紧急停止</button><button id="resume">解除停止</button></div>
 <div class="row"><input id="url" placeholder="白名单 HTTPS 网址"><button id="go">打开</button><input id="text" placeholder="输入内容"><button id="type">键入</button><button id="enter">回车</button></div><img id="screen" alt=""></section>
-<section hidden><h2>主动发现</h2><p>设定你想解决的问题，林泽会从已连接的来源寻找线索。只生成草稿，不联系对方。</p>
-<div class="card"><div class="row"><input id="who" placeholder="身份，例如 咖啡店店经理"><input id="why" placeholder="目标，例如 增加企业茶歇订单"></div><div class="row"><input id="areas" placeholder="地点，如 798，酒仙桥"><input id="topics" placeholder="活动，如 开幕，放映，论坛"></div><div class="row"><label><input type="checkbox" id="active">主动发现</label><label><input type="checkbox" id="autoAI">自动分析（外部模型，每日最多 3 条）</label><button id="focusSave" class="primary">保存目标</button><button id="rescan">立即检查</button><button id="notify">允许桌面通知</button></div><small>更换目标会清空旧的机会卡片。来源由启动配置指定。</small></div>
-<div id="agenda"></div><div id="sourceList"></div><details><summary>手动录入活动线索</summary><input id="eventName" placeholder="活动名称"><textarea id="eventText" placeholder="请包含日期、地点和活动信息"></textarea><button id="checkEvent">匹配目标</button></details>
-<div id="leads"></div></section><section hidden><h2>插件</h2><small>当前分区独立安装。先检查文件，再选择允许林泽参考的文本。脚本、工具服务和网页组件不会启动。</small>
-<div class="card"><input id="package" type="file" accept=".md,.zip"><button id="inspect">检查文件</button></div><div id="review"></div><h3>已安装</h3><div id="installed"></div></section><section hidden><h2>素材库</h2><p>从对话中选「收为素材」，只收录你的原话。承诺分类不会创建提醒。</p>
+<section class="studio" hidden>
+<div class="heading"><span class="emblem"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 20 4M16 4h4v4"/></svg></span><div><h2>主动发现</h2><small>根据你的目标筛选活动线索，只生成草稿，不会联系对方。</small></div></div>
+<div class="card">
+<h3>发现目标</h3>
+<div class="fields"><label>我的身份<input id="who" placeholder="例如，咖啡店店经理"></label><label>期望达成的目标<input id="why" placeholder="例如，增加企业茶歇订单"></label>
+<label>关注地点<input id="areas" placeholder="798，酒仙桥"></label><label>活动关键词<input id="topics" placeholder="开幕，放映，论坛"></label></div>
+<div class="rhythm"><label>主动发现<small>从已连接的来源筛选机会</small><input type="checkbox" id="active"></label>
+<label>自动分析<small>调用外部模型，每天最多 3 条</small><input type="checkbox" id="autoAI"></label></div>
+<div class="row endrow"><small>更换目标将清空旧线索</small><button id="focusSave" class="primary">保存目标</button></div></div>
+<div class="card"><div class="row"><h3 class="grow">线索来源</h3><button id="rescan">立即检查</button><button id="notify">允许桌面通知</button></div>
+<div id="agenda"></div><div id="sourceList"></div><details><summary>手动录入活动线索</summary><input id="eventName" placeholder="活动名称"><textarea id="eventText" placeholder="请包含日期、地点和活动信息"></textarea><button id="checkEvent">匹配目标</button></details></div>
+<div id="leads"></div></section>
+<section class="studio" hidden>
+<div class="heading"><span class="emblem"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 14h6v6h-6zM4 14h6v6H4zM17 4v6m-3-3h6"/></svg></span><div><h2>插件</h2><small>为当前分区添加技能。你可以逐项选择林泽能参考的内容。</small></div></div>
+<div class="card"><h3>导入插件</h3>
+<label id="drop"><input id="package" type="file" accept=".md,.zip"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
+<strong id="filename">选择文件或拖放到这里</strong><small>SKILL.md 或 ZIP · 最大 2 MB</small></label>
+<div class="row endrow"><small>只读取文本，不启动脚本、服务或网页组件</small><button class="primary" id="inspect" disabled>检查文件</button></div></div>
+<div id="review"></div><h3>已安装的插件</h3><div id="installed"></div></section>
+<section hidden><h2>素材库</h2><p>从对话中选「收为素材」，只收录你的原话。承诺分类不会创建提醒。</p>
 <div id="clip" class="card" hidden><article id="original"></article><select id="category"><option>思想笔记</option><option>生活日记</option><option>书稿素材</option><option>管理经验</option><option>创意</option><option>承诺</option><option>阅读笔记</option></select>
 <input id="project" maxlength="100" placeholder="项目或章节"><textarea id="annotation" maxlength="2000" placeholder="补充想法、下一步或重启条件"></textarea><button id="keep">保存素材</button></div>
 <input id="filterClip" placeholder="搜索原话、项目、分类"><button id="downloadClip">导出筛选结果 Markdown</button><div id="clips"></div></section><section hidden><h2>通讯</h2><div class="card"><h3>我的电脑与云端节点</h3><p>先开启手机接口。每台电脑独立配对，授权有效 24 小时。</p><input id="nodeName" placeholder="设备名称，如 Mini"><button id="addNode">生成电脑配对码</button><button id="listNodes">刷新节点</button><div id="nodeCode"></div><div id="nodeRows"></div><small>在对话中输入「我的设备」或「设备 Mini 状态」。离线等待 15 分钟，已领取的任务不会自动重发。</small></div><div class="card"><h3>安卓手机</h3><small>需启用 --mobile-port。设备可读取最近 30 条私人对话并发送消息。</small><p><button id="invite">生成配对码</button><button id="phones">设备列表</button></p><div id="paircode"></div><div id="devices"></div><button id="endSession">立即收回手机控制</button><p id="shareState"></p></div><p>仅限绑定账号私聊。通过启动选项启用。切换到私人分区查看投递记录。</p><button id="checkChannels">刷新连接状态</button><div id="channels"></div></section><section hidden><h2>想法与时间</h2>
@@ -78,6 +115,28 @@ body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0
 <select id="stage8"></select><button id="save8">保存想法</button><button id="clear8">清空</button></div>
 <p>我现在有 <select id="free8"><option value="0">想休息</option><option>2</option><option selected>5</option><option>15</option><option>30</option><option>120</option></select> 分钟</p>
 <div id="advice8"></div><div id="items8"></div></section>
+<section hidden class="studio" id="config">
+<div class="heading"><span class="emblem"><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></span><div><h2>模型与更新</h2><small>私人空间 · 所有已连接的设备共用服务端设置</small></div></div>
+<div id="ownerTools">
+<!--model-form-->
+<div class="card"><div class="row"><h3 class="grow">模型库</h3><button id="defaults">恢复启动配置</button></div><div id="vendorList"></div>
+<details id="createVendor"><summary>＋ 添加厂商</summary><form id="vendorForm" autocomplete="off">
+<div class="fields"><label>厂商名称<input required name="vendor" maxlength="60" placeholder="自定义一个名称"></label>
+<label>接口类型<select name="kind"><option value="openai">OpenAI · Chat Completions</option><option value="anthropic">Anthropic · Messages</option></select></label>
+<label>API 地址<input type="url" required name="url" placeholder="https://api.example.com/v1"></label>
+<label>API 密钥<input type="password" required name="key" autocomplete="new-password" placeholder="加密保存，不会回显"></label>
+<label>模型名称<input name="name" required placeholder="填写厂商提供的模型 ID"></label></div>
+<div class="row endrow"><small>保存后选择模型启用。不会自动发起付费测试。</small><button class="primary">保存厂商</button></div></form></details>
+<output id="modelStatus" role="status"></output></div>
+<!--/model-form-->
+<div class="card"><h3>在其他设备上管理</h3>
+<p class="hint">在手机或平板上打开手机接口的 HTTPS 地址加 /models。授权仅用于模型管理，可更改任务数据发往的地址。</p>
+<div class="row endrow"><button id="accessCode">生成一次性授权码</button><button id="endAccess">撤销浏览器授权</button></div>
+<output id="accessNote"></output></div>
+<div class="card"><div class="row"><h3 class="grow">林泽服务端</h3><button id="checkUpdate">检查更新</button></div>
+<p id="versionNote">从 LinZe 官方仓库检查新版本，安装前会校验文件。</p>
+<button id="installUpdate" class="primary" hidden>安装更新</button></div></div>
+<p id="ownerOnly" hidden>请切换到私人空间管理模型和更新。</p></section>
 <script>
 const $=id=>document.getElementById(id), token=location.hash.slice(1), sections=document.querySelectorAll('section')
 let state,voice,epoch=0
@@ -94,7 +153,7 @@ async function api(action,data={}){
  if(x?.error)throw Error(x.error+'，请检查启动选项或输入')
  return x
 }
-;['对话','记忆','学习与任务','工作现场','机会','插件','素材库','通讯','想法'].forEach((name,i)=>{
+;['对话','记忆','学习与任务','工作现场','机会','插件','素材库','通讯','想法','模型与更新'].forEach((name,i)=>{
  let b=button(name,()=>{sections.forEach((s,j)=>s.hidden=i!==j);document.querySelectorAll('nav button').forEach((el,j)=>el.className=i===j?'on':'');$('tip').textContent='';refresh()});document.querySelector('nav').append(b);if(!i)b.className='on'
 })
 const stamp=x=>new Date(x).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
@@ -159,7 +218,10 @@ async function phones(revoke){
  if(!rows.length)card('devices','暂无设备')
  for(let r of rows){
   const a=card('devices',r.label+' · '+r.id.slice(0,6))
-  a.append(button('撤销',()=>phones(r.id)))
+  a.append(button('撤销',()=>phones(r.id)),button(r.models?'停用模型管理':'授权管理模型',async()=>{
+   if(!r.models&&!confirm('允许此设备更改全局主模型和数据接收地址，直到服务重启或撤权？'))return
+   await api('devices',{grant:r.id,allow:!r.models});phones()
+  }))
   for(const [target,label] of [['browser','共享浏览器'],['desktop','共享测试桌面']])a.append(button(label,async()=>{
    if(!confirm('允许 '+r.label+' 查看并操作'+label.slice(2)+' 10 分钟？此设备可看到屏幕内容并执行点击和输入。仅在隔离测试环境开启。'))return
    await api('session',{device:r.id,target})
@@ -296,10 +358,21 @@ async function refresh(){
  $('recentTitle').hidden=!state.jobs.length
  $('recent').replaceChildren()
  for(let job of state.jobs.slice(0,8)){
-   let jump=button(job.goal,()=>{document.querySelector('nav button').click();let target=$('msg'+job.id);target?.scrollIntoView({block:'start'});target?.classList.add('highlight')})
+   let jump=button(job.goal,()=>{archive=[];document.querySelector('nav button').click();let target=$('msg'+job.id);target?.scrollIntoView({block:'start'});target?.classList.add('highlight')})
    $('recent').append(jump)
  }
- for(let j of state.jobs.slice().reverse()){
+ const page=archive.at(-1)||state
+ if(page.older||archive.length){
+  let bar=document.createElement('div');bar.className='row';bar.id='olderJobs'
+  if(page.older)bar.append(button('查看更早消息',async()=>{
+   let older=await api('older',{cursor:page.older})
+   if(archive.length&&archive.at(-1)!==page)return
+   archive.push(older);await refresh();f.scrollTop=0
+  }))
+  if(archive.length)bar.append(button('返回较新消息',()=>{archive.pop();refresh()}),button('回到最新',()=>{archive=[];refresh()}))
+  f.append(bar)
+ }
+ for(let j of page.jobs.slice().reverse()){
  let r=JSON.parse(j.result),a=card('feed','')
  a.id='msg'+j.id
  let mine=document.createElement('div'),who=document.createElement('div'),reply=document.createElement('div')
@@ -338,7 +411,11 @@ async function refresh(){
  for(let s of state.skills){let a=card('skills','#'+s.id+' · '+s.state+' · '+s.source.slice(0,8)+'\n'+s.body+'\n');if(!s.source.startsWith('plugin:'))a.append(button(s.state==='approved'?'禁用':'批准',async()=>{await api('skill',{ident:s.id,approve:s.state!=='approved'});refresh()}))}
  for(let e of state.events.slice().reverse())card('events',stamp(e.ts)+' · '+e.payload.role+' · '+e.payload.stage+' '+(e.payload.reason||e.payload.brief||e.payload.action||''))
 }
-$('send').onclick=async()=>{if(!$('goal').value.trim()||$('send').disabled)return;$('send').disabled=true;$('goal').readOnly=true;try{let d=$('due').value;let id=await api('submit',{mode:$('strategy').value,goal:$('goal').value,due:d?new Date(d).toISOString():null});if(!d&&$('autoRead').checked)waiting.add(id);$('goal').value=$('due').value='';$('when').hidden=true;$('goal').style.height='';await refresh();$('feed').scrollTop=1e8}finally{$('send').disabled=false;$('goal').readOnly=false}}
+$('send').onclick=async()=>{if(!$('goal').value.trim()||$('send').disabled)return;archive=[]
+ if($('scope').value==='private'&&!$('due').value&&['更新自己','去更新自己','更新林泽','检查更新'].includes($('goal').value.trim())){
+  $('goal').value='';configTab.click();$('checkUpdate').click();return
+ }
+ $('send').disabled=true;$('goal').readOnly=true;try{let d=$('due').value;let id=await api('submit',{mode:$('strategy').value,goal:$('goal').value,due:d?new Date(d).toISOString():null});if(!d&&$('autoRead').checked)waiting.add(id);$('goal').value=$('due').value='';$('when').hidden=true;$('goal').style.height='';await refresh();$('feed').scrollTop=1e8}finally{$('send').disabled=false;$('goal').readOnly=false}}
 $('mic').onclick=()=>{let C=window.SpeechRecognition||window.webkitSpeechRecognition;if(!C)return err(Error('浏览器不支持语音识别'));if(!confirm('浏览器可能使用云端语音服务，继续？'))return;voice=new C();let e=epoch;voice.lang='zh-CN';voice.onresult=r=>{if(e===epoch)$('goal').value+=r.results[0][0].transcript};voice.onerror=r=>err(Error(r.error));voice.start()}
 $('scope').onchange=()=>{epoch++;$('nodeCode').replaceChildren();$('nodeRows').replaceChildren();$('paircode').replaceChildren();$('devices').replaceChildren();fill8(null);$('items8').replaceChildren();$('advice8').replaceChildren();$('autoClip').checked=false;if(!sections[8].hidden)load8();$('channels').replaceChildren();clearClip();before=null;$('hit').textContent='';['triggers','method','probe'].forEach(id=>$(id).value='');waiting.clear();voice?.abort();window.speechSynthesis?.cancel();['goal','query','name','value','due'].forEach(x=>$(x).value='');['history','mem','feed','skills','events'].forEach(x=>$(x).replaceChildren());refresh()}
 $('save').onclick=async()=>{await api('remember',{name:$('name').value,value:$('value').value,pinned:$('pin').checked});$('name').value=$('value').value='';refresh()}
@@ -387,7 +464,7 @@ $('stop').onclick=()=>{$('screen').removeAttribute('src');work('stop');$('tip').
 const pluginTab=document.querySelectorAll('nav button')[5]
 async function installed(){
  let rows=await api('plugins');$('installed').replaceChildren()
- if(!rows.length)card('installed','本分区暂无插件。')
+ if(!rows.length)card('installed','此分区暂无插件。导入并确认技能后，它们会显示在这里。').className='emptyBox'
  for(let r of rows){
  let a=card('installed',r.name+' · '+r.version+' · '+r.format+' · '+(r.enabled?'静默待命':'已停用')+'\n'+r.entries.map(e=>'#'+e.skill+' '+e.path).join('\n')+'\n')
  for(let [action,title] of [[r.enabled?'disable':'enable',r.enabled?'停用':'启用'],['remove','卸载']])a.append(button(title,async()=>{if(action==='remove'&&!confirm('卸载插件和关联技能？'))return;await api('plugin-change',{ident:r.id,action});await installed();radar()}))
@@ -457,8 +534,9 @@ $('rescan').onclick=async()=>{await api('rescan');$('tip').textContent='已请�
 $('notify').onclick=async()=>{if(!window.Notification)return err(Error('浏览器不支持通知'));let status=await Notification.requestPermission();localStorage['linze-opt-in']=status==='granted'?'yes':'no';$('tip').textContent=status;radar()}
 $('scope').addEventListener('change',()=>{for(let x of ['who','why','areas','topics','eventName','eventText'])$(x).value='';$('active').checked=false;$('inbox').hidden=true;$('sourceList').replaceChildren();$('agenda').replaceChildren();$('leads').replaceChildren();radar()})
 const shapes=['M4 18l-1 3 5-2a9 9 0 1 0-4-4Z','M12 21C2 15 2 2 12 4c10-2 10 11 0 17ZM12 4v17M5 10h4m6 4h4','M5 5h14v16H5zM9 3h6v4H9zM8 13l3 3 5-5','M3 4h18v13H3zM8 21h8m-4-4v4','M12 3a9 9 0 1 0 .01 0M9 15l2-5 5-2-2 5Z','M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm13 0v6m-3-3h6','M3 6h7l2 3h9v11H3z','M3 5h18v14H3ZM3 6l9 7 9-7','M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8zM10 21h4','M4 6h16v15H4zM8 3v6m8-6v6M4 11h16']
+shapes.push('M3 7h6m4 0h8M3 17h10m4 0h4M9 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0')
 function decorate(b,i){let svg=$('more').firstChild.cloneNode(true);svg.querySelector('path').setAttribute('d',shapes[i]);b.prepend(svg)}
-document.querySelectorAll('nav button').forEach((b,i)=>{decorate(b,i);b.addEventListener('click',()=>document.body.classList.remove('open'))})
+document.querySelectorAll('nav button').forEach((b,i)=>{decorate(b,i===9?10:i);b.addEventListener('click',()=>document.body.classList.remove('open'))})
 document.querySelectorAll('.shortcut button').forEach((b,i)=>decorate(b,[2,9,8][i]))
 $('menu').onclick=()=>document.body.classList.toggle(innerWidth>800?'collapsed':'open')
 $('mask').onclick=()=>document.body.classList.remove('open')
@@ -476,6 +554,98 @@ $('scope').addEventListener('change',()=>{$('recent').replaceChildren();$('when'
 const root=document.documentElement
 root.classList.toggle('dark',localStorage.linzeTheme==='dark')
 $('theme').onclick=()=>localStorage.linzeTheme=root.classList.toggle('dark')?'dark':'light'
+
+let archive=[],release=null
+const configTab=document.querySelectorAll('nav button')[9]
+function ownerView(){
+ const allowed=$('scope').value==='private'
+ $('ownerTools').hidden=!allowed;$('ownerOnly').hidden=allowed
+ return allowed
+}
+// model-client-start
+async function models(data={}){
+ if(!ownerView())return
+ try{
+ const result=await api('models',data)
+ $('vendorList').replaceChildren()
+ $('modelStatus').textContent=data.op?'已保存设置。新任务将使用当前配置。':''
+ if(!result.vendors.length){
+  let note=document.createElement('p');note.className='hint';note.textContent='还没有保存厂商。添加一次地址和密钥，之后只需填写模型名称。';$('vendorList').append(note)
+ }
+ for(let v of result.vendors){
+  let box=document.createElement('div'),title=document.createElement('strong'),url=document.createElement('small')
+  box.className='vendor';title.textContent=v.vendor;url.textContent=(v.kind==='openai'?'OpenAI':'Anthropic')+' · '+v.url
+  box.append(title,url)
+  for(let name of v.models){
+   let row=document.createElement('div'),label=document.createElement('span')
+   row.className='row';label.className='grow';label.textContent=name;row.append(label)
+   if(result.active?.[0]===v.vendor&&result.active[1]===name){
+    let tag=document.createElement('b');tag.textContent='当前主模型';row.append(tag)
+   }else row.append(button('设为主模型',()=>{if(confirm('新任务的内容和相关记忆可能发往 '+v.url+' 并产生费用。启用 '+name+'？'))models({op:'use',vendor:v.vendor,name})}))
+   box.append(row)
+  }
+  let tools=document.createElement('div'),input=document.createElement('input');tools.className='row';input.placeholder='填写另一个模型名称'
+  tools.append(input,button('添加模型',()=>{if(input.value.trim())models({op:'add',vendor:v.vendor,name:input.value})}))
+  if(result.active?.[0]!==v.vendor)tools.append(button('移除厂商',()=>{if(confirm('移除厂商及其所有模型？'))models({op:'remove',vendor:v.vendor})}))
+  box.append(tools);$('vendorList').append(box)
+ }
+ if(data.op==='create'){$('vendorForm').reset();$('createVendor').open=false}
+ if(data.op)await refresh()
+ }catch(e){$('modelStatus').textContent='操作失败，请检查厂商名称、HTTPS 地址、模型名称、加密依赖及原密钥文件。'}
+}
+$('vendorForm').onsubmit=async e=>{
+ e.preventDefault()
+ const data=Object.fromEntries(new FormData(e.target))
+ e.target.elements.key.value=''
+ await models({...data,op:'create'})
+}
+$('defaults').onclick=()=>{if(confirm('恢复服务启动时的模型设置？'))models({op:'reset'})}
+// model-client-end
+let codeTimer
+async function grantAccess(enable){
+ $('accessNote').textContent=''
+ try{
+  const reply=await api('model-access',{enable})
+  clearTimeout(codeTimer)
+  $('accessNote').textContent=enable?'5 分钟内使用 · '+reply.code:'已撤销浏览器授权'
+  codeTimer=setTimeout(()=>$('accessNote').textContent='',300000)
+ }catch(e){$('accessNote').textContent='请先启用服务端手机接口，再生成授权码。'}
+}
+$('accessCode').onclick=()=>grantAccess(true)
+$('endAccess').onclick=()=>grantAccess(false)
+$('scope').addEventListener('change',()=>$('accessNote').textContent='')
+configTab.addEventListener('click',()=>models())
+$('scope').addEventListener('change',()=>{
+ archive=[];release=null;$('installUpdate').hidden=true
+ $('vendorForm').reset();$('vendorList').replaceChildren();$('modelStatus').textContent=''
+ if(!$('config').hidden)models()
+})
+$('checkUpdate').onclick=async()=>{
+ $('installUpdate').hidden=true;$('checkUpdate').disabled=true
+ $('versionNote').textContent='正在查询官方仓库…'
+ try{
+  release=await api('update')
+  $('versionNote').textContent='当前 '+release.current+' · 发布版 '+release.latest+(release.available?' · 有可用更新':' · 暂无更高版本')
+  $('installUpdate').hidden=!release.available
+ }catch(e){$('versionNote').textContent='无法连接发布源，请稍后重试。'}
+ finally{$('checkUpdate').disabled=false}
+}
+$('installUpdate').onclick=async()=>{
+ if(!release||!confirm('确认已备份数据、停止提交新任务并核对在途操作？安装后需重启服务。'))return
+ $('installUpdate').disabled=true
+ try{
+  let r=await api('update',{op:'install',sha:release.sha,latest:release.latest})
+  $('versionNote').textContent=r.message;$('installUpdate').hidden=true
+ }catch(e){$('versionNote').textContent='未完成安装。请确认运行的是可写的 pyz、没有在途任务或旧备份，重新检查版本。'}
+ finally{$('installUpdate').disabled=false}
+}
+function fileLabel(){
+ let file=$('package').files[0]
+ $('filename').textContent=file?.name||'选择文件或拖放到这里'
+ $('inspect').disabled=!file
+}
+$('package').addEventListener('change',fileLabel)
+$('scope').addEventListener('change',fileLabel)
 
 radar();setInterval(radar,60000)
 refresh();setInterval(()=>{if(state?.jobs.some(j=>['queued','working','waiting_node','dispatched'].includes(j.status)))refresh()},1200)

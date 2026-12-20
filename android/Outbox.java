@@ -66,6 +66,18 @@ final class Outbox {
         }
     }
 
+    void quarantine() throws Exception {
+        synchronized (Outbox.class) {
+            try {
+                read();
+                return; // Never quarantine a healthy replacement.
+            } catch (javax.crypto.AEADBadTagException | EOFException damaged) {
+                Files.move(file.toPath(), new File(file.getPath()+"."+UUID.randomUUID()+".damaged").toPath(),
+                           StandardCopyOption.ATOMIC_MOVE);
+            }
+        }
+    }
+
     void clear(String event) throws Exception {
         synchronized (Outbox.class) {
             String[] pending = read();

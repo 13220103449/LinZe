@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements-models.txt
       - run: python -m unittest discover -s tests -v
       - run: python build.py
       - run: python linze.pyz --json "store website"
@@ -57,9 +58,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: sudo apt-get update && sudo apt-get install -y xvfb xauth x11-utils scrot
-      - run: python -m pip install -r requirements-workbench.txt
+      - run: python -m pip install -r requirements-workbench.txt -r requirements-models.txt
       - run: python -m playwright install --with-deps chromium
       - run: python build.py && PYTHONPATH=. python tests/browser_smoke.py
+      - run: PYTHONPATH=. python tests/settings_browser.py && PYTHONPATH=. python tests/remote_models.py
       - run: LINZE_XVFB_TEST=1 PYTHONPATH=. xvfb-run -a python tests/desktop_smoke.py
   release:
     needs: [check, integrations, memory, screen]

@@ -37,6 +37,13 @@ public class OutboxTest {
         } catch (javax.crypto.AEADBadTagException expected) {}
         raw[raw.length-1] ^= 1;
         Files.write(box.file.toPath(), raw);
+        box.quarantine();
+        if (box.read() == null) throw new AssertionError();
+        raw[raw.length-1] ^= 1;
+        Files.write(box.file.toPath(), raw);
+        box.quarantine();
+        if (box.read() != null) throw new AssertionError();
+        box.stage(event,text,files);
         box.clear(event);
         if (box.read() != null) throw new AssertionError();
     }

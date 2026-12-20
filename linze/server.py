@@ -4,10 +4,12 @@ import os
 import secrets
 import threading
 import webbrowser
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
 
+from .updates import update
 from .memory import Ledger
 from .plugins import inspect_package
 from .provider import from_env
@@ -22,6 +24,16 @@ def make_server(rt, desk, port=0):
     if len(echo_token) >= 32:
         from .echo import Reading
         reader = Reading(rt.db)
+
+    def manage_update(scope, op="check", **data):
+        @contextmanager
+        def require_idle():
+            with rt.db.db() as c:
+                c.execute("BEGIN IMMEDIATE")
+                if c.execute("SELECT 1 FROM jobs WHERE status IN ('queued','working','dispatched','waiting_node')").fetchone():
+                    raise ValueError()
+                yield
+        return update(scope,op,guard=require_idle,**data)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -104,6 +116,10 @@ def make_server(rt, desk, port=0):
                 else:
                     actions = {
                         "state": rt.state,
+                        "older": rt.older,
+                        "models": rt.settings.call,
+                        "model-access": lambda scope,enable: rt.devices.model_access(scope,enable),
+                        "update": manage_update,
                         "session": lambda scope,**kw: rt.devices.session.authorize(scope,**kw),
                         "share-frame": lambda scope,image: rt.devices.share(scope,image),
                         "emergency": lambda scope,enabled: rt.emergency(scope,enabled,desk),
@@ -207,7 +223,8 @@ def main():
         rt.hub = start(rt,args.connect)
     if args.mobile_port:
         from .mobile import Devices,mobile_server
-        rt.devices = Devices(ledger,desk,model is not None)
+        rt.devices = Devices(ledger,desk,rt.model is not None)
+        rt.devices.settings = rt.settings
         mobile = mobile_server(rt.devices,args.mobile_port)
         threading.Thread(target=mobile.serve_forever,daemon=True).start()
     worker.start()

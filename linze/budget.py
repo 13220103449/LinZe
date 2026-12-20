@@ -18,6 +18,11 @@ class Pause(Exception):
 
 
 def pack(goal, refs, skills, recent, mode):
+    # Deduplicate before budgeting. Distinct revisions and source IDs remain visible.
+    unique = {}
+    for ref in refs:
+        unique.setdefault(json.dumps(ref,sort_keys=True,ensure_ascii=False),ref)
+    refs = list(unique.values())
     room = POLICIES[mode][0]
     out = {"question": goal, "facts": [], "approved_methods": [], "recent_dialogue": []}
     query = terms(goal)
