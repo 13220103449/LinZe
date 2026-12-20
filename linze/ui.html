@@ -171,6 +171,9 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 #lifeDesk output{display:block;margin-top:14px}
 #lifeDesk article{overflow-wrap:anywhere;box-shadow:none}
 #lifeDesk article button{margin:8px 8px 0 0}
+#modelStatus:not(:empty){display:block;padding:12px 14px;background:var(--rail);border-radius:12px;line-height:1.65;margin:12px 0;overflow-wrap:anywhere}
+#modelStatus[data-error]{border-left:3px solid #d18038}
+#vendorForm button:disabled{cursor:wait;opacity:.7}
 </style>
 <div id="mask"></div><aside id="rail"><div class="brand"><span class="mark"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 10v4m4.5-8v12M12 2v20m4.5-16v12m4.5-8v4"/></svg></span>林泽 <small>LinZe</small><span class="grow"></span><button id="theme" class="icon" aria-label="切换明暗主题" title="切换明暗主题"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button></div>
 <nav aria-label="工作空间"></nav><div id="recentTitle" class="caption" hidden>最近消息</div><div id="recent"></div>
@@ -330,7 +333,7 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 <label>API 密钥<input type="password" required name="key" autocomplete="new-password" placeholder="加密保存，不会回显"></label>
 <label>模型名称<input name="name" required placeholder="填写厂商提供的模型 ID"></label></div>
 <div class="row endrow"><small>保存后选择模型启用。不会自动发起付费测试。</small><button class="primary">保存厂商</button></div></form></details>
-<output id="modelStatus" role="status"></output></div>
+<output id="modelStatus" role="status"></output><button id="reloadModels" type="button" hidden>重新读取模型库</button></div>
 <!--/model-form-->
 <div class="card"><h3>在其他设备上管理</h3>
 <p class="hint" id="remoteHint">在手机或平板上打开手机接口的 HTTPS 地址加 /models。授权仅用于模型管理，可更改任务数据发往的地址。</p>
@@ -342,12 +345,17 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 <p id="ownerOnly" hidden>请切换到私人空间管理模型和更新。</p></section>
 <script>
 const $=id=>document.getElementById(id), token=location.hash.slice(1), sections=document.querySelectorAll('section')
+// A freshly issued URL can differ only by fragment and keep the old document alive.
+window.addEventListener('hashchange',()=>{
+ const next=location.hash.slice(1)
+ if(next!==token&&/^[A-Za-z0-9_-]{43}$/.test(next))location.reload()
+})
 let state,voice,epoch=0,refreshId=0
 function button(label,fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
 function card(parent,v){let a=document.createElement('article');a.textContent=v;$(parent).append(a);return a}
 function err(e){
  if(e.message==='已切换分区')return
- $('tip').textContent='操作未完成 · '+(e instanceof TypeError?'请检查服务连接，再核对任务状态。':e.message)
+ $('tip').textContent='操作未完成 · '+(e instanceof TypeError&&!e.network?'页面处理异常，请刷新后核对操作结果。':e.message)
 }
 function blank(id, text){
  const area=$(id)
@@ -369,9 +377,24 @@ window.onunhandledrejection=e=>err(e.reason)
 async function api(action,data={}){
  let old=epoch
  if(["submit","older","state"].includes(action))data.chat=chat
- let r=await fetch('/v1/'+action,{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...data,scope:$('scope').value})})
- if(!r.ok)throw Error('请从终端中的完整链接进入')
- let x=await r.json()
+ const headers={'Content-Type':'application/json'}
+ if(token)headers.Authorization='Bearer '+token
+ let r
+ try{r=await fetch('/v1/'+action,{method:'POST',redirect:'error',headers,body:JSON.stringify({...data,scope:$('scope').value})})}
+ catch{throw Object.assign(new TypeError('未收到服务响应，请核对连接和操作结果。'),{network:true})}
+ if(old!==epoch)throw Error('已切换分区')
+ if(r.status===401||r.status===403){
+  const message=r.status===401?'登录失效（401），请重新登录管理页。':'管理访问被拒绝（403）。服务可能已重启。请刷新并重新登录，使用终端链接时请从最新完整链接进入。'
+  $('tip').textContent=message
+  throw Error(message)
+ }
+ if(!r.ok)throw Error('管理接口返回 HTTP '+r.status+'，请核对操作结果。')
+ let x
+ try{x=await r.json()}catch{throw Error('未收到有效数据，可能返回了登录页。请重新登录并核对操作结果。')}
+ if(action==='models'&&x?.error){
+  const reasons={ModuleNotFoundError:'服务端缺少 cryptography 加密组件，请在运行林泽的 Python 环境中安装。',ImportError:'服务端无法加载 cryptography 加密组件。',PermissionError:'服务端无法写入模型密钥文件，请检查数据目录权限。',OperationalError:'无法写入模型数据库，请检查磁盘空间和写入权限。',RuntimeError:'模型库已锁定，请核对原密钥文件和加密组件。不要删除原密钥。',ValueError:'请检查厂商是否重名、API 地址是否为 HTTPS、密钥格式及模型名称。'}
+  throw Error(reasons[x.error]||'模型配置操作未完成，请核对厂商和服务端存储。')
+ }
  if(old!==epoch) throw Error('已切换分区')
  if(x?.error)throw Error(({remember:'无法保存，请检查名称、内容或同名记忆的版本。',work:'请检查工作现场是否启用，以及网址是否在白名单中。','plugin-preview':'文件解析失败，请确认格式及内容。',focus:'请填写目标，使用自动分析还需先启用模型。',register:'请填写短语与方法，检查是否与已有技能冲突。','project-save':'请检查项目名称、下一步和时间。'})[action]||'请检查权限、输入内容或服务启动选项。')
  return x
@@ -682,7 +705,7 @@ $('send').onclick=async()=>{if(!$('goal').value.trim()||$('send').disabled)retur
   $('tip').textContent='';$('goal').value=$('due').value='';$('when').hidden=true;$('goal').style.height=''
   await refresh();$('feed').scrollTop=1e8
  }catch(e){
-  if(e instanceof TypeError)err(Error('连接中断，请核对任务记录。原样重试会沿用同一个请求编号。'))
+  if(e.network)err(Error('连接中断，请核对任务记录。原样重试会沿用同一个请求编号。'))
   else err(e)
  }finally{$('send').disabled=false;$('goal').readOnly=false}
 }
@@ -865,12 +888,33 @@ function ownerView(){
  return allowed
 }
 // model-client-start
+let modelBusy=false,modelTurn=0
+const vendorSubmit=$('vendorForm').querySelector('button')
+function modelNotice(message,failed=false){
+ const status=$('modelStatus')
+ status.toggleAttribute('data-error',failed)
+ status.textContent=message
+ $('reloadModels').hidden=!failed
+}
+function resetModelView(){
+ modelTurn++;modelBusy=false;vendorSubmit.disabled=false;vendorSubmit.textContent='保存厂商'
+ modelNotice('')
+}
+$('reloadModels').onclick=()=>models()
 async function models(data={}){
- if(!ownerView())return
+ if(!ownerView()||modelBusy)return
+ const turn=++modelTurn
+ modelBusy=true
+ vendorSubmit.disabled=true
+ if(data.op==='create')vendorSubmit.textContent='保存中…'
+ modelNotice(data.op?'正在保存，请勿重复提交…':'正在读取模型库…')
  try{
  const result=await api('models',data)
+ if(turn!==modelTurn)return
  $('vendorList').replaceChildren()
- $('modelStatus').textContent=data.op?'已保存设置。新任务将使用当前配置。':''
+ modelNotice(({create:'厂商和模型已保存，尚未启用。请选择「设为主模型」。',add:'已保存模型名称。',use:'已设为主模型，尚未验证厂商接口。',remove:'已移除厂商。',reset:'已恢复启动配置。'})[data.op]||'')
+ const tip=$('tip')
+ if(tip&&/（403）|（401）/.test(tip.textContent))tip.textContent=''
  if(!result.vendors.length){
   let note=document.createElement('p');note.className='hint';note.textContent='还没有保存厂商。添加一次地址和密钥，之后只需填写模型名称。';$('vendorList').append(note)
  }
@@ -892,14 +936,25 @@ async function models(data={}){
   box.append(tools);$('vendorList').append(box)
  }
  if(data.op==='create'){$('vendorForm').reset();$('createVendor').open=false}
- if(data.op)await refresh()
- }catch(e){$('modelStatus').textContent='操作失败，请检查厂商名称、HTTPS 地址、模型名称、加密依赖及原密钥文件。'}
+ if(data.op)Promise.resolve(refresh()).catch(()=>{if(turn===modelTurn)modelNotice('模型设置已保存，但页面状态刷新失败，请重新读取模型库。',true)})
+ }catch(e){
+  if(turn!==modelTurn||!ownerView())return
+  modelNotice(e.network||e instanceof TypeError?'未收到确认，请先重新读取模型库，核对后再试。':e.message||'操作未完成，请重新授权。',true)
+ }finally{
+  if(turn===modelTurn){modelBusy=false;vendorSubmit.disabled=false;vendorSubmit.textContent='保存厂商'}
+ }
 }
 $('vendorForm').onsubmit=async e=>{
  e.preventDefault()
- const data=Object.fromEntries(new FormData(e.target))
- e.target.elements.key.value=''
- await models({...data,op:'create'})
+ if(modelBusy)return
+ const form=e.currentTarget
+ try{
+  const data=Object.fromEntries(new FormData(form))
+  form.elements.namedItem('key').value=''
+  const url=new URL(data.url.trim())
+  if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)throw Error()
+  await models({...data,op:'create'})
+ }catch{modelNotice('请填写完整的 HTTPS API 地址，不要包含账号、密码、查询参数或片段。',true)}
 }
 $('defaults').onclick=()=>{if(confirm('恢复服务启动时的模型设置？'))models({op:'reset'})}
 // model-client-end
@@ -918,7 +973,7 @@ $('endAccess').onclick=()=>grantAccess(false)
 $('scope').addEventListener('change',()=>$('accessNote').textContent='')
 configTab.addEventListener('click',()=>models())
 $('scope').addEventListener('change',()=>{
- archive=[];release=null;$('installUpdate').hidden=true
+ resetModelView();archive=[];release=null;$('installUpdate').hidden=true
  $('vendorForm').reset();$('vendorList').replaceChildren();$('modelStatus').textContent=''
  if(!$('config').hidden)models()
 })

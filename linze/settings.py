@@ -142,15 +142,15 @@ const $=id=>document.getElementById(id), ownerView=()=>!!session, refresh=()=>{}
 let session='',timer
 function button(label,fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
 function lock(){
- session='';clearTimeout(timer);$('vendorForm').reset();$('vendorList').replaceChildren()
+ resetModelView();session='';clearTimeout(timer);$('vendorForm').reset();$('vendorList').replaceChildren()
  $('login').hidden=false;$('panel').hidden=true;$('notice').textContent='连接已结束，请重新授权。'
 }
 async function api(action,data){
  if(location.protocol!=='https:')throw Error()
  const r=await fetch('/models',{method:'POST',redirect:'error',credentials:'omit',
   headers:{'Content-Type':'application/json','Authorization':'Bearer '+session},body:JSON.stringify(data)})
- if(r.status===401)lock()
- if(!r.ok)throw Error()
+ if(r.status===401||r.status===403){lock();throw Error('授权过期，请重新连接。')}
+ if(!r.ok)throw Error('请求未完成（HTTP '+r.status+'），请检查厂商名称、HTTPS 地址和服务端加密配置。')
  return r.json()
 }
 $('auth').onsubmit=async e=>{
