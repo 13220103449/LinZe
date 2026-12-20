@@ -65,6 +65,29 @@ class Replay(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.send()
 
+    def test_history_upgrade_and_restore(self):
+        import sqlite3
+        from contextlib import closing
+        query = ("SELECT id,goal,status,result FROM jobs WHERE scope='private' "
+                 "ORDER BY ts DESC, rowid DESC LIMIT 30")
+        with self.rt.db.db() as c:
+            c.execute("DROP INDEX IF EXISTS history_jobs")
+            c.executemany("INSERT INTO jobs VALUES(?,?,'test','queued',NULL,'1','1')",
+                          [(str(i), "private" if i % 2 else "work") for i in range(100)])
+            expected = [r[0] for r in c.execute(query)][::-1]
+        with closing(sqlite3.connect(":memory:")) as backup:
+            with self.rt.db.db() as c:
+                c.backup(backup)
+            self.restart()
+            rows = self.devices.call("/history", self.key, {})["messages"]
+            self.assertEqual([r["id"] for r in rows], expected)
+            with self.rt.db.db() as c:
+                plan = [r[3] for r in c.execute("EXPLAIN QUERY PLAN " + query)]
+                self.assertFalse(any("TEMP B-TREE" in step for step in plan), plan)
+                backup.backup(c)
+                self.assertEqual(c.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual([r[0] for r in c.execute(query)][::-1], expected)
+
     def test_rollback(self):
         with patch("linze.mobile.route", side_effect=RuntimeError):
             with self.assertRaises(RuntimeError):

@@ -49,6 +49,9 @@ class Runtime:
             c.execute("CREATE INDEX IF NOT EXISTS pending_jobs ON jobs(status,due)")
             c.execute("CREATE INDEX IF NOT EXISTS recent_jobs ON jobs(scope,status,ts)")
 
+            # A status between scope and ts prevents an ordered scan across all states.
+            c.execute("CREATE INDEX IF NOT EXISTS history_jobs ON jobs(scope,ts)")
+
             if self.model and os.getenv("LINZE_RESUME_TEAM")=="1":
                 c.execute("""UPDATE jobs SET status='queued',result=NULL WHERE status='working'
                     AND substr(goal,1,3)='任务 ' AND EXISTS
