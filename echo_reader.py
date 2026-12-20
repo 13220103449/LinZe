@@ -74,7 +74,7 @@ def main():
             if re.fullmatch(r"[0-9]{1,8}\.[0-9]{1,8}",loc):
                 page.yview(loc)
                 last=page.index("@0,0")
-            status.set(f"{book} · 累计 {progress['seconds']} 秒")
+            status.set(f"{book} · 合并重叠时段后约 {progress['seconds']} 秒")
     def choose():
         nonlocal book,last
         name=filedialog.askopenfilename(filetypes=[("文本","*.txt *.md")])
@@ -133,7 +133,7 @@ def main():
             if future.exception() or future.result().get("offline"):
                 return status.set("连接失败，记录已保留，请稍后同步")
             r=future.result()
-            status.set(f"提交 {r['sent']} · 收到 {r['received']} · 失败 {len(r['failed'])} · 再次同步获取后续回答")
+            status.set(f"提交 {r['sent']} · 收到 {r['received']} · 失败 {len(r['failed'])} · 未完成 {r['outstanding']} · 再次同步获取后续回答")
         finish()
     for label,fn in [("打开",choose),("记想法",lambda:capture("note")),("问林泽",lambda:capture("question")),("笔记",show),("恢复进度",restore),("同步",sync)]:
         button=tk.Button(bar,text=label,command=fn)

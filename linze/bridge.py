@@ -38,6 +38,7 @@ class Outbox:
             c.executescript("""
             CREATE TABLE IF NOT EXISTS outgoing(device TEXT,event TEXT,body TEXT,state TEXT,result TEXT,
               PRIMARY KEY(device,event));
+            CREATE TABLE IF NOT EXISTS sync_cursor(device TEXT PRIMARY KEY,last_row INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS incoming(device TEXT,seq INTEGER,body TEXT,PRIMARY KEY(device,seq));
             """)
     def add(self,kind,event=None,**fields):
@@ -58,9 +59,18 @@ class Outbox:
     def sync(self,call):
         stats=dict(sent=0,received=0,failed=[])
         with closing(sqlite3.connect(self.path)) as c:
-            rows=c.execute("""SELECT event,body,state FROM outgoing WHERE device=? AND state!='done'
-              ORDER BY rowid LIMIT 100""",(self.device,)).fetchall()
-            for event,raw,state in rows:
+            # Rotate unfinished work without marking it delivered. A blocked first
+            # page must not prevent newly captured offline events from syncing.
+            cursor=c.execute("SELECT last_row FROM sync_cursor WHERE device=?",(self.device,)).fetchone()
+            after=cursor[0] if cursor else 0
+            rows=c.execute("""SELECT rowid,event,body,state FROM outgoing
+              WHERE device=? AND state!='done' AND rowid>? ORDER BY rowid LIMIT 100""",
+              (self.device,after)).fetchall()
+            if after and len(rows)<100:
+                rows.extend(c.execute("""SELECT rowid,event,body,state FROM outgoing
+                  WHERE device=? AND state!='done' AND rowid<=? ORDER BY rowid LIMIT ?""",
+                  (self.device,after,100-len(rows))).fetchall())
+            for _,event,raw,state in rows:
                 item=json.loads(raw)
                 try:
                     if state=="pending":
@@ -81,6 +91,11 @@ class Outbox:
                 except OSError:
                     stats["offline"]=True
                     return stats
+            if rows:
+                with c:
+                    c.execute("INSERT OR REPLACE INTO sync_cursor VALUES(?,?)",(self.device,rows[-1][0]))
+            stats["outstanding"]=c.execute("SELECT count(*) FROM outgoing WHERE device=? AND state!='done'",
+                                           (self.device,)).fetchone()[0]
             cursor=c.execute("SELECT coalesce(max(seq),0) FROM incoming WHERE device=?",(self.device,)).fetchone()[0]
             try:
                 page=call("changes",device=self.device,event="pull",cursor=cursor)
@@ -105,8 +120,8 @@ class Outbox:
                                                      (self.device,after))]
 
     def progress(self,book):
-        """Per-session deltas. The newest observation wins, even after a deliberate rewind."""
-        from datetime import datetime
+        """Union reported intervals ending at each event timestamp. A newer position can be a rewind."""
+        from datetime import datetime, timedelta, timezone
         entries={}
         for record in self.changes():
             if record["kind"]=="progress" and record["body"]["book"]==book:
@@ -118,5 +133,14 @@ class Outbox:
                     entries.setdefault((self.device,event),item["fields"])
         if not entries:
             return None
-        key=max(entries,key=lambda k:(datetime.fromisoformat(entries[k]["at"].replace("Z","+00:00")),k))
-        return dict(location=entries[key]["location"],seconds=sum(x["seconds"] for x in entries.values()))
+        epoch=datetime(1970,1,1,tzinfo=timezone.utc)
+        ends={k:datetime.fromisoformat(x["at"].replace("Z","+00:00"))-epoch for k,x in entries.items()}
+        key=max(ends,key=lambda k:(ends[k],k))
+        intervals=sorted((end-timedelta(seconds=entries[k]["seconds"]),end) for k,end in ends.items())
+        total=timedelta()
+        until=intervals[0][0]
+        for start,end in intervals:
+            if end>until:
+                total+=end-max(start,until)
+                until=end
+        return dict(location=entries[key]["location"],seconds=round(total.total_seconds()))

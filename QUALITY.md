@@ -1,5 +1,7 @@
 # 交付与验收
 
+tests/test_reading_queue.py 验证两个时区的重叠进度、零秒回翻、积压 100 个问题后新进度仍能送达，以及恢复阅读队列备份。未在真实电纸书测试。
+
 D1 执行 tests/test_life.py、tests/daily_browser.py 和 tests/workspace_browser.py。覆盖并发导入、冲突整体回滚、撤销后读写拒绝、摘要异常、备份恢复、导出重建、网页编辑和窄屏。合成数据边界及技能性能见[审计记录](docs/life-audit.md)。
 
 R1 用 tests/test_web_delivery.py 验证四路并发、重启、请求冲突、回滚、旧客户端与分区隔离。tests/daily_browser.py 在服务端接受请求后中断响应，再刷新重发。降级时保留 web_receipts 并先核实所有未确认请求，旧程序不识别该表。
