@@ -6,6 +6,8 @@
 
 ### 在路上想起的事，回到桌前接着做。
 
+[0.23 开发进展和测试范围](docs/0.23-audit.md) · 尚未发布，以下下载仍为现有预览版。
+
 林泽是一个可独立部署的开源个人 AI 助手。你只跟林泽对话，由它记下线索、分配任务，帮你找回上次做到哪儿。
 
 [**下载服务端**](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.22.0a1/linze.pyz)　·　[安卓测试版](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.19.0a1/LinZe-0.19.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
