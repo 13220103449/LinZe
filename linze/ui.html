@@ -54,13 +54,134 @@ body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0
 .vendor{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}.vendor .row{margin-top:10px}.vendor small{display:block}.vendor b{color:var(--accent)}
 #olderJobs{display:block;margin:10px auto;font-size:13px}
 @media(max-width:620px){.studio{padding:14px 15px 60px}.studio .fields{grid-template-columns:1fr;gap:13px}.studio .card,.studio article{padding:17px}.studio .heading{margin-bottom:18px}.studio .endrow small{width:100%}.studio .row h3{flex-basis:100%}.studio .row input{width:100%}.emblem{width:42px;height:42px}.studio button{padding:8px 11px}}
+:root{--bg:#fff;--rail:#f3f7f6;--fg:#182f31;--muted:#56706f;--line:#dce7e4;--chip:#e6efec;--accent:#086c60;--on:#d8eee7;--solid:#0c7566;--shadow:0 5px 20px #163e3410,0 1px 2px #163e3407}
+:root.dark{--bg:#162323;--rail:#101c1d;--fg:#eaf5f1;--muted:#a1bab5;--line:#304847;--chip:#223a38;--on:#1c423c;--accent:#81d8c3;--solid:#126d60;--shadow:0 4px 18px #0001}
+body{font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;grid-template-rows:64px auto minmax(0,1fr)}
+button,input,select,textarea{border-radius:10px}button{font-size:14px;font-weight:500;transition:background .15s,border-color .15s,color .15s}button:disabled{opacity:.55;cursor:default}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.88}
+input:not([type=checkbox],[type=range]),textarea,select{background:var(--rail);padding:11px 13px}
+.check input[type=checkbox],#desk input[type=checkbox],#review input[type=checkbox]{flex:none;width:17px;height:17px;accent-color:var(--accent);margin:0 7px 0 0;vertical-align:middle}
+select{cursor:pointer}.primary,#send{background:var(--solid)}.primary:hover,#send:hover{background:#095b51}
+header{border-bottom:1px solid var(--line);gap:12px;padding:0 24px}
+#mode{display:flex;align-items:center;gap:7px;font-size:12px}
+#mode:before{content:"";background:#88a39e;width:7px;height:7px;border-radius:50%}
+#mode.live:before{background:#2da980;content:""}
+#haltAll{color:#b44742;background:color-mix(in srgb,#c95c56 7%,var(--bg));padding:5px 10px;border:1px solid transparent}
+.dark #haltAll,.dark .stop{color:#ffa196}
+#tip:not(:empty){padding:9px 16px;background:var(--rail);color:var(--fg);font-size:14px}
+.brand{height:68px;gap:9px}.brand small{font-size:12px;letter-spacing:.04em}.mark{background:linear-gradient(140deg,#34aa91,#096357 85%)}
+nav button{position:relative;padding:10px 14px;margin:3px 0}nav button.on:after{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:auto}
+nav button:nth-child(5),nav button:nth-child(8){margin-top:22px}
+nav button:nth-child(5):before,nav button:nth-child(8):before{position:absolute;top:-12px;left:12px;right:12px;height:1px;content:"";background:var(--line)}
+#recent button{color:var(--muted)}#rail{scrollbar-width:thin}
+#talk{background:radial-gradient(ellipse 65% 48% at 50% 0%,color-mix(in srgb,var(--on) 35%,var(--bg)),transparent)}
+#talk.empty{padding-bottom:clamp(24px,9vh,108px)}
+#art{width:min(100%,466px);margin-bottom:10px;color:var(--accent)}
+#welcome{margin-bottom:29px}#welcome p{margin:8px 0 0;color:var(--muted);font-size:14px}
+h1{font-weight:650;letter-spacing:-.035em;font-size:clamp(26px,3vw,34px)}
+#composer{border:1px solid color-mix(in srgb,var(--accent) 16%,var(--line));box-shadow:0 9px 34px #103d3610,0 2px 5px #103d3609;border-radius:22px;padding:16px}
+#goal{padding:4px 6px;background:transparent;min-height:64px}
+#composer:focus-within{box-shadow:0 0 0 3px var(--on),var(--shadow);border-color:var(--accent)}
+.tools{gap:6px}.tools button,#strategy{height:38px}#strategy{padding:6px 10px}
+.shortcut{gap:12px;margin-top:24px}.shortcut button{border-radius:14px;background:var(--bg);text-align:left;flex:1;min-width:0;padding:14px 16px;gap:12px}
+.shortcut small{display:block;font-weight:400;font-size:12px;margin-top:2px}
+.shortcut svg{width:22px;height:22px}.shortcut button:nth-child(2) svg{color:#6578c0}
+#feed{padding:12px 6px 8px}.mine{background:var(--on)}#feed article button,#feed summary{font-size:13px;padding:6px 9px}
+#feed pre{padding:14px;background:var(--rail);border-radius:12px;font-size:13px;overflow-wrap:anywhere}#feed article{background:none}
+#feed article+article{border-top:1px solid var(--line);padding-top:24px}
+#olderJobs{text-align:center}.reply{white-space:pre-wrap;overflow-wrap:anywhere}
+#inbox{font-size:13px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:10px}
+#liveBar{display:flex;align-items:center;gap:12px;padding-top:10px}
+.studio{background:linear-gradient(180deg,color-mix(in srgb,var(--on) 32%,var(--bg)),var(--bg) 340px);padding-top:28px}
+.studio .heading h2{margin:0 0 4px}.heading small{font-size:14px}.heading .emblem{border-radius:17px}
+.studio p{color:var(--muted);font-size:14px;margin:9px 0 17px}.studio .card{padding:23px 26px}
+.studio .card h3+small,.studio .card .check+small{display:block;margin-top:8px}
+.studio .card>h3{margin-bottom:8px}
+.stack{display:grid;gap:7px;font-size:14px;font-weight:600;margin-top:16px}
+.stack input,.stack textarea{font-weight:400}.stack textarea{resize:vertical;min-height:85px}
+.searchline{margin:14px 0}.studio .card .searchline:last-child{margin-bottom:0}
+.sectionline{margin-top:24px}.check{display:flex;align-items:center;font-size:14px;cursor:pointer}
+.rhythm input:checked{background:var(--solid)!important}
+.blank,.studio article.emptyBox{border:1px dashed var(--line);padding:26px 18px;text-align:center;color:var(--muted);background:var(--rail);border-radius:14px;font-size:14px;margin:14px 0 24px;grid-column:1/-1}
+.deck{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}
+.deck article,.deck .blank{margin:0}.studio article{padding:19px 22px;white-space:pre-wrap;line-height:1.8}
+.studio article button{padding:6px 11px;font-size:13px;margin-top:11px}
+#events article{box-shadow:none;padding:14px 18px;margin:7px 0;background:var(--rail);border:none;font-size:14px}
+#history:not(:empty){padding:16px;border-left:3px solid var(--accent);background:var(--rail);border-radius:10px}
+#history article{margin:9px 0;padding:14px}#history article:first-child{background:none;box-shadow:none;font-weight:600;border:0;padding:0}
+#hit:not(:empty),#advice8 article,#nodeCode:not(:empty),#paircode:not(:empty),#accessNote:not(:empty){display:block;margin:14px 0 0;color:var(--accent);background:var(--on);border:0;box-shadow:none;border-radius:12px;padding:12px 15px;overflow-wrap:anywhere}
+.viewport{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin:19px 0}
+.viewport>div{display:grid;place-content:center;gap:8px;min-height:220px;text-align:center;background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/16px 16px,var(--rail)}
+.viewport strong,.viewport small{background:var(--rail);padding:1px 10px}
+#screen{display:block}#screen[src]+div,#screen:not([src]){display:none}
+#quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#quick button{margin:0;padding:11px;font-size:14px;text-align:left;display:flex;align-items:center;justify-content:space-between}
+#quick button:after{content:"↗";color:var(--muted)}
+dialog{width:min(480px,94vw);padding:24px;box-shadow:0 20px 90px #071e2440}
+dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
+#monthly:not(:empty),#calls{border-radius:12px;background:var(--rail);padding:12px 14px;line-height:1.8}
+#monthly:empty{display:none}#meter{font-size:26px;font-weight:600;margin-bottom:10px}
+#desk .inline{margin-bottom:16px}#desk hr{border-color:var(--line)!important}
+#desk select,#desk input[type=range]{width:100%;accent-color:var(--accent)}
+#desk label{cursor:pointer}#desk small{margin:7px 0}
+#quickSearch{width:100%;margin-top:10px}#quick:not(:has(button:not([hidden]))):before{content:"没有匹配的指令";color:var(--muted)}
+.studio output:empty{display:none}
+@media(max-width:800px){
+ body{grid-template-rows:56px auto minmax(0,1fr)}header{padding:0 11px;gap:3px}
+ #mode{font-size:0;gap:0}#mode:before{width:auto;height:auto;color:var(--muted);font-size:11px;content:"预演";background:var(--rail);border-radius:6px;padding:3px 6px}
+ #mode.live:before{content:"在线";background:var(--on);color:var(--accent)}
+ #talk{padding:0 13px max(13px,env(safe-area-inset-bottom))}#composer{padding:12px}
+ .shortcut button{padding:12px;gap:8px}.shortcut{gap:8px}.shortcut small{display:none}
+ .studio{padding:19px 18px 60px}.studio .card{padding:19px}.studio .heading{gap:12px;margin:3px 0 21px}
+ .studio h2{font-size:22px}.studio .heading small{font-size:13px}.studio article{padding:17px}
+ #rail{padding-top:env(safe-area-inset-top)}
+}
+@media(max-width:600px){
+ .deck{grid-template-columns:minmax(0,1fr)}.studio .row input:not([type=checkbox]){flex-basis:100%;width:100%}
+ .studio .row{gap:8px}.studio .row h3.grow{flex-basis:auto}.studio .card{padding:16px}
+ .check{flex-shrink:0}.studio .row:has(#target){display:grid;grid-template-columns:1fr 1fr}.studio .row:has(#target) .grow{display:none}
+ .studio .row button{max-width:100%;min-height:40px}.studio button{font-size:14px}
+ .shortcut button{flex-direction:column;padding:13px 3px;gap:6px;justify-content:center;text-align:center;font-size:13px}
+ #welcome{margin-bottom:23px}#welcome p{font-size:13px}#art{width:92%}
+ #goal{min-height:65px}.tools{gap:4px}#strategy{max-width:83px}
+ #talk.empty{padding-bottom:7vh}.shortcut{margin-top:17px}
+ #when{gap:6px;flex-wrap:wrap}#due{flex:1;min-width:0}
+ #liveBar{flex-wrap:wrap}.studio .fields input,.studio .fields select,.studio input,.studio textarea{font-size:16px}
+ #haltAll{font-size:12px;padding:4px 6px}#scope{max-width:98px}
+ dialog{padding:17px}#commands{max-height:82dvh}
+}
+@media(max-width:365px){.tools{gap:2px}.tools .icon{width:34px}#strategy{max-width:69px}#scope{max-width:96px}header{padding-inline:6px}.studio{padding-inline:12px}.emblem{width:36px;height:36px}}
+@media(max-height:540px){#art,.shortcut,#welcome p{display:none}#talk.empty{padding-bottom:10px}#goal{min-height:42px;max-height:24dvh}#welcome{margin:12px 0}}
+@media(prefers-reduced-motion:reduce){*,*:before{transition:none!important}}
 </style>
 <div id="mask"></div><aside id="rail"><div class="brand"><span class="mark"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 10v4m4.5-8v12M12 2v20m4.5-16v12m4.5-8v4"/></svg></span>林泽 <small>LinZe</small><span class="grow"></span><button id="theme" class="icon" aria-label="切换明暗主题" title="切换明暗主题"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button></div>
 <nav aria-label="工作空间"></nav><div id="recentTitle" class="caption" hidden>最近消息</div><div id="recent"></div>
 <div class="foot"><button id="prefs"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>用量与语音</button></div></aside>
 <header><button id="menu" class="icon" aria-label="切换侧栏" title="切换侧栏"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h16M4 16h11"/></svg></button><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select><span id="mode"></span><span class="grow"></span><button id="haltAll" title="停止所有任务">全局急停</button><button id="settings" class="icon" aria-label="用量与语音设置" title="用量与语音设置"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg></button></header>
 <div id="tip" role="alert"></div>
-<section id="talk" class="empty"><button id="inbox" hidden></button><div id="welcome"><svg id="art" viewBox="0 0 260 100" aria-hidden="true"><defs><linearGradient id="g"><stop stop-color="#58bde9"/><stop offset=".48" stop-color="#524bea"/><stop offset="1" stop-color="#bf6aff"/></linearGradient></defs><g fill="none" stroke="url(#g)" stroke-width="1.1" opacity=".76"><path d="M3 57.0 C60 58.0 62 124.0 122 47.0 S195 79.0 257 53.0"/><path d="M3 57.1 C60 56.5 62 121.1 122 47.8 S195 76.4 257 53.1"/><path d="M3 57.3 C60 55.0 62 118.3 122 48.6 S195 73.9 257 53.2"/><path d="M3 57.4 C60 53.5 62 115.4 122 49.3 S195 71.3 257 53.3"/><path d="M3 57.6 C60 52.0 62 112.6 122 50.1 S195 68.8 257 53.4"/><path d="M3 57.7 C60 50.4 62 109.7 122 50.9 S195 66.2 257 53.5"/><path d="M3 57.9 C60 48.9 62 106.9 122 51.7 S195 63.6 257 53.6"/><path d="M3 58.0 C60 47.4 62 104.0 122 52.5 S195 61.1 257 53.7"/><path d="M3 58.2 C60 45.9 62 101.2 122 53.2 S195 58.5 257 53.8"/><path d="M3 58.3 C60 44.4 62 98.3 122 54.0 S195 56.0 257 53.9"/><path d="M3 58.5 C60 42.9 62 95.5 122 54.8 S195 53.4 257 54.0"/><path d="M3 58.6 C60 41.4 62 92.6 122 55.6 S195 50.8 257 54.1"/><path d="M3 58.8 C60 39.9 62 89.8 122 56.4 S195 48.3 257 54.2"/><path d="M3 58.9 C60 38.3 62 86.9 122 57.1 S195 45.7 257 54.3"/><path d="M3 59.0 C60 36.8 62 84.0 122 57.9 S195 43.1 257 54.4"/><path d="M3 59.2 C60 35.3 62 81.2 122 58.7 S195 40.6 257 54.5"/><path d="M3 59.3 C60 33.8 62 78.3 122 59.5 S195 38.0 257 54.6"/><path d="M3 59.5 C60 32.3 62 75.5 122 60.3 S195 35.5 257 54.7"/><path d="M3 59.6 C60 30.8 62 72.6 122 61.0 S195 32.9 257 54.8"/><path d="M3 59.8 C60 29.3 62 69.8 122 61.8 S195 30.3 257 54.9"/><path d="M3 59.9 C60 27.8 62 66.9 122 62.6 S195 27.8 257 55.0"/><path d="M3 60.1 C60 26.2 62 64.1 122 63.4 S195 25.2 257 55.0"/><path d="M3 60.2 C60 24.7 62 61.2 122 64.2 S195 22.7 257 55.1"/><path d="M3 60.4 C60 23.2 62 58.4 122 65.0 S195 20.1 257 55.2"/><path d="M3 60.5 C60 21.7 62 55.5 122 65.7 S195 17.5 257 55.3"/><path d="M3 60.7 C60 20.2 62 52.7 122 66.5 S195 15.0 257 55.4"/><path d="M3 60.8 C60 18.7 62 49.8 122 67.3 S195 12.4 257 55.5"/><path d="M3 61.0 C60 17.2 62 47.0 122 68.1 S195 9.9 257 55.6"/><path d="M3 61.1 C60 15.7 62 44.1 122 68.9 S195 7.3 257 55.7"/><path d="M3 61.2 C60 14.1 62 41.2 122 69.6 S195 4.7 257 55.8"/><path d="M3 61.4 C60 12.6 62 38.4 122 70.4 S195 2.2 257 55.9"/><path d="M3 61.5 C60 11.1 62 35.5 122 71.2 S195 -0.4 257 56.0"/><path d="M3 61.7 C60 9.6 62 32.7 122 72.0 S195 -3.0 257 56.1"/><path d="M3 61.8 C60 8.1 62 29.8 122 72.8 S195 -5.5 257 56.2"/><path d="M3 62.0 C60 6.6 62 27.0 122 73.5 S195 -8.1 257 56.3"/><path d="M3 62.1 C60 5.1 62 24.1 122 74.3 S195 -10.6 257 56.4"/><path d="M3 62.3 C60 3.6 62 21.3 122 75.1 S195 -13.2 257 56.5"/><path d="M3 62.4 C60 2.0 62 18.4 122 75.9 S195 -15.8 257 56.6"/><path d="M3 62.6 C60 0.5 62 15.6 122 76.7 S195 -18.3 257 56.7"/><path d="M3 62.7 C60 -1.0 62 12.7 122 77.4 S195 -20.9 257 56.8"/><path d="M3 62.9 C60 -2.5 62 9.9 122 78.2 S195 -23.4 257 56.9"/><path d="M3 63.0 C60 -4.0 62 7.0 122 79.0 S195 -26.0 257 57.0"/></g></svg><h1>今天，想聊点什么？</h1></div><div id="feed"></div>
+<section id="talk" class="empty"><button id="inbox" hidden></button><div id="welcome"><svg id="art" viewBox="0 0 480 142" aria-hidden="true">
+<defs>
+ <linearGradient id="mist" x2="0" y2="1"><stop stop-color="#88c9b3" stop-opacity=".38"/><stop offset="1" stop-color="#a4dcc3" stop-opacity="0"/></linearGradient>
+ <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#67b9a8" stop-opacity=".4"/><stop offset="1" stop-color="#a6dacb" stop-opacity="0"/></linearGradient>
+ <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffc17e"/><stop offset="1" stop-color="#ff9954" stop-opacity=".1"/></linearGradient>
+ <linearGradient id="veil"><stop stop-color="white" stop-opacity="0"/><stop offset=".22" stop-color="white"/><stop offset=".78" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
+ <mask id="fade"><rect width="480" height="142" fill="url(#veil)"/></mask>
+ <path id="pine" d="M0 0v-40l-4 13 2-1-5 11 3-1-5 11 8-2v9zM0-37l4 11-2-1 5 12-3-2 5 10-9-2z"/>
+ <g id="grove"><use href="#pine"/><use href="#pine" transform="translate(8 2) scale(.66)"/><use href="#pine" transform="translate(-11 3) scale(.74)"/></g>
+</defs>
+<g mask="url(#fade)">
+ <circle cx="254" cy="60" r="52" fill="url(#mist)" opacity=".45"/><circle cx="254" cy="60" r="29" fill="url(#sun)"/>
+ <path fill="url(#mist)" d="M0 64 90 45 112 56 135 41 154 50 174 33 182 37 191 32 234 61 249 56 274 68 313 40 333 47 368 27 400 54 480 43V102H0Z"/>
+ <path fill="#6eafa0" opacity=".44" d="M0 81 77 59Q99 55 124 65L146 52 159 56Q190 76 218 72L253 81 284 69 298 71 334 57 350 61 394 46 459 70V95H0Z"/>
+ <path fill="#398c7d" opacity=".62" d="M0 61 74 67Q99 48 140 71T212 85L239 93H0ZM279 93Q293 84 317 79T357 68Q371 55 389 63L480 48V94Z"/>
+ <path fill="url(#lake)" d="M0 93H480L348 137H116Z"/>
+ <g fill="#1a655b"><path d="M0 72Q57 79 90 78T149 89L198 98H0Z"/><use href="#grove" x="102" y="81"/><use href="#grove" transform="translate(127 87) scale(.66)"/><use href="#grove" transform="translate(76 81) scale(1.3)"/><use href="#grove" transform="translate(146 91) scale(.43)"/>
+ <path d="M292 103Q341 95 356 87T415 73L480 76V103Z"/><use href="#grove" transform="translate(353 91) scale(.68)"/><use href="#grove" transform="translate(380 85) scale(1.14)"/><use href="#grove" transform="translate(401 80) scale(.88)"/><use href="#grove" transform="translate(333 96) scale(.42)"/></g>
+ <path d="M154 104h66m82 5h80m-243 1h27m20 7h43m54 4h32" stroke="#519080" stroke-linecap="round" opacity=".5"/>
+ <path d="M236 97h32m-24 4h13m-20 5h27m-17 6h11m-15 6h15m-12 7h9" stroke="#ffbf79" stroke-width="2" stroke-linecap="round"/>
+ <path d="M198 27q6 0 9 5 2-6 10-7m-36 12q4 0 6 3 1-4 6-5m24-18q4 0 6 3 2-4 6-4" fill="none" stroke="currentColor" opacity=".65" stroke-linecap="round" stroke-width="1.6"/>
+</g></svg>
+<h1>今天，想聊点什么？</h1><p>记下灵感，接着上次的工作，或安排新任务。</p></div><div id="feed"></div>
 <div id="composer"><div id="when" class="inline" hidden><label for="due">定时</label><input type="datetime-local" id="due"><button id="clearTime" class="icon" aria-label="取消定时" title="取消定时"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
 <textarea rows="1" id="goal" aria-label="消息" placeholder="和林泽聊聊，或交给我一个任务…"></textarea>
 <div class="tools"><button id="more" class="icon" aria-label="快捷指令" title="快捷指令"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button><select id="strategy" aria-label="用量策略"><option value="eco">省量</option><option selected value="balanced">自动</option><option value="deep">深度</option></select><button id="clock" class="icon" aria-label="定时发送" title="定时发送"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2"/></svg></button><span class="grow"></span>
@@ -69,22 +190,33 @@ body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0
 <button id="send" class="icon" aria-label="发送" title="发送"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></div>
 <div id="liveBar" hidden><button id="conversation">连续对话</button> <small id="voiceStatus"></small></div></div>
 <div class="shortcut"><button data-goal="任务 " >拆解任务</button><button data-goal="今日日程">今日日程</button><button data-goal="主动复盘">复盘想法</button></div></section>
-<dialog id="commands"><div class="inline"><h3>快捷指令</h3><button data-close class="icon" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="每日成本">每日成本</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="我的设备">我的设备</button><button data-goal="计划列表">计划列表</button><button data-goal="执行台账">执行台账</button><button data-goal="渠道健康">渠道健康</button><button data-goal="到期清单">到期清单</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=哥">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button><button data-goal="成长档案">成长档案</button><button data-goal="模型用量">模型用量</button></div></dialog>
+<dialog id="commands"><div class="inline"><h3>快捷指令</h3><button data-close class="icon" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><input type="text" id="quickSearch" aria-label="查找指令" placeholder="查找快捷指令"><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="每日成本">每日成本</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="我的设备">我的设备</button><button data-goal="计划列表">计划列表</button><button data-goal="执行台账">执行台账</button><button data-goal="渠道健康">渠道健康</button><button data-goal="到期清单">到期清单</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button><button data-goal="成长档案">成长档案</button><button data-goal="模型用量">模型用量</button></div></dialog>
 <dialog id="desk"><div class="inline"><h3>用量与语音</h3><button data-close class="icon" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="monthly" style="white-space:pre-line;font-size:13px"></div><h3>本次执行</h3><div id="meter">0 Token</div><div id="calls">尚无请求</div>
 <small>当前策略</small>
 <small id="policyInfo"></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3>
 <label><input id="autoRead" type="checkbox"> 自动朗读新回复</label>
 <select id="voiceName" aria-label="声音"><option value="">系统中文声音</option></select>
-<small>语速</small><input type="range" id="rate" min=".7" max="1.5" step=".1" value="1"><div class="row"><button id="demo">试听</button><button id="quiet">停止朗读</button></div>
+<small>语速</small><input type="range" aria-label="语速" id="rate" min=".7" max="1.5" step=".1" value="1"><div class="row"><button id="demo">试听</button><button id="quiet">停止朗读</button></div>
 <small>仅朗读本页新发送的即时任务。优先使用设备本地语音。</small></dialog>
-<section hidden><h2>长期记忆</h2><p>按分区保存。点开历史可查看原话、修改时间并恢复版本。</p>
-<div class="row"><input id="name" placeholder="记忆名称"><input id="value" placeholder="内容"><label><input type="checkbox" id="pin">常用</label><button id="save" class="primary">记住</button></div>
-<div class="row" style="margin-top:12px"><input id="query" placeholder="检索或查看已停用记忆的历史"><button id="search">搜索</button><button id="versions">按名称查历史</button><button id="export">导出记录</button></div><div id="mem"></div><div id="history"></div></section>
-<section hidden><h2>技能库</h2><small>默认静默。多个触发短语用逗号分开，尽量具体。</small>
-<div class="card"><input id="triggers" placeholder="例如 亏损分析，SPC，为什么亏钱"><textarea id="method" placeholder="输入批准使用的方法，最多 700 字" maxlength="700"></textarea><button id="install">保存并建立索引</button></div>
-<div class="row"><input id="probe" placeholder="输入任务，预览会唤醒谁"><button id="preview">本地试匹配</button></div><p id="hit"></p><small>模型生成的候选方法需要批准才能再次引用。禁用后不再注入。</small><div id="skills"></div><button id="latest">最新</button><button id="older">更早的技能</button><h2>任务进度</h2><div id="events"></div></section>
-<section hidden><h2>工作现场</h2><p>默认关闭。仅在一次性测试环境启用。画面按操作刷新，点击图像会在目标位置单击。</p><div class="row"><select id="target"><option value="browser">独立浏览器</option><option value="desktop">测试桌面</option></select><button id="shareFrame">分享当前截图到手机</button><button id="voicecmd">语音指令</button><button id="view">查看画面</button><button id="stop" class="stop">紧急停止</button><button id="resume">解除停止</button></div>
-<div class="row"><input id="url" placeholder="白名单 HTTPS 网址"><button id="go">打开</button><input id="text" placeholder="输入内容"><button id="type">键入</button><button id="enter">回车</button></div><img id="screen" alt=""></section>
+<section class="studio" hidden><div class="heading"><div><h2>长期记忆</h2><small>按空间保存你确认过的事实、偏好和目标。</small></div></div>
+<div class="card"><h3>记下一件事</h3>
+<form id="noteForm"><div class="fields"><label>名称<input id="name" required placeholder="例如，写作偏好"></label><label>内容<input required id="value" placeholder="例如，用简短的句子"></label></div>
+<div class="row endrow"><label class="check"><input type="checkbox" id="pin">设为常用</label><span class="grow"></span><button id="save" type="submit" class="primary">保存记忆</button></div></form></div>
+<div class="row sectionline"><h3 class="grow">已保存</h3><button id="export">导出记录</button></div>
+<div class="row searchline"><input id="query" type="search" aria-label="搜索记忆" placeholder="输入关键词或完整名称"><button id="search">搜索</button><button id="versions">按名称查历史</button></div>
+<div id="history"></div><div id="mem" class="deck"></div></section><section class="studio" hidden><div class="heading"><div><h2>学习与任务</h2><small>管理林泽可以使用的方法，查看任务的执行进度。</small></div></div>
+<div class="card"><h3>新增技能</h3><label class="stack">触发短语<input id="triggers" placeholder="例如，亏损分析，SPC，为什么亏钱"></label>
+<label class="stack">使用方法<textarea rows="3" id="method" placeholder="告诉林泽应该怎么做，最多 700 字" maxlength="700"></textarea></label>
+<div class="row endrow"><small>仅在命中短语时加载。用逗号分隔多个短语。</small><button id="install" class="primary">保存并建立索引</button></div></div>
+<div class="card"><h3>本地试匹配</h3><div class="row searchline"><input id="probe" aria-label="试匹配任务" placeholder="输入任务，看看会用到哪项技能"><button id="preview">本地试匹配</button></div><output id="hit"></output></div>
+<div class="row sectionline"><h3 class="grow">技能库</h3><button id="latest">最新</button><button id="older">更早的技能</button></div>
+<small>模型提出的方法需批准后才能使用。禁用后不再加载。</small><div id="skills"></div><h3>任务进度</h3><div id="events"></div></section><section class="studio" hidden><div class="heading"><div><h2>工作现场</h2><small>仅在隔离测试环境使用。点击画面会在目标位置执行单击。</small></div></div>
+<div class="card"><div class="row"><select id="target" aria-label="操作目标"><option value="browser">独立浏览器</option><option value="desktop">测试桌面</option></select><span class="grow"></span><button id="view" class="primary">查看画面</button><button id="stop" class="stop">紧急停止</button><button id="resume">解除停止</button></div>
+<div class="viewport"><img id="screen" alt="受控设备画面"><div><strong>尚未获取画面</strong><small>选择操作目标，点击「查看画面」开始。</small></div></div>
+<div class="row"><button id="voicecmd">语音指令</button><button id="shareFrame">分享当前截图到手机</button></div></div>
+<div class="card"><h3>远程操作</h3>
+<div class="row searchline" id="urlBar"><input id="url" aria-label="打开网址" placeholder="白名单中的 HTTPS 网址"><button id="go">打开</button></div>
+<div class="row searchline"><input id="text" aria-label="键入内容" placeholder="发送到目标输入框"><button id="type">键入</button><button id="enter">回车</button></div></div></section>
 <section class="studio" hidden>
 <div class="heading"><span class="emblem"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 20 4M16 4h4v4"/></svg></span><div><h2>主动发现</h2><small>根据你的目标筛选活动线索，只生成草稿，不会联系对方。</small></div></div>
 <div class="card">
@@ -104,17 +236,29 @@ body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0
 <strong id="filename">选择文件或拖放到这里</strong><small>SKILL.md 或 ZIP · 最大 2 MB</small></label>
 <div class="row endrow"><small>只读取文本，不启动脚本、服务或网页组件</small><button class="primary" id="inspect" disabled>检查文件</button></div></div>
 <div id="review"></div><h3>已安装的插件</h3><div id="installed"></div></section>
-<section hidden><h2>素材库</h2><p>从对话中选「收为素材」，只收录你的原话。承诺分类不会创建提醒。</p>
-<div id="clip" class="card" hidden><article id="original"></article><select id="category"><option>思想笔记</option><option>生活日记</option><option>书稿素材</option><option>管理经验</option><option>创意</option><option>承诺</option><option>阅读笔记</option></select>
-<input id="project" maxlength="100" placeholder="项目或章节"><textarea id="annotation" maxlength="2000" placeholder="补充想法、下一步或重启条件"></textarea><button id="keep">保存素材</button></div>
-<input id="filterClip" placeholder="搜索原话、项目、分类"><button id="downloadClip">导出筛选结果 Markdown</button><div id="clips"></div></section><section hidden><h2>通讯</h2><div class="card"><h3>我的电脑与云端节点</h3><p>先开启手机接口。每台电脑独立配对，授权有效 24 小时。</p><input id="nodeName" placeholder="设备名称，如 Mini"><button id="addNode">生成电脑配对码</button><button id="listNodes">刷新节点</button><div id="nodeCode"></div><div id="nodeRows"></div><small>在对话中输入「我的设备」或「设备 Mini 状态」。离线等待 15 分钟，已领取的任务不会自动重发。</small></div><div class="card"><h3>安卓手机</h3><small>需启用 --mobile-port。设备可读取最近 30 条私人对话并发送消息。</small><p><button id="invite">生成配对码</button><button id="phones">设备列表</button></p><div id="paircode"></div><div id="devices"></div><button id="endSession">立即收回手机控制</button><p id="shareState"></p></div><p>仅限绑定账号私聊。通过启动选项启用。切换到私人分区查看投递记录。</p><button id="checkChannels">刷新连接状态</button><div id="channels"></div></section><section hidden><h2>想法与时间</h2>
-<label><input type="checkbox" id="autoClip"> 按关键词将本分区新对话收进素材库</label>
-<p>只收录用户原话，分类待复核，不会自动执行承诺。</p>
-<div class="card"><input id="topic8" placeholder="项目名称"><textarea id="next8" placeholder="最小的下一步"></textarea>
-<input id="trigger8" placeholder="等待什么条件"><input type="number" min="1" max="1440" id="mins8" value="5" aria-label="预计分钟">
-<select id="stage8"></select><button id="save8">保存想法</button><button id="clear8">清空</button></div>
-<p>我现在有 <select id="free8"><option value="0">想休息</option><option>2</option><option selected>5</option><option>15</option><option>30</option><option>120</option></select> 分钟</p>
-<div id="advice8"></div><div id="items8"></div></section>
+<section class="studio" hidden><div class="heading"><div><h2>素材库</h2><small>在对话中选择「收为素材」，保留原话和灵感出处。</small></div></div>
+<div id="clip" class="card" hidden><h3>整理素材</h3><article id="original"></article>
+<div class="fields"><label>类别<select id="category"><option>思想笔记</option><option>生活日记</option><option>书稿素材</option><option>管理经验</option><option>创意</option><option>承诺</option><option>阅读笔记</option></select></label>
+<label>归属项目<input id="project" maxlength="100" placeholder="项目或章节"></label></div>
+<label class="stack">备注<textarea id="annotation" maxlength="2000" placeholder="补充想法、下一步或重启条件"></textarea></label>
+<div class="row endrow"><small>收录承诺不会自动创建提醒。</small><button id="cancelClip">取消</button><button id="keep" class="primary">保存素材</button></div></div>
+<div class="card"><div class="row"><input type="search" id="filterClip" aria-label="搜索素材" placeholder="搜索原话、项目、分类"><button id="downloadClip">导出 Markdown</button></div></div>
+<div id="clips" class="deck"></div></section><section class="studio" hidden><div class="heading"><div><h2>通讯</h2><small>在私人空间管理设备配对、控制权限和消息渠道。</small></div></div>
+<div id="devicesOnly"><div class="card"><h3>电脑与云端节点</h3><p>每台电脑需独立配对，授权有效期为 24 小时。</p>
+<div class="row searchline"><input id="nodeName" aria-label="设备名称" placeholder="设备名称，例如 Mini"><button id="addNode" class="primary">生成电脑配对码</button><button id="listNodes">刷新节点</button></div><div id="nodeCode"></div><div id="nodeRows"></div>
+<small>在对话中输入「我的设备」查看状态。离线任务等待 15 分钟。</small></div>
+<div class="card"><h3>安卓手机</h3><p>配对后可翻阅私人对话并发送消息。模型管理需另行授权。</p><div class="row"><button id="invite" class="primary">生成配对码</button><button id="phones">设备列表</button>
+<button id="endSession" class="stop">收回手机控制</button></div><div id="paircode"></div><div id="devices"></div><output id="shareState"></output></div></div>
+<div id="connectNote" class="blank" hidden></div>
+<div class="card"><div class="row"><h3 class="grow">消息渠道</h3><button id="checkChannels">刷新连接状态</button></div><small>只处理绑定账号的私聊消息。</small><div id="channels"></div></div></section><section class="studio" hidden><div class="heading"><div><h2>想法与时间</h2><small>把想法拆成可执行的小步骤，按空闲时间选择下一件事。</small></div></div>
+<div class="card"><div class="row"><h3 class="grow">我现在有</h3><select id="free8" aria-label="空闲时间"><option value="0">想休息</option><option value="2">2 分钟</option><option selected value="5">5 分钟</option><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="120">120 分钟</option></select></div><div id="advice8"></div></div>
+<div class="card"><h3 id="ideaTitle">记录想法</h3><div class="fields"><label>项目名称<input id="topic8" placeholder="例如，写一本书"></label>
+<label>当前阶段<select id="stage8"></select></label><label>等待条件<input id="trigger8" placeholder="例如，收到校样"></label>
+<label>预计时间（分钟）<input type="number" min="1" max="1440" id="mins8" value="5"></label></div>
+<label class="stack">下一步<textarea id="next8" rows="2" placeholder="用一句话描述可以开始做的事"></textarea></label>
+<div class="row endrow"><button id="clear8">清空</button><button id="save8" class="primary">保存想法</button></div></div>
+<div class="card"><label class="check"><input type="checkbox" id="autoClip">按关键词自动收录本空间的对话</label><small>只收录用户原话，分类待复核，不会自动执行承诺。</small></div>
+<h3>我的想法</h3><div id="items8" class="deck"></div></section>
 <section hidden class="studio" id="config">
 <div class="heading"><span class="emblem"><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></span><div><h2>模型与更新</h2><small>私人空间 · 所有已连接的设备共用服务端设置</small></div></div>
 <div id="ownerTools">
@@ -130,7 +274,7 @@ body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0
 <output id="modelStatus" role="status"></output></div>
 <!--/model-form-->
 <div class="card"><h3>在其他设备上管理</h3>
-<p class="hint">在手机或平板上打开手机接口的 HTTPS 地址加 /models。授权仅用于模型管理，可更改任务数据发往的地址。</p>
+<p class="hint" id="remoteHint">在手机或平板上打开手机接口的 HTTPS 地址加 /models。授权仅用于模型管理，可更改任务数据发往的地址。</p>
 <div class="row endrow"><button id="accessCode">生成一次性授权码</button><button id="endAccess">撤销浏览器授权</button></div>
 <output id="accessNote"></output></div>
 <div class="card"><div class="row"><h3 class="grow">林泽服务端</h3><button id="checkUpdate">检查更新</button></div>
@@ -139,10 +283,29 @@ body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0
 <p id="ownerOnly" hidden>请切换到私人空间管理模型和更新。</p></section>
 <script>
 const $=id=>document.getElementById(id), token=location.hash.slice(1), sections=document.querySelectorAll('section')
-let state,voice,epoch=0
+let state,voice,epoch=0,refreshId=0
 function button(label,fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
 function card(parent,v){let a=document.createElement('article');a.textContent=v;$(parent).append(a);return a}
-function err(e){$('tip').textContent='操作未完成 · '+e.message}
+function err(e){
+ if(e.message==='已切换分区')return
+ $('tip').textContent='操作未完成 · '+(e instanceof TypeError?'请检查服务连接，再核对任务状态。':e.message)
+}
+function blank(id, text){
+ const area=$(id)
+ if(!area.childElementCount){
+  const note=document.createElement('div');note.className='blank';note.textContent=text;area.append(note)
+ }
+}
+function available(){
+ const personal=$('scope').value==='private'
+ const enabled=personal&&state?.mobile
+ $('devicesOnly').hidden=!enabled
+ $('connectNote').hidden=enabled
+ $('connectNote').textContent=personal?'手机接口未开启。启动服务时启用 --mobile-port 后可配对设备。':'切换到私人空间后可管理已配对设备。'
+ $('accessCode').disabled=$('endAccess').disabled=!enabled
+ $('remoteHint').textContent=enabled?'在其他设备打开手机接口的 HTTPS 地址加 /models。授权可更改任务数据接收方。':'请先通过 --mobile-port 启用手机接口，并配置 /models 的 HTTPS 转发。'
+ $('shareFrame').disabled=!enabled
+}
 window.onunhandledrejection=e=>err(e.reason)
 async function api(action,data={}){
  let old=epoch
@@ -150,11 +313,11 @@ async function api(action,data={}){
  if(!r.ok)throw Error('请从终端中的完整链接进入')
  let x=await r.json()
  if(old!==epoch) throw Error('已切换分区')
- if(x?.error)throw Error(x.error+'，请检查启动选项或输入')
+ if(x?.error)throw Error(({remember:'无法保存，请检查名称、内容或同名记忆的版本。',work:'请检查工作现场是否启用，以及网址是否在白名单中。','plugin-preview':'文件解析失败，请确认格式及内容。',focus:'请填写目标，使用自动分析还需先启用模型。',register:'请填写短语与方法，检查是否与已有技能冲突。','project-save':'请检查项目名称、下一步和时间。'})[action]||'请检查权限、输入内容或服务启动选项。')
  return x
 }
 ;['对话','记忆','学习与任务','工作现场','机会','插件','素材库','通讯','想法','模型与更新'].forEach((name,i)=>{
- let b=button(name,()=>{sections.forEach((s,j)=>s.hidden=i!==j);document.querySelectorAll('nav button').forEach((el,j)=>el.className=i===j?'on':'');$('tip').textContent='';refresh()});document.querySelector('nav').append(b);if(!i)b.className='on'
+ let b=button(name,()=>{sections.forEach((s,j)=>s.hidden=i!==j);document.querySelectorAll('nav button').forEach((el,j)=>{el.className=i===j?'on':'';el.setAttribute('aria-current',i===j?'page':'false')});$('tip').textContent='';refresh()});document.querySelector('nav').append(b);if(!i){b.className='on';b.setAttribute('aria-current','page')}
 })
 const stamp=x=>new Date(x).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 async function historyOf(name){
@@ -167,16 +330,17 @@ async function historyOf(name){
 }
 function renderMem(rows){
  $('mem').replaceChildren()
+ if(!rows.length)blank('mem',$('query').value?'没有匹配的记忆，试试其他关键词。':'还没有记忆。可以先记下称呼或常用的写作偏好。')
  for(let m of rows){
  let a=card('mem',(m.pinned?'★ ':'')+(m.category||'记忆')+' · '+m.name+' · #'+m.id+'\n'+m.value+'\n')
- a.append(button('历史',()=>historyOf(m.name)),button('更正',async()=>{let v=prompt('更正内容',m.value);if(v){await api('remember',{name:m.name,value:v,expected:m.id,pinned:!!m.pinned});refresh()}}),button('停用',async()=>{await api('remember',{name:m.name,value:'',forget:true,expected:m.id});refresh()}))
+ a.append(button('历史',()=>historyOf(m.name)),button('更正',async()=>{let v=prompt('更正内容',m.value);if(v){await api('remember',{name:m.name,value:v,expected:m.id,pinned:!!m.pinned});refresh()}}),button('停用',async()=>{if(!confirm('停用这条记忆？历史版本仍可恢复。'))return;await api('remember',{name:m.name,value:'',forget:true,expected:m.id});refresh()}))
  }}
 const waiting=new Set(), synth=window.speechSynthesis
 let voices=[]
 let edit8=null
 for(let stage of ['灵感','调研','验证','孵化','等待','成长','归档'])$('stage8').add(new Option(stage,stage))
 function fill8(r){
- edit8=r
+ $('ideaTitle').textContent=r?'编辑想法':'记录想法';edit8=r
  $('topic8').value=r?.topic||'';$('next8').value=r?.step||'';$('trigger8').value=r?.trigger_text||''
  $('mins8').value=r?.minutes||5;$('stage8').value=r?.stage||'灵感'
 }
@@ -185,9 +349,10 @@ async function load8(enabled){
  $('autoClip').checked=x.enabled
  $('items8').replaceChildren();$('advice8').replaceChildren()
  card('advice8',x.suggestion?'可以先做 · '+x.suggestion.step:'今天先休息也可以。')
+ if(!x.plans.length)blank('items8','还没有想法。先记下一个能在几分钟内完成的小步骤。')
  for(let r of x.plans){
  let a=card('items8',[r.stage+' · '+r.topic,r.step+' · '+r.minutes+' 分钟',r.trigger_text,r.match?'近期提到该条件，请核实 · '+r.match:''].join('\n'))
- a.append(button('编辑',()=>fill8(r)))
+ a.append(button('编辑',()=>{fill8(r);$('topic8').focus()}))
  }
 }
 document.querySelectorAll('nav button')[8].addEventListener('click',()=>load8())
@@ -202,6 +367,7 @@ let clips=[], selectedJob=null
 async function listNodes(revoke){
  const rows=await api('nodes',{revoke})
  $('nodeRows').replaceChildren()
+ if(!rows.length)blank('nodeRows','暂无配对节点')
  for(const r of rows)card('nodeRows',r.name+' · '+(r.expires*1000<Date.now()?'过期':Date.now()-r.seen*1000<40000?'在线':'离线')+' · '+r.caps).append(button('撤销',()=>listNodes(r.id)))
 }
 $('addNode').onclick=async()=>{
@@ -215,7 +381,7 @@ $('invite').onclick=async()=>{
 }
 async function phones(revoke){
  let rows=await api('devices',{revoke});$('devices').replaceChildren()
- if(!rows.length)card('devices','暂无设备')
+ if(!rows.length)blank('devices','暂无设备')
  for(let r of rows){
   const a=card('devices',r.label+' · '+r.id.slice(0,6))
   a.append(button('撤销',()=>phones(r.id)),button(r.models?'停用模型管理':'授权管理模型',async()=>{
@@ -233,7 +399,7 @@ $('endSession').onclick=async()=>{await api('session');$('shareState').textConte
 $('phones').onclick=()=>phones()
 $('checkChannels').onclick=async()=>{
  let x=await api('channels');$('channels').replaceChildren()
- if(!x.channels)return card('channels','未启用或当前分区不可见')
+ if(!x.channels)return blank('channels',$('scope').value==='private'?'尚未启用消息渠道。':'请在私人空间查看投递记录。')
  for(let [k,v] of Object.entries(x.channels))card('channels',k+' · '+v)
  for(const [name,h] of Object.entries(x.health||{})){
   card('channels',name+' · 启动 '+stamp(h.started)+' · 最近入站 '+(h.last?stamp(h.last):'无')+' · 本次启动后发出 '+(h.sent?stamp(h.sent):'无')+' · 积压 '+h.pending+' · 超过五分钟 '+h.stale+' · 待核实 '+h.unknown)
@@ -255,7 +421,8 @@ function pickClip(j){
 function renderClips(){
  let rows=clips.filter(x=>[x.original,x.project,x.category,x.note].some(t=>t.includes($('filterClip').value.trim())))
  $('clips').replaceChildren()
- if(!rows.length)card('clips','暂无匹配素材')
+ if(!rows.length)blank('clips',clips.length?'没有匹配的素材。':'在对话中点击「收为素材」，就能在这里整理和导出。')
+ $('downloadClip').disabled=!rows.length
  return rows.map(x=>{
  let body=[x.category+' · '+(x.project||'未分组'),stamp(x.date),'原话',x.original,'补充',x.note||'—'].join('\n')
  card('clips',body)
@@ -263,6 +430,7 @@ function renderClips(){
  }).join('\n\n')
 }
 clipTab.addEventListener('click',async()=>{clips=await api('materials');renderClips()})
+$('cancelClip').onclick=()=>{clearClip();clipTab.click()}
 $('filterClip').oninput=renderClips
 $('keep').onclick=async()=>{
  await api('collect',{job:selectedJob,category:$('category').value,project:$('project').value,note:$('annotation').value})
@@ -333,7 +501,7 @@ function speak(text,key=null){
  synth.speak(u)
  })
 }
-$('demo').onclick=()=>speak('哥，我是林泽。任务已经整理好了。')
+$('demo').onclick=()=>speak('你好，我是林泽。任务已经整理好了。')
 $('quiet').onclick=stopVoice
 $('strategy').onchange=()=>{$('policyInfo').textContent=({eco:'6 次 · 预计上限 12,000 Token',balanced:'12 次 · 预计上限 36,000 Token',deep:'18 次 · 预计上限 120,000 Token'})[$('strategy').value]}
 $('strategy').onchange()
@@ -349,7 +517,11 @@ $('latest').onclick=()=>{before=null;refresh()}
 $('install').onclick=async()=>{let id=await api('register',{phrases:$('triggers').value.split(/[,，]/),body:$('method').value});$('method').value=$('triggers').value='';before=null;$('hit').textContent='已保存 #'+id;refresh()}
 $('preview').onclick=async()=>{let m=await api('preview',{goal:$('probe').value});$('hit').textContent=m.id?'唤醒 #'+m.id+' · '+m.trigger:m.conflict?'候选 '+m.conflict.join('、'):'保持静默'}
 async function refresh(){
- state=await api('state',{catalog:!sections[2].hidden,before})
+ const id=++refreshId
+ const next=await api('state',{catalog:!sections[2].hidden,before})
+ if(id!==refreshId)return
+ state=next
+ available()
  $('mode').textContent=(state.live?'已开启外部模型':'本地预演')+' · '+(state.vector?'Mem0 + 本地记忆':'本地记忆')
  let f=$('feed');let expanded=new Set([...f.querySelectorAll('details[open]')].map(d=>d.parentElement.id));let last=f.scrollHeight-f.scrollTop-f.clientHeight<60
  f.replaceChildren()
@@ -406,8 +578,14 @@ async function refresh(){
  }
  if(!$('desk').open)showUsage(JSON.parse(state.jobs[0]?.result||'null'))
  if(last)f.scrollTop=f.scrollHeight
- renderMem($('query').value?await api('search',{q:$('query').value}):state.memories)
+ const memories=$('query').value?await api('search',{q:$('query').value}):state.memories
+ if(id!==refreshId)return
+ renderMem(memories)
  $('skills').replaceChildren();$('events').replaceChildren()
+ $('older').disabled=state.skills.length<50
+ $('latest').disabled=before===null
+ if(!state.skills.length)blank('skills',before?'没有更早的技能。':'还没有技能。可以手动添加方法，或从插件中选择。')
+ if(!state.events.length)blank('events','还没有任务进度。发送以「任务 」开头的消息后，在这里跟进。')
  for(let s of state.skills){let a=card('skills','#'+s.id+' · '+s.state+' · '+s.source.slice(0,8)+'\n'+s.body+'\n');if(!s.source.startsWith('plugin:'))a.append(button(s.state==='approved'?'禁用':'批准',async()=>{await api('skill',{ident:s.id,approve:s.state!=='approved'});refresh()}))}
  for(let e of state.events.slice().reverse())card('events',stamp(e.ts)+' · '+e.payload.role+' · '+e.payload.stage+' '+(e.payload.reason||e.payload.brief||e.payload.action||''))
 }
@@ -417,8 +595,14 @@ $('send').onclick=async()=>{if(!$('goal').value.trim()||$('send').disabled)retur
  }
  $('send').disabled=true;$('goal').readOnly=true;try{let d=$('due').value;let id=await api('submit',{mode:$('strategy').value,goal:$('goal').value,due:d?new Date(d).toISOString():null});if(!d&&$('autoRead').checked)waiting.add(id);$('goal').value=$('due').value='';$('when').hidden=true;$('goal').style.height='';await refresh();$('feed').scrollTop=1e8}finally{$('send').disabled=false;$('goal').readOnly=false}}
 $('mic').onclick=()=>{let C=window.SpeechRecognition||window.webkitSpeechRecognition;if(!C)return err(Error('浏览器不支持语音识别'));if(!confirm('浏览器可能使用云端语音服务，继续？'))return;voice=new C();let e=epoch;voice.lang='zh-CN';voice.onresult=r=>{if(e===epoch)$('goal').value+=r.results[0][0].transcript};voice.onerror=r=>err(Error(r.error));voice.start()}
-$('scope').onchange=()=>{epoch++;$('nodeCode').replaceChildren();$('nodeRows').replaceChildren();$('paircode').replaceChildren();$('devices').replaceChildren();fill8(null);$('items8').replaceChildren();$('advice8').replaceChildren();$('autoClip').checked=false;if(!sections[8].hidden)load8();$('channels').replaceChildren();clearClip();before=null;$('hit').textContent='';['triggers','method','probe'].forEach(id=>$(id).value='');waiting.clear();voice?.abort();window.speechSynthesis?.cancel();['goal','query','name','value','due'].forEach(x=>$(x).value='');['history','mem','feed','skills','events'].forEach(x=>$(x).replaceChildren());refresh()}
-$('save').onclick=async()=>{await api('remember',{name:$('name').value,value:$('value').value,pinned:$('pin').checked});$('name').value=$('value').value='';refresh()}
+$('scope').onchange=()=>{epoch++;cursor++;$('screen').removeAttribute('src');$('tip').textContent=''
+ $('pin').checked=false;$('autoAI').checked=false;$('shareState').textContent=''
+ for(const id of ['text','url','nodeName'])$(id).value=''
+ available()
+ if(!sections[6].hidden)setTimeout(()=>clipTab.click(),0)
+ if(!sections[7].hidden)$('checkChannels').click()
+ $('nodeCode').replaceChildren();$('nodeRows').replaceChildren();$('paircode').replaceChildren();$('devices').replaceChildren();fill8(null);$('items8').replaceChildren();$('advice8').replaceChildren();$('autoClip').checked=false;if(!sections[8].hidden)load8();$('channels').replaceChildren();clearClip();before=null;$('hit').textContent='';['triggers','method','probe'].forEach(id=>$(id).value='');waiting.clear();voice?.abort();window.speechSynthesis?.cancel();['goal','query','name','value','due'].forEach(x=>$(x).value='');['history','mem','feed','skills','events'].forEach(x=>$(x).replaceChildren());refresh()}
+$('noteForm').onsubmit=async e=>{e.preventDefault();await api('remember',{name:$('name').value,value:$('value').value,pinned:$('pin').checked});$('noteForm').reset();$('query').value='';$('history').replaceChildren();refresh()}
 $('search').onclick=refresh;$('versions').onclick=()=>historyOf($('query').value)
 $('export').onclick=async()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(await api('export'),null,2)]));a.download='linze.json';a.click();URL.revokeObjectURL(a.href)}
 let cursor=0
@@ -427,11 +611,11 @@ $('voicecmd').onclick=()=>{
  if(!C)return err(Error('当前浏览器不支持语音识别'))
  if(!confirm('可说：查看画面、停止、回车、向下翻页、输入加文字。语音识别可能使用外部服务。'))return
  let target=$('target').value
- let rec=new C();rec.lang='zh-CN'
+ let rec=new C(),workEpoch=epoch;rec.lang='zh-CN'
  rec.onresult=r=>{
   let t=r.results[0][0].transcript.trim().replace(/[。，！]$/,'')
+  if(workEpoch!==epoch||sections[3].hidden||target!==$('target').value)return
   if(t==='停止')return $('stop').click()
-  if(target!==$('target').value)return
   if(t==='查看画面')return work('view')
   let key={'回车':'Enter','向下翻页':'PageDown','向上翻页':'PageUp','退出':'Escape'}[t]
   if(!key&&!t.startsWith('输入'))return err(Error('没有匹配到支持的指令'))
@@ -456,7 +640,7 @@ $('haltAll').onclick=async()=>{
   await api('emergency',{enabled});refresh()
  }
 }
-$('target').onchange=()=>{cursor++;$('screen').removeAttribute('src')}
+$('target').onchange=()=>{cursor++;$('urlBar').hidden=$('target').value!=='browser';$('screen').removeAttribute('src')}
 $('view').onclick=()=>work('view');$('go').onclick=()=>work('open',{url:$('url').value})
 $('type').onclick=()=>work('text',{text:$('text').value});$('enter').onclick=()=>work('key',{key:'Enter'})
 $('screen').onclick=e=>work('click',{x:e.offsetX/e.target.width,y:e.offsetY/e.target.height})
@@ -537,11 +721,24 @@ const shapes=['M4 18l-1 3 5-2a9 9 0 1 0-4-4Z','M12 21C2 15 2 2 12 4c10-2 10 11 0
 shapes.push('M3 7h6m4 0h8M3 17h10m4 0h4M9 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0')
 function decorate(b,i){let svg=$('more').firstChild.cloneNode(true);svg.querySelector('path').setAttribute('d',shapes[i]);b.prepend(svg)}
 document.querySelectorAll('nav button').forEach((b,i)=>{decorate(b,i===9?10:i);b.addEventListener('click',()=>document.body.classList.remove('open'))})
-document.querySelectorAll('.shortcut button').forEach((b,i)=>decorate(b,[2,9,8][i]))
+document.querySelectorAll('.shortcut button').forEach((b,i)=>{
+ let label=document.createElement('span'),desc=document.createElement('small')
+ label.textContent=b.textContent;desc.textContent=['把目标分成几步','看看今天的安排','找一件能接着做的事'][i]
+ label.append(desc);b.replaceChildren(label);decorate(b,[2,9,8][i])
+})
+sections.forEach((section,i)=>{
+ const heading=section.querySelector('.heading')
+ if(!heading||heading.querySelector('.emblem'))return
+ const icon=document.createElement('span');icon.className='emblem';icon.setAttribute('aria-hidden','true')
+ decorate(icon,i);heading.prepend(icon)
+})
 $('menu').onclick=()=>document.body.classList.toggle(innerWidth>800?'collapsed':'open')
 $('mask').onclick=()=>document.body.classList.remove('open')
 $('settings').onclick=$('prefs').onclick=()=>{document.body.classList.remove('open');$('desk').showModal()}
-$('more').onclick=()=>$('commands').showModal()
+$('quickSearch').oninput=()=>{
+ for(const b of $('quick').children)b.hidden=!b.textContent.includes($('quickSearch').value.trim())
+}
+$('more').onclick=()=>{$('quickSearch').value='';$('quickSearch').oninput();$('commands').showModal();$('quickSearch').focus()}
 document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close())
 $('clock').onclick=()=>{$('when').hidden=false;$('due').focus()}
 $('clearTime').onclick=()=>{$('when').hidden=true;$('due').value=''}

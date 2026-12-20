@@ -159,6 +159,7 @@ class Runtime:
             skills=skills,
             memories=[dict(m, category=classify(m["name"])) for m in self.db.recall(scope, limit=200)],
             events=self.db.logs(scope, "progress", 40),
+            mobile=hasattr(self,"devices"),
             live=bool(self.model),
             vector=bool(self.db.index),
         )

@@ -62,6 +62,7 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python build.py && PYTHONPATH=. python tests/browser_smoke.py
       - run: PYTHONPATH=. python tests/settings_browser.py && PYTHONPATH=. python tests/remote_models.py
+      - run: PYTHONPATH=. python tests/workspace_browser.py
       - run: LINZE_XVFB_TEST=1 PYTHONPATH=. xvfb-run -a python tests/desktop_smoke.py
   release:
     needs: [check, integrations, memory, screen]
