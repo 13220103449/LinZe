@@ -208,6 +208,7 @@ public final class Call extends Service {
    c.setRequestProperty("Content-Type","application/json");
    try(OutputStream out=c.getOutputStream()){out.write(payload.toString().getBytes("UTF-8"));}
    int code=c.getResponseCode();if(code==401||code==403)throw new SecurityException();
+   if(code==409)throw new Outbox.Pending();
    if(code!=200)throw new IOException();
    ByteArrayOutputStream buf=new ByteArrayOutputStream();
    try(InputStream in=c.getInputStream()){
@@ -217,12 +218,20 @@ public final class Call extends Service {
   }finally{current=null;c.disconnect();}
  }
  void deliver(Conversation.Delivery d,int seq){
+  Outbox box;
+  try{
+   if(ended||seq!=round)return;
+   box=new Outbox(getNoBackupFilesDir(),host,key,Main.key());
+   box.stage(d.event,d.text,"");
+  }catch(Exception e){answer(seq,"未发送。请结束通话，在设置里检查未确认发送和本机存储。");return;}
   String job=null;int errors=0;
   for(int attempt=0;attempt<65&&!ended&&round==seq;attempt++){
    try{
     if(job==null){
      if(seq!=round||ended)return;
      job=post("/send",new JSONObject().put("event",d.event).put("text",d.text)).getString("job");
+     if(job.isEmpty()){job=null;throw new IOException();}
+     box.clear(d.event);
     }
     if(d.background()){
       JSONObject result=post("/history",new JSONObject().put("voiceJob",job));
@@ -251,7 +260,8 @@ public final class Call extends Service {
      }
     }
     errors=0;
-   }catch(SecurityException e){ui.post(()->{if(seq==round)finish("授权失败，请检查配对和服务端转发");});return;}
+   }catch(Outbox.Pending e){answer(seq,"请求编号冲突，请核对聊天历史。");return;}
+   catch(SecurityException e){ui.post(()->{if(seq==round)finish("授权失败，请检查配对和服务端转发");});return;}
    catch(Exception e){
     if(++errors>=4){answer(seq,"连接中断，结果尚未确认。请先查看聊天记录，避免重复派单。");return;}
     ui.post(()->{if(seq==round)state="正在重连";});

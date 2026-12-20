@@ -97,7 +97,7 @@ class Voice(unittest.TestCase):
 
 
 class AndroidVoice(unittest.TestCase):
-    def test_intent_rules(self):
+    def run_java(self, name, cases):
         import os
         import subprocess
         import shutil
@@ -107,6 +107,19 @@ class AndroidVoice(unittest.TestCase):
         cmd=[compiler] if compiler else ['java','-jar',os.environ['LINZE_ECJ_JAR'],'-source','1.8','-target','1.8']
         root=Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as tmp:
-            subprocess.run(cmd+['-encoding','UTF-8','-proc:none','-d',tmp,'android/Conversation.java',
-                                'tests/ConversationTest.java'],cwd=root,check=True,timeout=45)
-            subprocess.run(['java','-cp',tmp,'cn.linze.pilot.ConversationTest'],check=True,timeout=20)
+            subprocess.run(cmd+['-encoding','UTF-8','-proc:none','-d',tmp,f'android/{name}.java',
+                                f'tests/{name}Test.java'],cwd=root,check=True,timeout=45)
+            for args in cases:
+                subprocess.run(['java','-cp',tmp,f'cn.linze.pilot.{name}Test',tmp,*args],
+                               check=True,timeout=20)
+
+    def test_intent_rules(self):
+        self.run_java('Conversation', [[]])
+
+    def test_encrypted_recovery_across_processes(self):
+        from uuid import uuid4
+        cases = []
+        for files in ('', '[{"name":"a.txt","data":"YWJj"}]'):
+            event = str(uuid4())
+            cases.extend([[event, files, mode] for mode in ('stage', 'recover')])
+        self.run_java('Outbox', cases)

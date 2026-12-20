@@ -40,7 +40,7 @@ public class Main extends Activity {
  void button(String text,View.OnClickListener fn){
   Button b=new Button(this);style(b,IRIS,-1);b.setText(text);b.setOnClickListener(fn);page.addView(b);
  }
- static SecretKey key() throws Exception{
+ static synchronized SecretKey key() throws Exception{
   KeyStore k=KeyStore.getInstance("AndroidKeyStore");k.load(null);
   if(!k.containsAlias("phone")){
    KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");
@@ -251,8 +251,8 @@ public class Main extends Activity {
     try{request("/send",new JSONObject().put("event",uploadEvent).put("text",question));}catch(Exception ignored){}
    }).show();
  }
- void chunks(String address,String auth,JSONObject body)throws Exception{
-  byte[] bytes=files.toString().getBytes("UTF-8");
+ void chunks(String address,String auth,JSONObject body,String packet)throws Exception{
+  byte[] bytes=packet.getBytes("UTF-8");
   if(bytes.length>12*1024*1024)throw new IOException();
   int step=360*1024,count=(bytes.length+step-1)/step;
   for(int i=0;i<count;i++){
@@ -307,6 +307,7 @@ public class Main extends Activity {
    int edge=Math.max(dp(14),(v.getWidth()-dp(720))/2);v.setPadding(edge,i.getSystemWindowInsetTop()+dp(2),edge,i.getSystemWindowInsetBottom()+dp(16));return i;});
   getWindow().getDecorView().setSystemUiVisibility(8208);
   setContentView(page);screen();
+  if(token!=null)recover(false);
  }
  protected void onResume(){super.onResume();visible=true;timer.post(poll);if(Call.active!=null)showCall();}
  protected void onPause(){if(panel!=null)panel.dismiss();if(voice!=null)voice.stop();visible=false;timer.removeCallbacks(poll);super.onPause();}
@@ -467,6 +468,7 @@ public class Main extends Activity {
    });
    action(bar,"语音与朗读",v->sheet("语音设置",audio));
    action(settings,"通话音色和语速",v->voiceOptions());
+   action(settings,"查看未确认发送",v->recover(true));
    action(settings,"模型用量",v->sendText("用量报告"));
    action(bar,"团队进度",v->sendText("团队进度"));
    action(bar,"复盘最近的想法",v->sendText("主动复盘"));
@@ -578,23 +580,70 @@ public class Main extends Activity {
   monitor.setImageBitmap(android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length));
   caption.setText(res.getString("target")+" · 剩余 "+res.getInt("seconds")+" 秒 · 点图操作");
  }
- void request(String path,JSONObject body){
-  boolean attached=uploading&&path.equals("/send");busy=true;int g=generation;String address=host+path,auth=token;
+ void recover(boolean manual){
+  if(token==null||Call.active!=null){if(manual)notice("请先结束通话");return;}
+  int g=generation;
+  String server=host,auth=token;
+  new Thread(()->{
+   try{
+    Outbox box=new Outbox(getNoBackupFilesDir(),server,auth,key());
+    String[] pending=box.read();
+    runOnUiThread(()->{
+     if(g!=generation||isDestroyed())return;
+     if(pending==null){if(manual)notice("没有未确认的发送");return;}
+     String text=pending[2];
+     new android.app.AlertDialog.Builder(this).setTitle("上次发送尚未确认")
+      .setMessage((pending[1].isEmpty()?"":"含附件 · ")+text.substring(0,Math.min(120,text.length()))+
+       "\n请先核对历史。重试沿用原编号。放弃只清除本机记录，无法取消已登记的任务。")
+      .setNegativeButton("稍后",null)
+      .setNeutralButton("放弃本机记录",(dialog,i)->{
+       if(g!=generation||busy||Call.active!=null){notice("请稍后再试");return;}
+       draft=event=uploadEvent="";
+       new Thread(()->{try{box.clear(pending[0]);}catch(Exception e){
+        runOnUiThread(()->notice("未能清除本机记录"));}}).start();
+      })
+      .setPositiveButton("按原编号重试",(dialog,i)->{
+       if(g!=generation||busy||loading||Call.active!=null){notice("请稍后从设置重试");return;}
+       try{request("/send",new JSONObject().put("event",pending[0]).put("text",text),pending[1]);}
+       catch(Exception e){notice("未能恢复请求");}
+      }).show();
+    });
+   }catch(Exception e){runOnUiThread(()->{if(g==generation)notice("无法读取待确认请求，请先核对历史，未自动重发");});}
+  }).start();
+ }
+ void request(String path,JSONObject body){request(path,body,null);}
+ void request(String path,JSONObject body,String replay){
+  boolean sending=path.equals("/send"),attached=uploading&&sending;busy=true;int g=generation;String server=host,address=server+path,auth=token;
   new Thread(()->{
    HttpsURLConnection c=null;
    try{
-    if(attached)chunks(address,auth,body);
+    Outbox box=null;
+    if(sending){
+     box=new Outbox(getNoBackupFilesDir(),server,auth,key());
+     String packet=replay!=null?replay:attached?files.toString():"";
+     if(replay==null)box.stage(body.getString("event"),body.getString("text"),packet);
+     else {
+      String[] saved=box.read();
+      if(saved==null||!saved[0].equals(body.getString("event")))throw new IOException();
+     }
+     if(!packet.isEmpty())chunks(address,auth,body,packet);
+    }
     c=(HttpsURLConnection)new URL(address).openConnection();c.setInstanceFollowRedirects(false);
     c.setConnectTimeout(8000);c.setReadTimeout(15000);c.setDoOutput(true);c.setRequestMethod("POST");
     c.setRequestProperty("Content-Type","application/json");
     if(auth!=null)c.setRequestProperty("Authorization","Bearer "+auth);
     try(OutputStream out=c.getOutputStream()){out.write(body.toString().getBytes("UTF-8"));}
     if(c.getResponseCode()==401&&c.getHeaderField("WWW-Authenticate")==null)throw new SecurityException();
+    if(c.getResponseCode()==409)throw new Outbox.Pending();
     if(c.getResponseCode()!=200)throw new IOException();
     ByteArrayOutputStream buf=new ByteArrayOutputStream();
     try(InputStream in=c.getInputStream()){byte[] b=new byte[8192];int n;
      while((n=in.read(b))!=-1){buf.write(b,0,n);if(buf.size()>5000000)throw new IOException();}}
     JSONObject res=new JSONObject(buf.toString("UTF-8"));
+    if(sending){
+     if(res.getString("job").isEmpty())throw new IOException();
+     box.clear(body.getString("event"));
+    }
     runOnUiThread(()->{
      if(g!=generation||isDestroyed())return;busy=false;
      try{
@@ -610,9 +659,10 @@ public class Main extends Activity {
       }
       else if(path.equals("/control"))request("/history",new JSONObject());
       else if(path.equals("/send")){
-       if(attached){uploading=false;entry.setEnabled(true);files=new JSONArray();showFiles();}
-       if(entry.getText().toString().trim().equals(draft))entry.setText("");
-       draft="";request("/history",new JSONObject());
+       boolean sameUpload=body.optString("event").equals(uploadEvent);
+       if(attached||sameUpload){uploading=false;entry.setEnabled(true);files=new JSONArray();showFiles();}
+       if((sameUpload||body.optString("event").equals(event))&&entry.getText().toString().trim().equals(draft))entry.setText("");
+       draft=event="";request("/history",new JSONObject());
       }else{
        supports=res.optInt("attachments")==1;online=res.optBoolean("modelOnline");
        JSONArray msgs=res.getJSONArray("messages");status.setText("已连接");status.setVisibility(View.GONE);
@@ -648,9 +698,10 @@ public class Main extends Activity {
     });
    }catch(Exception ex){runOnUiThread(()->{
     if(g!=generation||isDestroyed())return;busy=false;
-    if(attached){
-     uploading=false;entry.setEnabled(true);
-     notice("未确认发送，附件已保留。请检查网络、文件格式、敏感信息和正文长度（最多 16000 字符）。");return;
+    if(attached){uploading=false;entry.setEnabled(true);}
+    if(sending&&!(ex instanceof SecurityException)){
+     notice(ex instanceof Outbox.Pending?"有未确认的发送或编号冲突，请先核对历史":"发送未确认，请检查网络、存储和内容。可在设置中恢复");
+     recover(false);return;
     }
     if(path.equals("/workspace")&&!(ex instanceof SecurityException)){
      if(panel!=null)panel.dismiss();
