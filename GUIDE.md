@@ -21,6 +21,8 @@ python linze.pyz serve --data ./trial
 
 ## 跨设备管理模型与更新
 
+[HTTPS 反代配置与验证](docs/0.23-dev3.md) · [Nginx 片段](deploy/linze-models.conf)
+
 [0.23 dev2 配置步骤、权限和回退](docs/0.23-dev2.md)。跨设备访问需要新版服务端及 /models 的 HTTPS 转发。不要公开本机管理端口。
 
 ## 安卓配对
