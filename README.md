@@ -2,7 +2,7 @@
 
 **管理页重连**　服务重启会轮换管理令牌。如出现 401、403 或连接异常，请重新登录，使用终端入口时打开本次启动打印的完整链接。核对模型库后再重试，避免重复提交。详见[指南](GUIDE.md)。
 
-[长期架构与任务进度](docs/life-audit.md) · [个人资料库开发版](docs/life-data.md) · 下面的发布下载仍为 0.24.0a1。
+[长期架构与任务进度](docs/life-audit.md) · [个人资料库](docs/life-data.md) · [0.24.1a1 更新说明](releases/v0.24.1a1/NOTES.md)
 
 [开发交接](AGENTS.md) · [产品方向](VISION.md) · [能力与限制](FEATURES.md) · [路线图](ROADMAP.md) · [架构](ARCHITECTURE.md) · [验收](QUALITY.md) · [决策](DECISIONS.md)
 
@@ -14,7 +14,7 @@
 
 林泽是一个可独立部署的开源个人 AI 助手。你只跟林泽对话，由它记下线索、分配任务，帮你找回上次做到哪儿。
 
-[**下载服务端**](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.24.0a1/linze.pyz)　·　[安卓旧版 0.19](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.19.0a1/LinZe-0.19.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
+[**下载服务端**](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.24.1a1/linze.pyz)　·　[安卓旧版 0.19](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.19.0a1/LinZe-0.19.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
 
 [![构建检查](https://github.com/13220103449/LinZe/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/13220103449/LinZe/actions/workflows/check.yml)　[![License](https://img.shields.io/badge/license-Apache_2.0-165654)](LICENSE)　![Python](https://img.shields.io/badge/Python-3.10%2B-165654)
 
@@ -89,7 +89,7 @@
 
 ## 在自己的电脑上试一试
 
-**服务端 v0.24.0a1 · Alpha**　准备 Python 3.10 或更新版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.24.0a1/linze.pyz)，在下载目录执行以下命令。
+**服务端 v0.24.1a1 · Alpha**　准备 Python 3.10 或更新版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.24.1a1/linze.pyz)，在下载目录执行以下命令。
 
 ```sh
 python linze.pyz serve --data ./trial

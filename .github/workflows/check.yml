@@ -81,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
   publish-preview:
     needs: [check, integrations, memory, screen]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish LinZe v0.24.0a1 preview'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish LinZe v0.24.1a1 preview'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -90,11 +90,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify and publish the tested server archive
-        working-directory: releases/v0.24.0a1
+        working-directory: releases/v0.24.1a1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           sha256sum -c SHA256SUMS
+          (cd ../.. && python3 build.py)
+          cmp ../../linze.pyz linze.pyz
           python linze.pyz --json "store website"
-          gh release create v0.24.0a1 --target "$GITHUB_SHA" --prerelease --title '林泽 LinZe v0.24.0a1' --notes-file NOTES.md linze.pyz SHA256SUMS
+          gh release create v0.24.1a1 --target "$GITHUB_SHA" --prerelease --title '林泽 LinZe v0.24.1a1' --notes-file NOTES.md linze.pyz SHA256SUMS
