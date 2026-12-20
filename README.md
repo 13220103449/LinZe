@@ -1,5 +1,7 @@
 ![林泽 LinZe · 可独立部署的个人 AI 助手](docs/cover.svg)
 
+[开发交接](AGENTS.md) · [产品方向](VISION.md) · [能力与限制](FEATURES.md) · [路线图](ROADMAP.md) · [架构](ARCHITECTURE.md) · [验收](QUALITY.md) · [决策](DECISIONS.md)
+
 <div align="center">
 
 ### 在路上想起的事，回到桌前接着做。
