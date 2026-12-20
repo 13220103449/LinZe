@@ -48,6 +48,14 @@ class Router:
     metered = True
 
     def __init__(self, primary, fast=None, expert=None, specialists=None, local=None, vision=None):
+        self.strict=os.getenv("LINZE_STRICT_ROLES")=="1"
+        if self.strict:
+            shared={getattr(m,"credential_id",None) for m in (primary,fast,expert,vision,local)}
+            for endpoint in (specialists or {}).values():
+                credential=getattr(endpoint,"credential_id",None)
+                if not credential or credential in shared:
+                    raise ValueError("严格模式要求各专业模型配置独立密钥。")
+                shared.add(credential)
         self.vision=vision
         self.local = local
         self.specialists = specialists or {}
@@ -62,6 +70,8 @@ class Router:
             for role, endpoint in self.specialists.items():
                 if system.startswith("你是"+ROLES[role].description+"。"):
                     return endpoint, ROLES[role].description
+            if self.strict:
+                raise Pause("该专业助手未配置独立模型，已暂停派单。")
         if self.expert and (mode == "deep" or "draft" in data or "revision" in data):
             return self.expert, "专家"
         if self.local and mode=="eco" and "question" in data:

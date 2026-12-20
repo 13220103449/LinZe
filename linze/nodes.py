@@ -62,8 +62,8 @@ def route(c,job,goal):
         if len(rows)!=1:
             return finish(c,job,"rejected","找不到唯一的团队任务。")
         target,status,original=rows[0]
-        if status!="queued" or c.execute("SELECT 1 FROM checkpoints WHERE job=?",(target,)).fetchone():
-            return finish(c,job,"rejected","任务已开始或已有检查点，未修改原任务。")
+        if status not in ("queued","working","paused","interrupted","held"):
+            return finish(c,job,"rejected","该任务无法追加，请检查状态。")
         note=match[2].strip()
         if not note or len(original)+len(note)>11990:
             return finish(c,job,"rejected","补充内容为空或过长。")
@@ -114,6 +114,8 @@ class Fleet:
             CREATE TABLE IF NOT EXISTS segments(job TEXT,pos INTEGER,body TEXT,lease TEXT,output TEXT,
               PRIMARY KEY(job,pos));
             CREATE TABLE IF NOT EXISTS movable(job TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS wakes(job TEXT PRIMARY KEY,node TEXT,stamp REAL,state TEXT);
+            CREATE TABLE IF NOT EXISTS batches(job TEXT,n INTEGER,PRIMARY KEY(job,n));
             CREATE TABLE IF NOT EXISTS amendments(job TEXT,note TEXT,source TEXT,PRIMARY KEY(job,note));
             CREATE TABLE IF NOT EXISTS nodes(id TEXT PRIMARY KEY,name TEXT UNIQUE,secret TEXT UNIQUE,
                 expires REAL,seen REAL,caps TEXT);
@@ -324,3 +326,32 @@ def main():
         except (OSError,ValueError):
             pass
         time.sleep(5)
+
+
+def wake(db):
+    """Send a single signal for an explicitly selected paired computer."""
+    from urllib.request import Request
+    name=os.getenv("LINZE_WAKE_NODE")
+    url=os.getenv("LINZE_WAKE_URL","")
+    key=os.getenv("LINZE_WAKE_KEY","")
+    dest=urlsplit(url)
+    if not name or len(key)<24 or dest.scheme!="https" or not dest.hostname or dest.username is not None or dest.fragment:
+        return
+    with db.db() as c:
+        c.execute("BEGIN IMMEDIATE")
+        t=time.time()
+        row=c.execute("""SELECT d.job,n.id FROM dispatch d JOIN jobs j ON j.id=d.job
+            JOIN nodes n ON n.id=d.node WHERE n.name=? AND n.expires>? AND n.seen<?
+            AND j.status='waiting_node' AND j.due<=? AND d.until>? AND d.action<>'状态'
+            AND NOT EXISTS(SELECT 1 FROM movable WHERE job=d.job)
+            AND NOT EXISTS(SELECT 1 FROM wakes WHERE job=d.job OR (node=n.id AND stamp>?))
+            AND (SELECT halted FROM interlock)=0 LIMIT 1""",(name,t,t-40,now(),t,t-120)).fetchone()
+        if not row:
+            return
+        c.execute("INSERT INTO wakes VALUES(?,?,?,'uncertain')",(row[0],row[1],t))
+    req=Request(url,b'{}',{"Authorization":"Bearer "+key,"Idempotency-Key":"wake-"+row[0],
+                           "Content-Type":"application/json"})
+    with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=5) as res:
+        if 200<=res.status<300:
+            with db.db() as c:
+                c.execute("UPDATE wakes SET state='accepted' WHERE job=?",(row[0],))

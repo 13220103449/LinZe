@@ -137,5 +137,7 @@ def from_env(prefix="LINZE_"):
             raise ValueError("Expected a JSON object")
         return obj
 
+    import hashlib
+    call.credential_id=hashlib.sha256(key.encode()).digest() if key else None
     call.metered = True
     return call

@@ -152,7 +152,7 @@ class Devices:
                     return {"job":old["job"]}
                 job = uuid4().hex
                 if attachment:
-                    payload=uploads.prepare(c,device[0],event,data)
+                    payload=uploads.prepare(c,device[0],event,data,job if data["text"].strip().startswith("留存 ") else None)
                     names="、".join(d["name"] for d in json.loads(payload)[0])
                     goal+="\n📎 "+names
                     c.execute("INSERT INTO inputs VALUES(?,?,?)",(job,payload,time.time()))
@@ -161,7 +161,12 @@ class Devices:
                 c.execute("INSERT INTO phonejobs VALUES(?,?,?)",(device[0],event,job))
                 c.execute("INSERT INTO jobs VALUES(?,?,?,'queued',NULL,?,?)",(job,"private",goal,now(),now()))
                 c.execute("INSERT INTO policy VALUES(?,'balanced')",(job,))
-                route(c,job,goal)
+                answer=None if attachment else uploads.reference(c,device[0],job,goal)
+                if answer is not None:
+                    from .nodes import finish
+                    finish(c,job,"recalled",answer)
+                else:
+                    route(c,job,goal)
                 return {"job":job}
             if path == "/history":
                 if "voiceJob" in data:

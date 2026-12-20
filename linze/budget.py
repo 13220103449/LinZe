@@ -115,6 +115,8 @@ class Meter:
     def summary(self):
         return dict(
             mode=self.mode,
+            replayed_calls=sum(bool(r.get("replayed")) for r in self.calls),
+            fresh_tokens=sum(r.get("total",r.get("estimated_total",r["estimated_input"])) for r in self.calls if not r.get("replayed")),
             calls=self.calls,
             total=sum(
                 r.get("total", r.get("estimated_total", r["estimated_input"]))

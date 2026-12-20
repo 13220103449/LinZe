@@ -99,3 +99,11 @@ class Connected(unittest.TestCase):
         self.assertTrue(post("echo/v1/result",device="reader",event="77")["answer"])
         self.assertEqual(len(self.rt.db.materials("reading")),1)
         self.assertFalse(self.rt.db.materials("private"))
+
+    def test_crash_after_send(self):
+        job=self.h.receive("qq","q","001","消息",True)
+        self.rt.tick()
+        self.assertTrue(self.h.answer(job))
+        after=Hub(self.rt,self.h.owners)
+        self.assertIsNone(after.answer(job))
+        self.assertEqual(after.overview()["health"]["qq"]["unknown"],1)

@@ -2,6 +2,8 @@
 import base64
 import hashlib
 import io
+import os
+from . import drive
 import json
 import re
 import time
@@ -16,6 +18,10 @@ LIMIT=12*1024*1024
 def init(db):
     with db.db() as c:
         c.executescript("""
+        CREATE TABLE IF NOT EXISTS library(job TEXT PRIMARY KEY,owner TEXT,names TEXT,
+          digest TEXT,raw BLOB,host TEXT,stamp REAL);
+        CREATE INDEX IF NOT EXISTS library_owner ON library(owner,stamp);
+        CREATE TABLE IF NOT EXISTS citations(job TEXT PRIMARY KEY,source TEXT);
         CREATE TABLE IF NOT EXISTS pieces(owner TEXT,event TEXT,part INTEGER,body TEXT,stamp REAL,
           PRIMARY KEY(owner,event,part));
         CREATE TABLE IF NOT EXISTS inputs(job TEXT PRIMARY KEY,body TEXT,stamp REAL);
@@ -85,7 +91,7 @@ def office(raw,ext):
                     yield cell.get('r','')+'='+val
 
 
-def prepare(c,owner,event,data):
+def prepare(c,owner,event,data,save=None):
     parts=data['parts']
     if type(parts)!=int or not 1<=parts<=32:
         raise ValueError()
@@ -95,6 +101,18 @@ def prepare(c,owner,event,data):
     raw=b''.join(base64.b64decode(r[1],validate=True) for r in rows)
     if len(raw)>LIMIT or hashlib.sha256(raw).hexdigest()!=data['digest']:
         raise ValueError()
+    payload=parse(raw)
+    if save:
+        names="、".join(d["name"] for d in json.loads(payload)[0])
+        used=c.execute("SELECT coalesce(sum(length(raw)),0) FROM library").fetchone()[0]
+        if used+len(raw)>256*1024**2:
+            raise ValueError("本地附件库已满")
+        c.execute("INSERT INTO library VALUES(?,?,?,?,?,NULL,?)",
+                  (save,owner,names,data["digest"],raw,time.time()))
+    return payload
+
+
+def parse(raw):
     files=json.loads(raw)
     if not isinstance(files,list) or not 1<=len(files)<=8:
         raise ValueError()
@@ -139,3 +157,73 @@ def prepare(c,owner,event,data):
     if protect(report)!=report or blocked(report) or any(protect(d.get('text',''))!=d.get('text','') for d in docs):
         raise ValueError()
     return json.dumps([docs,images],ensure_ascii=False)
+
+
+def reference(c,owner,job,goal):
+    if goal=="附件列表":
+        rows=c.execute("""SELECT substr(job,1,10),names,host FROM library WHERE owner=?
+                          ORDER BY stamp DESC LIMIT 50""",(owner,))
+        return "\n".join(f"{i} · {name} · {'网盘' if host else '本地'}" for i,name,host in rows) or "还没有留存的附件。"
+    match=re.fullmatch(r"(追问附件|移除附件) (\S+)(?:\s+(.+))?",goal,re.S)
+    if not match:
+        return None
+    action,key,question=match.groups()
+    rows=c.execute("""SELECT job,host FROM library WHERE owner=? AND
+        (substr(job,1,10)=? OR instr(names,?)>0) LIMIT 2""",(owner,key,key)).fetchall()
+    if len(rows)!=1:
+        return "找不到唯一附件，请发送「附件列表」并使用编号。"
+    source,host=rows[0]
+    if action=="移除附件":
+        if question or key!=source[:10]:
+            return "请用「移除附件 十位编号」。"
+        c.execute("DELETE FROM library WHERE job=?",(source,))
+        return "已移除本地留存和索引。网盘副本及历史对话需另行清理。"
+    if not question:
+        return "请在附件编号后写下问题。"
+    c.execute("INSERT INTO citations VALUES(?,?)",(job,source))
+    return None
+
+
+class Buffer(io.BytesIO):
+    def write(self,data):
+        if self.tell()+len(data)>LIMIT:
+            raise ValueError()
+        return super().write(data)
+
+
+def material(db,job):
+    with db.db() as c:
+        row=c.execute("""SELECT l.* FROM library l JOIN citations r ON r.source=l.job
+                         WHERE r.job=?""",(job,)).fetchone()
+    if not row:
+        raise ValueError()
+    raw=row["raw"]
+    if raw is None:
+        if not row["host"] or row["host"]!=os.getenv("AI_DRIVE_HOST"):
+            raise ValueError()
+        out=Buffer()
+        drive.request("download",path="/我的文档/LinZe-"+row["job"]+".bin",output=out)
+        raw=out.getvalue()
+    if hashlib.sha256(raw).hexdigest()!=row["digest"]:
+        raise ValueError()
+    return parse(raw)
+
+
+def offload(db,job):
+    host=os.getenv("AI_DRIVE_HOST")
+    if not host or not os.getenv("AI_DRIVE_TOKEN"):
+        return
+    with db.db() as c:
+        row=c.execute("SELECT raw,digest FROM library WHERE job=? AND host IS NULL",(job,)).fetchone()
+    if not row:
+        return
+    raw,digest=row
+    name="LinZe-"+job+".bin"
+    total=(len(raw)+drive.BLOCK-1)//drive.BLOCK
+    for i in range(total):
+        drive.request("uploadChunk",path="/我的文档",name=name,uploadID=job,index=i,total=total,
+                      content=base64.b64encode(raw[i*drive.BLOCK:(i+1)*drive.BLOCK]).decode())
+    if drive.request("download",path="/我的文档/"+name,output=Buffer())!=digest:
+        raise ValueError()
+    with db.db() as c:
+        c.execute("UPDATE library SET raw=NULL,host=? WHERE job=? AND digest=?",(host,job,digest))

@@ -76,3 +76,37 @@ class HubTests(unittest.TestCase):
         r=p.view("private")
         self.assertIsNone(r["suggestion"])
         self.assertTrue(r["plans"][0]["match"])
+
+    def test_strict_roles(self):
+        from linze.budget import Pause
+        from types import SimpleNamespace
+        main=SimpleNamespace(credential_id="main")
+        web=SimpleNamespace(credential_id="web")
+        with patch.dict("os.environ",LINZE_STRICT_ROLES="1"):
+            with self.assertRaises(ValueError):
+                Router(main,specialists={"web":main})
+            r=Router(main,specialists={"web":web})
+            with self.assertRaises(Pause):
+                r.choose("你是门店运营。",{"brief":"x"},"balanced")
+            self.assertIs(r.choose("你是网站管理员。",{"brief":"x"},"balanced")[0],web)
+
+    def test_safe_auto_resume(self):
+        calls=[]
+        def model(system,data):
+            calls.append(data)
+            if "roles" in data:
+                return {"tasks":[dict(role="web",brief="网站")]}
+            if len(calls)==2:
+                raise InterruptedError()
+            if "draft" in data:
+                return dict(ok=True,reason="ok")
+            return dict(answer="草稿")
+        self.rt.model=model
+        self.rt.submit("private","任务 网站")
+        self.rt.tick()
+        with patch.dict("os.environ",LINZE_RESUME_TEAM="1"):
+            restored=Runtime(self.db,model)
+            self.assertTrue(restored.tick())
+            self.assertFalse(restored.tick())
+            self.assertEqual(restored.state("private")["jobs"][0]["status"],"completed")
+        self.assertEqual(sum("roles" in x for x in calls),1)

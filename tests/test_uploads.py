@@ -34,7 +34,7 @@ class MobileUpload(unittest.TestCase):
         self.d=Devices(self.rt.db,live=True)
         self.key=self.d.call("/pair","",dict(code=self.d.invite("private"),label="Android"))["token"]
 
-    def send(self,files):
+    def send(self,files,question="做会议稿"):
         server=mobile_server(self.d,0)
         threading.Thread(target=server.serve_forever,daemon=True).start()
         self.addCleanup(server.server_close)
@@ -48,7 +48,7 @@ class MobileUpload(unittest.TestCase):
         step=360*1024
         for i,offset in enumerate(range(0,len(raw),step)):
             self.assertEqual(post(part=i,chunk=encoded(raw[offset:offset+step])),{"part":i})
-        return post(text="做会议稿",parts=i+1,digest=hashlib.sha256(raw).hexdigest())
+        return post(text=question,parts=i+1,digest=hashlib.sha256(raw).hexdigest())
 
     def test_mixed(self):
         pic=b'\xff\xd8\xff'+b'a'*400000+b'\xff\xd9'
@@ -95,3 +95,31 @@ class MobileUpload(unittest.TestCase):
         for label in ('下周开会','行动计划','D5=5566'):
             self.assertIn(label,content)
         self.assertNotIn("image_url",content)
+
+    def test_retained(self):
+        cloud={}
+        def request(action,**params):
+            if action=="uploadChunk":
+                cloud[params["name"]]=base64.b64decode(params["content"])
+            else:
+                data=cloud[params["path"].split("/")[-1]]
+                params["output"].write(data)
+                return hashlib.sha256(data).hexdigest()
+        with patch.dict("os.environ",AI_DRIVE_HOST="example.invalid",AI_DRIVE_TOKEN="test"),patch("linze.drive.request",request):
+            job=self.send([("报表.csv",b"amount,3591")],"留存 看看数据")["job"]
+            self.rt.model.primary=self.rt.model.vision
+            self.rt.tick()
+            self.assertEqual(len(cloud),1)
+            other=self.d.call("/pair","",dict(code=self.d.invite("private"),label="Other"))["token"]
+            def ask(key,event):
+                self.d.call("/send",key,dict(event=event,text="追问附件 报表 数额是多少"))
+                return self.rt.tick()
+            self.assertFalse(ask(other,"b"))
+            self.assertTrue(ask(self.key,"c"))
+            self.assertIn("3591",str(self.calls[-1]))
+            self.assertEqual(len(self.calls),2)
+            cloud[next(iter(cloud))]=b"bad"
+            self.assertTrue(ask(self.key,"d"))
+            self.assertEqual(len(self.calls),2)
+            self.d.call("/send",self.key,dict(event="e",text="移除附件 "+job[:10]))
+            self.assertFalse(ask(self.key,"f"))

@@ -25,6 +25,13 @@ class Hub:
                 channel TEXT, sender TEXT, event TEXT, job TEXT UNIQUE,
                 delivery TEXT, PRIMARY KEY(channel,sender,event))""")
 
+            c.execute("""CREATE TABLE IF NOT EXISTS delivery_log(
+                job TEXT PRIMARY KEY,channel TEXT,state TEXT,stamp TEXT)""")
+            c.execute("UPDATE inbox SET delivery='unconfirmed' WHERE delivery='sending'")
+            c.execute("""INSERT OR IGNORE INTO delivery_log
+                SELECT job,channel,delivery,? FROM inbox WHERE delivery='unconfirmed'""",(now(),))
+            self.last_sent.update(c.execute("SELECT channel,max(stamp) FROM delivery_log WHERE state='sent' GROUP BY channel"))
+
     def receive(self, channel, sender, event, text, direct):
         if (direct is not True or not sender or sender != self.owners.get(channel)
                 or not event or not isinstance(text, str) or not 0 < len(text.strip()) <= 12000):
@@ -65,9 +72,12 @@ class Hub:
 
     def mark(self, job, state):
         with self.rt.db.db() as c:
-            if c.execute("UPDATE inbox SET delivery=? WHERE job=? AND delivery='sending'", (state, job)).rowcount and state=="sent":
+            if c.execute("UPDATE inbox SET delivery=? WHERE job=? AND delivery='sending'", (state, job)).rowcount:
                 channel=c.execute("SELECT channel FROM inbox WHERE job=?",(job,)).fetchone()[0]
-                self.last_sent[channel]=now()
+                stamp=now()
+                c.execute("INSERT INTO delivery_log VALUES(?,?,?,?)",(job,channel,state,stamp))
+                if state=="sent":
+                    self.last_sent[channel]=stamp
 
     def deliver(self, job, send):
         text = self.answer(job)

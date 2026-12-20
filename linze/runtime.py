@@ -45,6 +45,14 @@ class Runtime:
             c.execute(
                 "CREATE TABLE IF NOT EXISTS policy(job TEXT PRIMARY KEY, mode TEXT NOT NULL)"
             )
+            c.execute("CREATE INDEX IF NOT EXISTS pending_jobs ON jobs(status,due)")
+            c.execute("CREATE INDEX IF NOT EXISTS recent_jobs ON jobs(scope,status,ts)")
+
+            if self.model and os.getenv("LINZE_RESUME_TEAM")=="1":
+                c.execute("""UPDATE jobs SET status='queued',result=NULL WHERE status='working'
+                    AND substr(goal,1,3)='任务 ' AND EXISTS
+                    (SELECT 1 FROM checkpoints WHERE job=jobs.id)
+                    AND EXISTS (SELECT 1 FROM batches WHERE job=jobs.id)""")
             c.execute("UPDATE jobs SET status='interrupted',result=NULL WHERE status='working'")
 
     def web_submit(self,scope,goal,due=None,mode="balanced"):
@@ -202,7 +210,7 @@ class Runtime:
             history = []
             for row in rows:
                 response = json.loads(row["result"])
-                if row["goal"].startswith("设备 ") or response.get("refs") or row["goal"].startswith("任务 "):
+                if row["goal"].startswith(("设备 ","附件分析 · ","追问附件 ","语音备忘录","书稿素材")) or response.get("refs") or row["goal"].startswith("任务 "):
                     continue
                 history.append(
                     {"question": row["goal"][:600], "answer": response["answer"][:800]}
@@ -222,8 +230,12 @@ class Runtime:
                 return False
             ident, scope, goal = row["id"], row["scope"], row["goal"]
             if goal.startswith("任务 "):
-                for item in c.execute("SELECT note FROM amendments WHERE job=? ORDER BY rowid",(ident,)):
-                    goal+="\n补充："+item[0]
+                notes=[r[0] for r in c.execute("SELECT note FROM amendments WHERE job=? ORDER BY rowid",(ident,))]
+                # Keep checkpoint inputs stable even when a new requirement arrives mid-call.
+                c.execute("INSERT OR IGNORE INTO batches VALUES(?,?)",(ident,len(notes)))
+                cuts=[r[0] for r in c.execute("SELECT n FROM batches WHERE job=? ORDER BY n",(ident,))]
+                for note in notes[:cuts[0]]:
+                    goal+="\n补充："+note
             c.execute("UPDATE jobs SET status='working' WHERE id=?", (ident,))
 
             mode = c.execute("SELECT mode FROM policy WHERE job=?", (ident,)).fetchone()
@@ -283,7 +295,7 @@ class Runtime:
             check()
             return reply
 
-        receipt=None
+        receipt=stored=citation=memo=None
         match = {}
         clean_goal = goal.removeprefix("任务 ").strip()
         candidate = None
@@ -296,6 +308,11 @@ class Runtime:
             with self.db.db() as c:
                 receipt=c.execute("SELECT 1 FROM receipts WHERE job=?",(ident,)).fetchone()
                 stored=c.execute("SELECT body FROM inputs WHERE job=?",(ident,)).fetchone()
+                citation=c.execute("SELECT source FROM citations WHERE job=?",(ident,)).fetchone()
+            memo=re.fullmatch(r"(?:语音聊天 )?(语音备忘录|书稿素材)[\s，,：:。]*(.+)",goal,re.S)
+            if citation:
+                receipt=True
+                stored=(uploads.material(self.db,ident),)
             if receipt:
                 if not stored:
                     result=dict(status="failed",answer="附件已清理，请重新选择文件。")
@@ -310,6 +327,9 @@ class Runtime:
                         result=dict(status="completed",answer=field(reply,"answer"))
                     finally:
                         pictures.reset(ctx)
+            elif scope=="private" and memo:
+                category="书稿素材" if memo[1]=="书稿素材" else "思想笔记"
+                result=dict(status="recalled",answer="已收进"+category+"。")
             elif goal==vault.WARNING:
                 result=dict(status="rejected",answer=vault.WARNING)
             elif scope!="private" and goal in ("每日成本","待确认记忆","今日日程","主动复盘","本周简报","用量报告"):
@@ -385,6 +405,20 @@ class Runtime:
                         on_event=emit,
                         reuse_single=mode != "deep",
                     )
+                    for end in cuts[1:]:
+                        if not self.model or result["status"]!="completed":
+                            result.update(status="needs_review",answer="有补充要求尚未验收。")
+                            break
+                        revision=call('林泽按全部补充要求修订草稿，不执行外部操作。只返回 JSON {"answer":"完整成果"}',
+                                      dict(goal=goal,requirements=notes[:end],previous=result["answer"]))
+                        draft=field(revision,"answer")
+                        review=call('逐项核对原目标和补充要求。只返回 JSON {"ok":true,"reason":"理由"}',
+                                    dict(goal=goal,requirements=notes[:end],draft=draft))
+                        result["answer"]=draft
+                        result["requirements"]=notes[:end]
+                        result["review"]=field(review,"reason")
+                        if review.get("ok") is not True:
+                            result.update(status="needs_review",answer="补充要求未通过验收："+result["review"])
                     if not self.model:
                         result["answer"] += "\n" + "\n".join(
                             f"{t['role']} · {t['brief']}" for t in result["tasks"]
@@ -443,23 +477,42 @@ class Runtime:
             result = dict(
                 status="failed", answer="处理失败，未自动重试。" + type(exc).__name__
             )
+        if citation and not stored:
+            result=dict(status="failed",answer="无法核实留存附件，请检查网盘连接或附件列表。")
         if receipt and result["status"]=="failed" and stored and self.model:
             result["answer"]="附件分析失败，请核对模型服务。图片和 PDF 需要支持图片输入的模型。"
         result["skill_route"] = match
         result["usage"] = dict(meter.summary(),auto_eco=downgraded,estimated_saved=saved)
         with self.db.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if goal.startswith("任务 ") and result["status"] in ("completed","planned","needs_review"):
+                count=c.execute("SELECT count(*) FROM amendments WHERE job=?",(ident,)).fetchone()[0]
+                if count>len(notes) and result["status"]=="completed":
+                    c.execute("UPDATE jobs SET status='queued',result=NULL WHERE id=? AND status='working'",(ident,))
+                    return True
+                if count>len(notes):
+                    result.update(status="needs_review",answer="有补充要求尚未验收。")
             if receipt:
                 c.execute("DELETE FROM inputs WHERE job=?",(ident,))
             changed = c.execute(
                 "UPDATE jobs SET status=?,result=? WHERE id=? AND status='working'",
                 (result["status"], json.dumps(result, ensure_ascii=False), ident),
             ).rowcount
+            if changed and memo and scope=="private" and result["status"]=="recalled":
+                data=dict(job=ident,original=memo[2],date=row["ts"],category=category,project="",note="")
+                c.execute("INSERT INTO log VALUES(NULL,?,?,?,?)",
+                          (now(),scope,"material",json.dumps(data,ensure_ascii=False)))
             if changed and candidate:
                 c.execute(
                     "INSERT INTO skills VALUES(NULL,?,?,?,'pending')",
                     (scope, candidate, ident),
                 )
-        if changed and not receipt:
+        if changed and receipt and not citation:
+            try:
+                uploads.offload(self.db,ident)
+            except Exception:
+                self.db.log(scope,"archive_error",{"job":ident})
+        if changed and not receipt and not memo:
             try:
                 if scope=="private":
                     self.personal.observe(goal,ident,suggestion)
@@ -486,6 +539,8 @@ class Runtime:
                 schedule_at=time.monotonic()+20
                 try:
                     planner.advance(self.db)
+                    from .nodes import wake
+                    wake(self.db)
                 except Exception as exc:
                     self.db.log("private","scheduler_error",{"reason":type(exc).__name__})
             if not self.tick(voice_only=False):
