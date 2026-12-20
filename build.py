@@ -15,6 +15,7 @@ with TemporaryDirectory() as temp:
         "budget",
         "personal",
         "limits",
+        "learning",
         "drive",
         "connect",
         "mobile",

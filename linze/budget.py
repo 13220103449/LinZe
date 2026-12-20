@@ -74,9 +74,11 @@ class Meter:
         self.calls = []
         self.used = 0
         self.reason = None
+        self.ceiling=POLICIES[mode][2]
 
-    def __call__(self, system, data):
+    def __call__(self, system, data, *, promote=False):
         _, max_calls, ceiling, cap = POLICIES[self.mode]
+        ceiling=min(ceiling,self.ceiling)
         stage = next(
             (
                 s
@@ -98,10 +100,14 @@ class Meter:
         )
         from .provider import pictures
         n+=1800*len(pictures.get())
+        if "question" in data:
+            n+=48  # reserve for the optional lightweight escalation instruction
         if len(self.calls) >= max_calls or self.used + n + cap > ceiling:
             self.reason = "预计超过单任务预算，已在下一次调用前暂停。可查看已有任务记录，选择更高档位重新提交。"
             raise Pause(self.reason)
         row = dict(stage=stage, policy=self.mode, estimated_input=n, output_cap=cap)
+        if promote:
+            row["promote"]=True
         self.calls.append(row)
         if getattr(self.model, "metered", None) is True:
             obj = self.model(system, data, cap, row)
@@ -110,6 +116,10 @@ class Meter:
         if "total" not in row:
             row["estimated_total"] = n + estimate(json.dumps(obj, ensure_ascii=False))
         self.used += row.get("total", row.get("estimated_total", 0))
+        if row.get("can_promote") and not promote and (
+                not isinstance(obj,dict) or obj.get("escalate") is True or
+                not isinstance(obj.get("answer"),str) or not obj["answer"].strip()):
+            return self(system,data,promote=True)
         return obj
 
     def summary(self):
@@ -123,7 +133,7 @@ class Meter:
                 for r in self.calls
             ),
             estimated=any("total" not in r for r in self.calls),
-            limit=POLICIES[self.mode][2],
+            limit=self.ceiling,
         )
 
 

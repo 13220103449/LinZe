@@ -139,5 +139,6 @@ def from_env(prefix="LINZE_"):
 
     import hashlib
     call.credential_id=hashlib.sha256(key.encode()).digest() if key else None
+    call.model_name=name
     call.metered = True
     return call

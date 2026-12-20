@@ -1,7 +1,7 @@
 import json
 import time
 from .provider import preview,pictures
-from . import uploads
+from . import uploads,learning
 from .personal import Personal
 from . import planner,vault,alerts
 import os
@@ -28,6 +28,7 @@ class Runtime:
     def __init__(self, ledger, model=None, sources=None):
         self.db = ledger
         uploads.init(ledger)
+        learning.init(ledger)
         self.projects = Projects(ledger)
         self.journal = Journal(ledger)
         self.accounts = Accounts(ledger)
@@ -238,6 +239,7 @@ class Runtime:
                     goal+="\n补充："+note
             c.execute("UPDATE jobs SET status='working' WHERE id=?", (ident,))
 
+            studying=c.execute("SELECT 1 FROM studies WHERE job=?",(ident,)).fetchone()
             mode = c.execute("SELECT mode FROM policy WHERE job=?", (ident,)).fetchone()
         mode = mode[0] if mode else "balanced"
         downgraded=False
@@ -248,6 +250,10 @@ class Runtime:
             downgraded=True
         saved=0
         meter = Meter(self.accounts.wrap(self.model), mode)
+        if studying:
+            limit=os.getenv("LINZE_STUDY_TOKENS","10000")
+            meter.ceiling=int(limit) if re.fullmatch("[0-9]{1,8}",limit) else 0
+        habits=[]
 
         def check():
             with self.db.db() as c:
@@ -281,6 +287,8 @@ class Runtime:
                 data["context"]["skills"] = methods
                 if methods:
                     match.update(role_match, loaded=True)
+            if habits and any(k in data for k in ("brief","roles","question","tasks","requirements")):
+                data=dict(data,writing_preferences=[v for _,v in habits])
             def partial(text):
                 check()
                 with self.db.db() as c:
@@ -304,7 +312,9 @@ class Runtime:
             m = re.fullmatch(
                 r"(记住|更正|以后记住)[：: ]*([^=：:]{1,96})[=：:](.+)", goal, re.S
             )
-            local_answer = self.personal.command(goal,self.accounts) if scope=="private" else None
+            local_answer=learning.command(self.db,scope,ident,goal)
+            if local_answer is None and scope=="private":
+                local_answer=self.personal.command(goal,self.accounts)
             with self.db.db() as c:
                 receipt=c.execute("SELECT 1 FROM receipts WHERE job=?",(ident,)).fetchone()
                 stored=c.execute("SELECT body FROM inputs WHERE job=?",(ident,)).fetchone()
@@ -355,6 +365,8 @@ class Runtime:
                 result = dict(status="recalled",answer="\n".join(
                     f"{classify(f['name'])} · {f['name']} = {f['value']}  #{f['id']}" for f in facts) or "暂无有效记录。")
             else:
+                if not studying:
+                    habits=learning.methods(self.db,scope,goal)
                 hits = self.db.recall(scope, goal, limit=6, include_pins=True)
                 refs = [
                     dict(id=x["id"], name=x["name"], value=x["value"][:600])
@@ -434,6 +446,8 @@ class Runtime:
                         packet["recent_dialogue"]=[h for h in history if h["question"].startswith("语音聊天 ")][-2:]
                     if profile:
                         packet["owner_background"] = profile
+                    if learning.avoid_fast(self.db,scope,goal):
+                        packet["recent_escalations"]=True
                     saved=compact(packet)
                     refs = packet["facts"] + profile
                     if skills and not packet["approved_methods"]:
@@ -481,6 +495,8 @@ class Runtime:
             result=dict(status="failed",answer="无法核实留存附件，请检查网盘连接或附件列表。")
         if receipt and result["status"]=="failed" and stored and self.model:
             result["answer"]="附件分析失败，请核对模型服务。图片和 PDF 需要支持图片输入的模型。"
+        if habits:
+            result["writing_rules"]=[i for i,_ in habits]
         result["skill_route"] = match
         result["usage"] = dict(meter.summary(),auto_eco=downgraded,estimated_saved=saved)
         with self.db.db() as c:
@@ -502,6 +518,11 @@ class Runtime:
                 data=dict(job=ident,original=memo[2],date=row["ts"],category=category,project="",note="")
                 c.execute("INSERT INTO log VALUES(NULL,?,?,?,?)",
                           (now(),scope,"material",json.dumps(data,ensure_ascii=False)))
+            if changed and not receipt and not studying:
+                learning.review(c,scope,goal,ident,result,habits)
+            if changed and not receipt and not studying and result["status"]=="completed":
+                learning.observe(c,scope,goal,ident)
+                learning.routing_result(c,scope,goal,ident,meter.calls)
             if changed and candidate:
                 c.execute(
                     "INSERT INTO skills VALUES(NULL,?,?,?,'pending')",
@@ -512,7 +533,7 @@ class Runtime:
                 uploads.offload(self.db,ident)
             except Exception:
                 self.db.log(scope,"archive_error",{"job":ident})
-        if changed and not receipt and not memo:
+        if changed and not receipt and not memo and not goal.startswith(("定稿 ","纠正写法 ")):
             try:
                 if scope=="private":
                     self.personal.observe(goal,ident,suggestion)

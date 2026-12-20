@@ -61,29 +61,57 @@ class Router:
         self.specialists = specialists or {}
         self.primary, self.fast, self.expert = primary, fast, expert
 
-    def choose(self, system, data, mode):
+    def select(self, system, data, mode, promote=False):
         from .provider import pictures
         if pictures.get():
-            return (self.vision or self.primary), "视觉" if self.vision else "主模型"
+            return (self.vision or self.primary), "视觉" if self.vision else "主模型", "图片输入"
         if "brief" in data and "draft" not in data:
             from .core import ROLES
             for role, endpoint in self.specialists.items():
                 if system.startswith("你是"+ROLES[role].description+"。"):
-                    return endpoint, ROLES[role].description
+                    return endpoint, ROLES[role].description, "专业分工"
             if self.strict:
                 raise Pause("该专业助手未配置独立模型，已暂停派单。")
-        if self.expert and (mode == "deep" or "draft" in data or "revision" in data):
-            return self.expert, "专家"
         if self.local and mode=="eco" and "question" in data:
-            return self.local, "本机"
-        if self.fast and ("roles" in data or ("question" in data and mode == "eco")):
-            return self.fast, "快速"
-        return self.primary, "主模型"
+            return self.local,"本机","经济模式本机优先"
+        q=str(data.get("question",data.get("goal",data.get("brief",""))))
+        size=len(json.dumps(data,ensure_ascii=False))
+        hard=re.search(r"财务|亏损|核算|报表|人工成本|合同|医疗|用药|法律|权限|审计|部署|生产环境|安全|架构|调试|代码|推理|深度|多步|交叉|对比|分析|计算|风险|debug|security|tax|financial|diagnos",q,re.I)
+        review="draft" in data or "revision" in data or "requirements" in data
+        if promote or review or mode=="deep" or hard or size>4500:
+            reason=("轻量回答未通过" if promote else "验收或返工" if review else
+                    "深度模式" if mode=="deep" else "复杂或敏感问题" if hard else "长上下文")
+            return (self.expert or self.primary), "专家" if self.expert else "主模型", reason
+        if "documents" in data or "tasks" in data:
+            return self.primary,"主模型","材料处理或整合"
+        if "roles" in data and self.fast:
+            return self.fast,"快速","常规拆单"
+        if data.get("recent_escalations") and "question" in data:
+            return self.primary,"主模型","同类轻量任务连续升级"
+        if "question" in data and not data.get("recent_dialogue") and size<1800 and not data.get("approved_methods"):
+            simple=2<=len(q.strip())<=90 or re.search(r"翻译|改写|纠错|润色|提取|归类|整理成|摘要|分类",q)
+            if simple or mode=="eco":
+                if self.local and (mode=="eco" or not self.fast):
+                    return self.local,"本机","轻量本机处理"
+                if self.fast:
+                    return self.fast,"快速","短问答或文本整理"
+        return self.primary,"主模型","常规任务或未配置轻量模型"
+
+    def choose(self, system, data, mode):
+        return self.select(system,data,mode)[:2]
 
     def __call__(self, system, data, cap, row):
-        model, label = self.choose(system, data, row.get("policy"))
-        row["route"] = label
-        return model(system, data, cap, row)
+        model,label,reason=self.select(system,data,row.get("policy"),row.get("promote",False))
+        name=getattr(model,"model_name",None)
+        row.update(route=label,reason=reason,model=name if isinstance(name,str) else label)
+        if label=="快速" and "question" in data and (self.expert or self.primary) is not model:
+            row["can_promote"]=True
+            system+=' 若问题超出能力，返回 JSON {"escalate":true}，不要猜测。'
+            try:
+                return model(system,data,cap,row)
+            except json.JSONDecodeError:
+                return {"escalate":True}
+        return model(system,data,cap,row)
 
 
 class Journal:

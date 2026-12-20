@@ -6,11 +6,14 @@
 
 林泽是一个可独立部署的开源个人 AI 助手。你只跟林泽对话，由它记下线索、分配任务，帮你找回上次做到哪儿。
 
-[**下载服务端**](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.20.0a1/linze.pyz)　·　[安卓测试版](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.19.0a1/LinZe-0.19.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
+[**下载服务端**](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.21.0a1/linze.pyz)　·　[安卓测试版](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.19.0a1/LinZe-0.19.0a1.apk)　·　[安装指南](GUIDE.md)　·　[版本记录](https://github.com/13220103449/LinZe/releases)
 
 [![构建检查](https://github.com/13220103449/LinZe/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/13220103449/LinZe/actions/workflows/check.yml)　[![License](https://img.shields.io/badge/license-Apache_2.0-165654)](LICENSE)　![Python](https://img.shields.io/badge/Python-3.10%2B-165654)
 
 </div>
+
+> **[0.21 服务端预览 · 日常任务用轻量模型，复杂问题交给专家](releases/v0.21.0a1/NOTES.md)**
+> 发送「成长档案」看看林泽学会了哪些习惯，发送「模型用量」查看任务交给了谁。
 
 > **[0.20 服务端预览 · 留存附件、执行中追加要求、语音记素材](releases/v0.20.0a1/NOTES.md)**
 > 安卓沿用 0.19。上传时写「留存 分析报表」，下次发「追问附件 报表 人工成本占比是多少」。
@@ -74,7 +77,7 @@
 
 ## 在自己的电脑上试一试
 
-**服务端 v0.20.0a1 · Alpha**　准备 Python 3.10 或更新版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.20.0a1/linze.pyz)，在下载目录执行以下命令。
+**服务端 v0.21.0a1 · Alpha**　准备 Python 3.10 或更新版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/raw/refs/heads/main/releases/v0.21.0a1/linze.pyz)，在下载目录执行以下命令。
 
 ```sh
 python linze.pyz serve --data ./trial
