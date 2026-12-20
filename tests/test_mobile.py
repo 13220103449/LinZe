@@ -1,4 +1,5 @@
 import json
+import http.client
 import tempfile
 import threading
 import unittest
@@ -36,8 +37,25 @@ class TestMobile(unittest.TestCase):
         token=post("/pair",code=code,label="demo")["token"]
         with self.assertRaises(urllib.error.HTTPError):
             post("/pair",code=code,label="demo")
-        with self.assertRaises(urllib.error.HTTPError):
-            post("/v1/export",token)
+        for path in ("/v1/export","/v1/life","/v1/cancel","/v1/submit"):
+            with self.assertRaises(urllib.error.HTTPError) as denied:
+                post(path,token)
+            self.assertEqual(denied.exception.code,403)
+            denied.exception.close()
+        # Send headers and a small body separately, as urllib does on Windows.
+        conn=http.client.HTTPConnection("127.0.0.1",web.server_port,timeout=3)
+        try:
+            conn.putrequest("POST","/v1/export")
+            conn.putheader("Authorization","Bearer "+token)
+            conn.putheader("Content-Length","2")
+            conn.endheaders()
+            conn.send(b"{")
+            conn.send(b"}")
+            with conn.getresponse() as response:
+                self.assertEqual(response.status,403)
+                response.read()
+        finally:
+            conn.close()
         msg=dict(text="记住 名字=测试",event="event")
         self.assertEqual(post("/send",token,**msg),post("/send",token,**msg))
         rt.tick()

@@ -3,6 +3,7 @@ import json
 import os
 import secrets
 import threading
+import time
 import webbrowser
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -70,10 +71,30 @@ def make_server(rt, desk, port=0):
                 files("linze").joinpath("ui.html").read_text(encoding="utf8"), True
             )
 
+        def forbidden(self):
+            # On Windows, closing with unread POST bytes can reset the socket
+            # before the client receives the rejection. Never parse these bytes.
+            self.send_error(403)
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if 0 < size <= 65536 and not self.headers.get("Expect"):
+                    deadline = time.monotonic() + 0.5
+                    while size:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 0:
+                            break
+                        self.connection.settimeout(remaining)
+                        chunk = self.rfile.read1(size)
+                        if not chunk:
+                            break
+                        size -= len(chunk)
+            except (OSError, ValueError):
+                pass
+
         def do_POST(self):
             echo = self.path in ("/echo/v1/submit","/echo/v1/result","/echo/v1/sync","/echo/v1/changes")
             if echo and (len(echo_token) < 32 or self.headers.get("Origin")):
-                return self.send_error(403)
+                return self.forbidden()
             secret = echo_token if echo else token
             if (
                 self.headers.get("Host") != address
@@ -83,7 +104,7 @@ def make_server(rt, desk, port=0):
                     ("Bearer " + secret).encode(),
                 )
             ):
-                return self.send_error(403)
+                return self.forbidden()
             try:
                 size = int(self.headers["Content-Length"])
                 if (

@@ -1,5 +1,7 @@
 # 交付与验收
 
+Windows Python 3.10 曾在拒绝手机凭据访问网页导出时中断连接。tests/test_mobile.py 要求导出、资料库、取消与派单入口都实际返回 403，网络错误不能视为通过。
+
 tests/test_reading_queue.py 验证两个时区的重叠进度、零秒回翻、积压 100 个问题后新进度仍能送达，以及恢复阅读队列备份。未在真实电纸书测试。
 
 D1 执行 tests/test_life.py、tests/daily_browser.py 和 tests/workspace_browser.py。覆盖并发导入、冲突整体回滚、撤销后读写拒绝、摘要异常、备份恢复、导出重建、网页编辑和窄屏。合成数据边界及技能性能见[审计记录](docs/life-audit.md)。
