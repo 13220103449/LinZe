@@ -15,6 +15,10 @@ from .vault import protect
 from .nodes import Fleet,route,expire
 
 
+class EventConflict(ValueError):
+    """The authenticated device already used this event for different input."""
+
+
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
@@ -129,7 +133,7 @@ class Devices:
                 return {"ok":True}
             if path == "/send":
                 event = data["event"]
-                if not isinstance(event,str) or not 1<=len(event)<=80:
+                if not isinstance(event,str) or not event.strip() or len(event)>80:
                     raise ValueError()
                 if 'chunk' in data:
                     return uploads.stage(c,device[0],event,data)
@@ -139,15 +143,18 @@ class Devices:
                     if not goal or goal!=data['text'].strip():
                         raise ValueError()
                     goal="附件分析 · "+goal
-                if not 0 < len(event) <= 80 or not 0 < len(goal) <= 12000:
+                if not 0 < len(goal) <= 12000:
                     raise ValueError()
                 old = c.execute("SELECT job,goal FROM phonejobs JOIN jobs ON job=jobs.id WHERE device=? AND event=?",
                                 (device[0],event)).fetchone()
                 if old:
                     receipt=c.execute("SELECT digest FROM receipts WHERE job=?",(old["job"],)).fetchone()
-                    if (bool(receipt)!=attachment or (old["goal"]!=goal if not attachment else
-                            not old["goal"].startswith(goal+"\n📎 ") or receipt[0]!=data.get("digest"))):
-                        raise ValueError()
+                    # Filenames are printable (no newlines). Questions may themselves
+                    # contain the display delimiter, so only strip the last suffix.
+                    original = old["goal"].rpartition("\n📎 ")[0] if receipt else old["goal"]
+                    if (bool(receipt) != attachment or original != goal or
+                            (receipt and receipt[0] != data.get("digest"))):
+                        raise EventConflict()
                     c.execute("DELETE FROM pieces WHERE owner=? AND event=?",(device[0],event))
                     return {"job":old["job"]}
                 job = uuid4().hex
@@ -212,6 +219,8 @@ def mobile_server(devices, port):
                         authenticate(c,auth.removeprefix("Bearer "))
                 result = devices.call(self.path,auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else "",
                                       json.loads(self.rfile.read(size)))
+            except EventConflict:
+                return self.send_error(409, "Event conflicts with an earlier request")
             except PermissionError:
                 return self.send_error(401)
             except Exception:
