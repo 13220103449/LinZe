@@ -1,5 +1,7 @@
 # 交付与验收
 
+R1 用 tests/test_web_delivery.py 验证四路并发、重启、请求冲突、回滚、旧客户端与分区隔离。tests/daily_browser.py 在服务端接受请求后中断响应，再刷新重发。降级时保留 web_receipts 并先核实所有未确认请求，旧程序不识别该表。
+
 [0.24.0a1 日常会话预览](releases/v0.24.0a1/NOTES.md)　除 0.23 回归外，运行 python tests/daily_browser.py（设置 PYTHONPATH 为仓库路径并安装 Playwright Chromium），覆盖两个独立浏览器上下文的接续和模拟语音回调。tests/test_conversations.py 覆盖重放、授权和撤销。真机及付费项目保留未验收。
 
 ## 基础检查

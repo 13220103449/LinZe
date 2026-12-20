@@ -73,6 +73,21 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert desk.evaluate("mics.length===3 && mics[1].aborted")
         desk.select_option("#chatSelect",value="")
         assert desk.evaluate("mics[2].aborted")
+        desk.locator("#renameChat").wait_for(state="hidden")
+        def lose_reply(route):
+            response=route.fetch()
+            assert response.ok
+            route.abort()
+        desk.route("**/v1/submit",lose_reply,times=1)
+        desk.fill("#goal","回执丢失")
+        desk.click("#send")
+        desk.locator("#tip").filter(has_text="原样重试").wait_for()
+        desk.reload()
+        desk.locator("#feed").filter(has_text="回执丢失").wait_for()
+        desk.fill("#goal","回执丢失")
+        with desk.expect_response("**/v1/submit"):
+            desk.click("#send")
+        assert len(rt.state("private")["jobs"])==1
         assert not errors,errors
         print("Conversation, handoff, retained files and voice callbacks OK")
     finally:

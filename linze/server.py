@@ -151,7 +151,7 @@ def make_server(rt, desk, port=0):
                         "skill": rt.decide,
                         "register": rt.router.register,
                         "preview": lambda scope, goal: rt.router.route(scope, goal)[0],
-                        "cancel": lambda scope, ident: rt.cancel(ident),
+                        "cancel": lambda scope, ident: rt.cancel(ident,scope=scope),
                         "export": rt.transcript,
                     }
                     answer = actions[self.path.removeprefix("/v1/")](scope, **data)

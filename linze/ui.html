@@ -615,11 +615,41 @@ async function refresh(){
  for(let s of state.skills){let a=card('skills','#'+s.id+' · '+s.state+' · '+s.source.slice(0,8)+'\n'+s.body+'\n');if(!s.source.startsWith('plugin:'))a.append(button(s.state==='approved'?'禁用':'批准',async()=>{await api('skill',{ident:s.id,approve:s.state!=='approved'});refresh()}))}
  for(let e of state.events.slice().reverse())card('events',stamp(e.ts)+' · '+e.payload.role+' · '+e.payload.stage+' '+(e.payload.reason||e.payload.brief||e.payload.action||''))
 }
+// Keep only an opaque receipt and digest in this tab, never a plaintext draft.
+const pendingWeb=new Map()
+async function submitOnce(body){
+ const turn=epoch,key='linze.pending.'+$('scope').value+'.'+chat
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(body)))
+ if(turn!==epoch)throw Error('已切换分区')
+ const digest=btoa(String.fromCharCode(...new Uint8Array(bytes)))
+ let pending=pendingWeb.get(key)
+ try{pending??=JSON.parse(sessionStorage.getItem(key))}catch{}
+ if(pending&&pending.digest!==digest&&!confirm('上条消息未收到回执。请先核对记录，确定另发新消息？'))return
+ if(pending?.digest!==digest)pending={digest,event:crypto.randomUUID()}
+ pendingWeb.set(key,pending)
+ try{sessionStorage.setItem(key,JSON.stringify(pending))}catch{}
+ const id=await api('submit',{...body,event:pending.event})
+ pendingWeb.delete(key)
+ try{sessionStorage.removeItem(key)}catch{}
+ return id
+}
 $('send').onclick=async()=>{if(!$('goal').value.trim()||$('send').disabled)return;archive=[]
  if($('scope').value==='private'&&!$('due').value&&['更新自己','去更新自己','更新林泽','检查更新'].includes($('goal').value.trim())){
   $('goal').value='';configTab.click();$('checkUpdate').click();return
  }
- $('send').disabled=true;$('goal').readOnly=true;try{let d=$('due').value;let id=await api('submit',{mode:$('strategy').value,goal:$('goal').value,due:d?new Date(d).toISOString():null});if(!d&&$('autoRead').checked)waiting.add(id);$('goal').value=$('due').value='';$('when').hidden=true;$('goal').style.height='';await refresh();$('feed').scrollTop=1e8}finally{$('send').disabled=false;$('goal').readOnly=false}}
+ $('send').disabled=true;$('goal').readOnly=true
+ try{
+  const d=$('due').value
+  const id=await submitOnce({mode:$('strategy').value,goal:$('goal').value,due:d?new Date(d).toISOString():null})
+  if(!id)return
+  if(!d&&$('autoRead').checked)waiting.add(id)
+  $('tip').textContent='';$('goal').value=$('due').value='';$('when').hidden=true;$('goal').style.height=''
+  await refresh();$('feed').scrollTop=1e8
+ }catch(e){
+  if(e instanceof TypeError)err(Error('连接中断，请核对任务记录。原样重试会沿用同一个请求编号。'))
+  else err(e)
+ }finally{$('send').disabled=false;$('goal').readOnly=false}
+}
 $('mic').onclick=()=>{
  if(voice)return stopVoice()
  let C=window.SpeechRecognition||window.webkitSpeechRecognition

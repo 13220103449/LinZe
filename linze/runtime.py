@@ -1,3 +1,4 @@
+import hashlib
 import json
 import time
 from .provider import preview,pictures
@@ -90,12 +91,16 @@ class Runtime:
             c.execute("BEGIN IMMEDIATE")
             return conversations.web_files(c,chat,**options)
 
-    def web_submit(self,scope,goal,due=None,mode="balanced",chat=""):
-        return self.submit(scope,goal,due,mode,owner=True,chat=chat)
+    def web_submit(self,scope,goal,due=None,mode="balanced",chat="",event=None):
+        return self.submit(scope,goal,due,mode,owner=True,chat=chat,event=event)
 
-    def submit(self, scope, goal, due=None, mode="balanced", *, owner=False, chat=""):
+    def submit(self, scope, goal, due=None, mode="balanced", *, owner=False, chat="", event=None):
         if mode not in POLICIES:
             raise ValueError()
+        if event is not None:
+            if not owner or not isinstance(event,str) or not 1<=len(event)<=80 or not event.strip():
+                raise ValueError()
+            signature = hashlib.sha256(json.dumps([goal,due,mode,chat]).encode()).hexdigest()
         goal = vault.protect(goal.strip())
         if scope not in SCOPES or not 0 < len(goal) <= 12000:
             raise ValueError()
@@ -106,12 +111,22 @@ class Runtime:
             due = d.astimezone(timezone.utc).isoformat()
         ident = uuid4().hex
         with self.db.db() as c:
+            if event is not None:
+                c.execute("BEGIN IMMEDIATE")
+                old = c.execute("SELECT signature,job FROM web_receipts WHERE scope=? AND event=?",
+                                (scope,event)).fetchone()
+                if old:
+                    if old[0]!=signature:
+                        raise ValueError("event conflict")
+                    return old[1]
             c.execute(
                 "INSERT INTO jobs VALUES(?,?,?,'queued',NULL,?,?)",
                 (ident, scope, goal, now(), due or now()),
             )
             c.execute("INSERT INTO policy VALUES(?,?)", (ident, mode))
             conversations.attach(c,scope,chat,ident)
+            if event is not None:
+                c.execute("INSERT INTO web_receipts VALUES(?,?,?,?)",(scope,event,signature,ident))
             if scope=="private" and owner and (goal.startswith(("设备 ","追加 ","每天 ","定时 ","取消计划 ")) or goal=="我的设备" or goal in planner.COMMANDS):
                 if due:
                     raise ValueError("device jobs are immediate")
@@ -139,8 +154,12 @@ class Runtime:
             self.devices.session.authorize("private")
         return {"halted":enabled}
 
-    def cancel(self, ident):
+    def cancel(self, ident, *, scope=None):
         with self.db.db() as c:
+            if scope is not None:
+                c.execute("BEGIN IMMEDIATE")
+                if not c.execute("SELECT 1 FROM jobs WHERE id=? AND scope=?",(ident,scope)).fetchone():
+                    raise ValueError()
             c.execute(
                 "UPDATE jobs SET status='cancelled',result=NULL WHERE id=? AND status IN ('queued','working','held','waiting_node')",
                 (ident,),

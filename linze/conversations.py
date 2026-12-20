@@ -14,6 +14,9 @@ def init(db):
         CREATE INDEX IF NOT EXISTS chat_recent ON chats(scope,updated);
         CREATE TABLE IF NOT EXISTS chat_jobs(job TEXT PRIMARY KEY,chat TEXT);
         CREATE INDEX IF NOT EXISTS chat_members ON chat_jobs(chat,job);
+        CREATE TABLE IF NOT EXISTS web_receipts(
+          scope TEXT NOT NULL,event TEXT NOT NULL,signature TEXT NOT NULL,
+          job TEXT UNIQUE NOT NULL REFERENCES jobs(id),PRIMARY KEY(scope,event));
         CREATE TABLE IF NOT EXISTS web_files(job TEXT PRIMARY KEY,event TEXT UNIQUE,signature TEXT);
         CREATE TABLE IF NOT EXISTS shared_files(job TEXT PRIMARY KEY,grant_id TEXT,expires REAL);
         CREATE TABLE IF NOT EXISTS shared_reads(job TEXT PRIMARY KEY,grant_id TEXT);
