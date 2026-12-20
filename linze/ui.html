@@ -1,44 +1,60 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>林泽 · 工作台</title>
-<style>
-*{box-sizing:border-box}body{margin:auto;max-width:1080px;background:#f6f6f1;color:#203731;font:16px/1.65 system-ui,sans-serif;padding:0 5% 80px}
-header,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{margin:30px 0;justify-content:space-between}b.logo{font-size:28px;letter-spacing:1px}
-button,select,input,textarea{font:inherit;color:inherit;border:1px solid #dce1dc;border-radius:12px;padding:9px 14px;background:white;max-width:100%}button{cursor:pointer}button:hover{border-color:#36786a}button.on,.primary{background:#15564a;color:white}button.stop{background:#983e30;color:white}small,#mode{color:#5c7168;font-size:13px}
-section{margin-top:22px}article,.card{background:white;padding:18px;border:1px solid #e1e5dc;border-radius:17px;margin:12px 0;overflow-wrap:anywhere;white-space:pre-wrap}
-article button{font-size:14px;padding:5px 12px;margin:6px 6px 0 0}
-textarea{width:100%;resize:vertical;border:0;background:#f6f6f1}h2{font-size:23px;margin-bottom:0}#tip{color:#a73f29}img{width:100%;cursor:crosshair}input{min-width:0;flex:1}details{font-size:13px;color:#4b655c}details pre{white-space:pre-wrap}#feed{max-height:46vh;overflow:auto}
-@media(max-width:540px){button,select,input{font-size:14px;padding:8px}nav{gap:5px}header{margin:20px 0}#mode{width:100%}.card{padding:12px}}
-
-:root{--accent:#175d50;--paper:#f7f9fa}
-body{background:var(--paper);color:#243140;max-width:1600px;font-size:15px}
-#desk{background:white;border:1px solid #dfe6e5;border-radius:17px;padding:19px;margin-top:20px}
-#desk h3{font-size:15px;margin:0 0 12px}#desk small{display:block;margin:12px 0 5px}
-#desk select{width:100%;font-size:14px}#desk label{display:block;margin:12px 0}#desk button{font-size:13px}
-#meter{font-size:25px;letter-spacing:-.4px;font-weight:650;color:var(--accent)}
-#calls{font-size:13px;white-space:pre-wrap}#feed article{border:none;line-height:1.85;background:transparent;padding:15px 0}
-#feed article:first-line{color:#597079;font-size:13px}
-#feed{min-height:28vh;overflow-x:hidden}
-#feed article button{background:#eef4f3;border:none}
-#goal{background:white;min-height:100px}#talk .card{box-shadow:0 5px 20px #102b3810}
-#talk .row{white-space:normal}#talk .row input{min-width:138px}
-#quick{display:flex;gap:6px;flex-wrap:wrap;margin:15px 0}#quick button{font-size:13px}
-#voiceName{overflow:hidden}
-@media(min-width:1080px){
-body{display:grid;grid-template-columns:206px minmax(0,1fr) 260px;column-gap:30px;grid-template-rows:90px auto 1fr;padding:0 30px 40px}
-header{grid-column:1/-1;grid-row:1;margin:0;border-bottom:1px solid #dce4e4}
-nav{grid-column:1;grid-row:3;display:flex;flex-direction:column;align-items:stretch;margin-top:24px;gap:6px;min-height:78vh;padding-right:18px;border-right:1px solid #dce4e4}
-nav button{text-align:left;padding:13px 18px;border:none;background:transparent}
-nav:before{content:'工作空间';font-size:12px;color:#687984;padding:8px 15px}
-#tip{grid-column:2;grid-row:2}
-section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;align-self:start}
-#feed{min-height:36vh;max-height:51vh}#talk .card{position:sticky;bottom:10px}
-}
-@media(max-width:1079px){body{padding:0 4% 26px}#desk{margin-top:22px}#feed{min-height:14vh}header{margin:14px 0}#quick{margin:6px 0}#talk .row{gap:6px}#due{width:136px}}
+<title>林泽 · LinZe</title>
+<style>:root{--bg:#fff;--rail:#f7f7fa;--fg:#20212b;--muted:#71727f;--line:#e7e7ee;--chip:#efeff4;--accent:#6154df;--on:#ebe8ff;--shadow:0 6px 26px #28214e0b,0 2px 5px #28214e06;color-scheme:light}
+:root.dark{--bg:#19191e;--rail:#121216;--fg:#f3f3fa;--muted:#aaaab9;--line:#34343e;--chip:#2a2a34;--accent:#afa4ff;--on:#332e55;--shadow:none;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;display:grid;grid-template-columns:244px minmax(0,1fr);grid-template-rows:68px auto minmax(0,1fr);height:100vh;height:100dvh;color:var(--fg);background:var(--bg);font:15px/1.65 "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Arial,sans-serif}
+[hidden]{display:none!important}button,input,select,textarea{font:inherit;color:inherit;max-width:100%;min-width:0;border:1px solid var(--line);background:var(--bg);padding:9px 13px;border-radius:12px}button,select,summary{cursor:pointer}button{transition:background .15s}button:hover{background:var(--chip)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}input{flex:1;accent-color:var(--accent)}textarea{width:100%}img{width:100%;cursor:crosshair}svg{flex:none;vertical-align:middle}small,details,#calls,#mode{font-size:13px;color:var(--muted)}h2,h3{letter-spacing:-.02em}h2{font-size:26px;margin:15px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.row,header,.brand,.tools,.shortcut,.actions,.foot,.inline{display:flex;align-items:center;gap:9px}.row{flex-wrap:wrap}.grow{flex:1}.icon{display:inline-grid;place-items:center;padding:0;background:none;border:0;border-radius:10px;width:37px;height:37px;flex:none}
+#rail{grid-area:1/1/4/2;background:var(--rail);padding:0 13px 14px;display:flex;flex-direction:column;overflow:auto;border-right:1px solid var(--line)}
+.brand{padding:0 9px;height:72px;flex:none;font-weight:650;font-size:19px}.mark{display:inline-grid;place-items:center;background:linear-gradient(145deg,#978cff,#5749dc 72%);width:33px;height:33px;border-radius:11px;color:white}.brand small{letter-spacing:1px;font-weight:500;font-size:11px}
+nav button,#recent button,.foot button{display:flex;width:100%;align-items:center;background:none;border:0;border-radius:11px;text-align:left;gap:13px;padding:10px 13px;font-size:14px;min-height:42px;margin:2px 0}
+nav button svg,.foot svg{color:var(--muted)}nav button:hover,#recent button:hover,.foot button:hover{background:var(--chip)}nav button.on{color:var(--accent);background:var(--on);font-weight:600}nav .on svg{color:inherit}
+#recent{margin-bottom:12px}#recent button{white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis;font-size:13px;min-height:34px;padding:6px 13px}
+.caption{margin:18px 12px 7px;color:var(--muted);font-size:12px}.foot{margin-top:auto;border-top:1px solid var(--line);padding-top:9px}.foot button{margin:0}
+header{grid-area:1/2;padding:0 26px}#scope{font-size:16px;font-weight:550;border:0;padding:6px;background:var(--bg)}#mode{font-size:12px}#tip{grid-area:2/2;color:#cc5037;text-align:center;padding-inline:12px;overflow-wrap:anywhere}
+section{grid-area:3/2;overflow:auto;min-width:0;padding:10px max(5%,(100% - 900px)/2) 60px}
+article,.card{padding:18px;border:1px solid var(--line);background:var(--bg);border-radius:18px;margin:14px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+article button,#quick button{font-size:13px;padding:6px 10px;margin:5px 6px 0 0}
+.primary,#send{background:#6054df;color:#fff;border:0}.primary:hover,#send:hover{background:#5045ce}.stop{color:#d34c4c}#haltAll{border:0;background:transparent;font-size:13px;padding:7px}#haltAll{color:var(--muted)}#haltAll:hover,#haltAll.paused{background:#d7454514;color:#ca4949}
+#talk{padding:0 max(24px,(100% - 780px)/2) 20px;display:flex;flex-direction:column;overflow:hidden;position:relative}
+#talk.empty{justify-content:center;overflow:auto;padding-bottom:clamp(36px,12vh,130px)}
+#welcome{text-align:center;margin-bottom:30px}#art{width:230px;height:auto;display:block;margin:0 auto 15px}h1{font-size:clamp(27px,3vw,36px);font-weight:580;letter-spacing:-.04em;line-height:1.4;margin:0}
+#composer{border:1px solid var(--line);border-radius:25px;box-shadow:var(--shadow);padding:17px 15px 12px;flex:none;background:var(--bg)}
+#composer:focus-within{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+#goal{resize:none;outline:none;border:none;padding:3px 7px;font-size:16px;line-height:1.6;display:block;min-height:50px;max-height:22vh;background:none}
+#goal::placeholder{color:var(--muted)}.tools{gap:4px;margin-top:6px}.tools .icon{border-radius:50%}#send{width:39px;height:39px}#more{background:var(--rail);border:1px solid var(--line)}#strategy{border:none;font-size:14px;background:var(--rail);border-radius:30px;padding:7px 10px;max-width:128px}
+.shortcut{justify-content:center;flex-wrap:wrap;margin-top:23px}.shortcut button{background:none;border-radius:22px;font-size:14px;display:flex;align-items:center;gap:8px;padding:8px 15px}.shortcut button:hover{background:var(--rail)}.shortcut svg{color:var(--accent)}.shortcut button:nth-child(2) svg{color:#188c85}.shortcut button:nth-child(3) svg{color:#d48931}
+#feed{flex:1;overflow:auto;scrollbar-width:thin;padding:0 4px;min-height:0}#feed article{border:none;padding:10px 0 22px;line-height:1.85;margin:0;font-size:16px}#feed article button,#feed summary{border:none;background:none;color:var(--muted);font-size:12px;padding:4px 7px}#feed article button:hover{background:var(--chip)}#feed article:target{background:var(--rail)}
+.mine{width:fit-content;max-width:85%;padding:10px 17px;border-radius:20px 20px 5px 20px;background:var(--chip);margin:0 0 22px auto}.author{font-weight:600;margin-bottom:9px;display:flex;align-items:center;gap:9px;font-size:14px}.author small{font-weight:400;font-size:12px}.author .mark{width:26px;height:26px;border-radius:9px}.reply{margin:0 0 10px}#talk:not(.empty) :is(#welcome,.shortcut),.empty #feed{display:none}
+dialog{width:min(430px,94vw);color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:22px;padding:22px;max-height:85dvh;box-shadow:var(--shadow)}dialog::backdrop,#mask{background:#14123055}dialog h3{margin:12px 0}dialog .inline h3{margin:0 auto 0 0}#desk small,#desk label,#desk select{display:block;margin:12px 0}#meter{font-size:22px;color:var(--accent)}#calls,#monthly{white-space:pre-line;overflow-wrap:anywhere}#quick{margin-top:12px}#when{margin-bottom:10px;font-size:14px}#due{width:220px;flex:0 1 auto}#inbox{align-self:center}#menu,#mask{display:none}
+@media(max-width:800px){
+body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0,1fr)}#rail{display:none;position:fixed;inset:0 auto 0 0;width:min(286px,88vw);z-index:5}body.open #rail{display:flex}body.open #mask{display:block;position:fixed;inset:0;z-index:4}#menu{display:grid}header{padding:0 10px;gap:2px}#mode{font-size:0}#mode:before{content:'预演';font-size:11px}#mode.live:before{content:'在线'}#scope{font-size:14px;max-width:105px}#haltAll{font-size:12px;padding:5px}#talk{padding:0 12px max(12px,env(safe-area-inset-bottom))}#talk.empty{padding-bottom:8vh}#art{width:176px}#welcome{margin-bottom:23px}.shortcut{gap:6px;margin-top:18px}.shortcut button{font-size:13px;padding:7px 10px;gap:4px}#composer{padding:12px 10px 10px;border-radius:21px}#strategy{max-width:88px}#feed article{font-size:15px}.row input{flex-basis:145px}}
+@media(max-height:530px){#art,.shortcut{display:none}#talk.empty{padding-bottom:8px}#welcome{margin:6px 0}h1{font-size:21px}}
+@media(min-width:801px){#menu{display:grid}body.collapsed{grid-template-columns:0 minmax(0,1fr)}body.collapsed #rail{display:none}}
+#goal:disabled,#send:disabled{opacity:.65}#feed article.highlight{border-radius:15px;box-shadow:inset 0 0 0 2px var(--on);padding-inline:12px}
 </style>
-<header><b class="logo">林泽 <small>LINZE / 15</small></b><span id="mode"></span><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select></header>
-<nav></nav><div id="tip" role="alert"></div>
-<section id="talk"><button id="inbox" hidden></button><div id="feed"></div><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="每日成本">每日成本</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="我的设备">我的设备</button><button data-goal="计划列表">计划列表</button><button data-goal="执行台账">执行台账</button><button data-goal="渠道健康">渠道健康</button><button data-goal="到期清单">到期清单</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=哥">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button></div><div class="card"><textarea rows="3" id="goal" placeholder="和林泽说点什么，或输入「任务 给门店做一个销量网站」"></textarea><div class="row"><button id="mic">语音输入</button><input type="datetime-local" id="due" aria-label="计划执行时间"><button id="send" class="primary">发送 ↑</button></div></div>
-<small>试试「记住 称呼=哥」「更正 称呼=小林」「回忆 称呼」。前缀“任务 ”启动派单。定时任务只在服务运行时处理。</small></section>
+<div id="mask"></div><aside id="rail"><div class="brand"><span class="mark"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 10v4m4.5-8v12M12 2v20m4.5-16v12m4.5-8v4"/></svg></span>林泽 <small>LinZe</small><span class="grow"></span><button id="theme" class="icon" aria-label="切换明暗主题" title="切换明暗主题"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button></div>
+<nav aria-label="工作空间"></nav><div id="recentTitle" class="caption" hidden>最近消息</div><div id="recent"></div>
+<div class="foot"><button id="prefs"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>用量与语音</button></div></aside>
+<header><button id="menu" class="icon" aria-label="切换侧栏" title="切换侧栏"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h16M4 16h11"/></svg></button><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select><span id="mode"></span><span class="grow"></span><button id="haltAll" title="停止所有任务">全局急停</button><button id="settings" class="icon" aria-label="用量与语音设置" title="用量与语音设置"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg></button></header>
+<div id="tip" role="alert"></div>
+<section id="talk" class="empty"><button id="inbox" hidden></button><div id="welcome"><svg id="art" viewBox="0 0 260 100" aria-hidden="true"><defs><linearGradient id="g"><stop stop-color="#58bde9"/><stop offset=".48" stop-color="#524bea"/><stop offset="1" stop-color="#bf6aff"/></linearGradient></defs><g fill="none" stroke="url(#g)" stroke-width="1.1" opacity=".76"><path d="M3 57.0 C60 58.0 62 124.0 122 47.0 S195 79.0 257 53.0"/><path d="M3 57.1 C60 56.5 62 121.1 122 47.8 S195 76.4 257 53.1"/><path d="M3 57.3 C60 55.0 62 118.3 122 48.6 S195 73.9 257 53.2"/><path d="M3 57.4 C60 53.5 62 115.4 122 49.3 S195 71.3 257 53.3"/><path d="M3 57.6 C60 52.0 62 112.6 122 50.1 S195 68.8 257 53.4"/><path d="M3 57.7 C60 50.4 62 109.7 122 50.9 S195 66.2 257 53.5"/><path d="M3 57.9 C60 48.9 62 106.9 122 51.7 S195 63.6 257 53.6"/><path d="M3 58.0 C60 47.4 62 104.0 122 52.5 S195 61.1 257 53.7"/><path d="M3 58.2 C60 45.9 62 101.2 122 53.2 S195 58.5 257 53.8"/><path d="M3 58.3 C60 44.4 62 98.3 122 54.0 S195 56.0 257 53.9"/><path d="M3 58.5 C60 42.9 62 95.5 122 54.8 S195 53.4 257 54.0"/><path d="M3 58.6 C60 41.4 62 92.6 122 55.6 S195 50.8 257 54.1"/><path d="M3 58.8 C60 39.9 62 89.8 122 56.4 S195 48.3 257 54.2"/><path d="M3 58.9 C60 38.3 62 86.9 122 57.1 S195 45.7 257 54.3"/><path d="M3 59.0 C60 36.8 62 84.0 122 57.9 S195 43.1 257 54.4"/><path d="M3 59.2 C60 35.3 62 81.2 122 58.7 S195 40.6 257 54.5"/><path d="M3 59.3 C60 33.8 62 78.3 122 59.5 S195 38.0 257 54.6"/><path d="M3 59.5 C60 32.3 62 75.5 122 60.3 S195 35.5 257 54.7"/><path d="M3 59.6 C60 30.8 62 72.6 122 61.0 S195 32.9 257 54.8"/><path d="M3 59.8 C60 29.3 62 69.8 122 61.8 S195 30.3 257 54.9"/><path d="M3 59.9 C60 27.8 62 66.9 122 62.6 S195 27.8 257 55.0"/><path d="M3 60.1 C60 26.2 62 64.1 122 63.4 S195 25.2 257 55.0"/><path d="M3 60.2 C60 24.7 62 61.2 122 64.2 S195 22.7 257 55.1"/><path d="M3 60.4 C60 23.2 62 58.4 122 65.0 S195 20.1 257 55.2"/><path d="M3 60.5 C60 21.7 62 55.5 122 65.7 S195 17.5 257 55.3"/><path d="M3 60.7 C60 20.2 62 52.7 122 66.5 S195 15.0 257 55.4"/><path d="M3 60.8 C60 18.7 62 49.8 122 67.3 S195 12.4 257 55.5"/><path d="M3 61.0 C60 17.2 62 47.0 122 68.1 S195 9.9 257 55.6"/><path d="M3 61.1 C60 15.7 62 44.1 122 68.9 S195 7.3 257 55.7"/><path d="M3 61.2 C60 14.1 62 41.2 122 69.6 S195 4.7 257 55.8"/><path d="M3 61.4 C60 12.6 62 38.4 122 70.4 S195 2.2 257 55.9"/><path d="M3 61.5 C60 11.1 62 35.5 122 71.2 S195 -0.4 257 56.0"/><path d="M3 61.7 C60 9.6 62 32.7 122 72.0 S195 -3.0 257 56.1"/><path d="M3 61.8 C60 8.1 62 29.8 122 72.8 S195 -5.5 257 56.2"/><path d="M3 62.0 C60 6.6 62 27.0 122 73.5 S195 -8.1 257 56.3"/><path d="M3 62.1 C60 5.1 62 24.1 122 74.3 S195 -10.6 257 56.4"/><path d="M3 62.3 C60 3.6 62 21.3 122 75.1 S195 -13.2 257 56.5"/><path d="M3 62.4 C60 2.0 62 18.4 122 75.9 S195 -15.8 257 56.6"/><path d="M3 62.6 C60 0.5 62 15.6 122 76.7 S195 -18.3 257 56.7"/><path d="M3 62.7 C60 -1.0 62 12.7 122 77.4 S195 -20.9 257 56.8"/><path d="M3 62.9 C60 -2.5 62 9.9 122 78.2 S195 -23.4 257 56.9"/><path d="M3 63.0 C60 -4.0 62 7.0 122 79.0 S195 -26.0 257 57.0"/></g></svg><h1>今天，想聊点什么？</h1></div><div id="feed"></div>
+<div id="composer"><div id="when" class="inline" hidden><label for="due">定时</label><input type="datetime-local" id="due"><button id="clearTime" class="icon" aria-label="取消定时" title="取消定时"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<textarea rows="1" id="goal" aria-label="消息" placeholder="和林泽聊聊，或交给我一个任务…"></textarea>
+<div class="tools"><button id="more" class="icon" aria-label="快捷指令" title="快捷指令"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button><select id="strategy" aria-label="用量策略"><option value="eco">省量</option><option selected value="balanced">自动</option><option value="deep">深度</option></select><button id="clock" class="icon" aria-label="定时发送" title="定时发送"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2"/></svg></button><span class="grow"></span>
+<button id="mic" class="icon" aria-label="语音输入" title="语音输入"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+<button id="callVoice" class="icon" aria-label="连续对话" title="连续对话"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg></button>
+<button id="send" class="icon" aria-label="发送" title="发送"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></div>
+<div id="liveBar" hidden><button id="conversation">连续对话</button> <small id="voiceStatus"></small></div></div>
+<div class="shortcut"><button data-goal="任务 " >拆解任务</button><button data-goal="今日日程">今日日程</button><button data-goal="主动复盘">复盘想法</button></div></section>
+<dialog id="commands"><div class="inline"><h3>快捷指令</h3><button data-close class="icon" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="每日成本">每日成本</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="我的设备">我的设备</button><button data-goal="计划列表">计划列表</button><button data-goal="执行台账">执行台账</button><button data-goal="渠道健康">渠道健康</button><button data-goal="到期清单">到期清单</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=哥">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button><button data-goal="成长档案">成长档案</button><button data-goal="模型用量">模型用量</button></div></dialog>
+<dialog id="desk"><div class="inline"><h3>用量与语音</h3><button data-close class="icon" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="monthly" style="white-space:pre-line;font-size:13px"></div><h3>本次执行</h3><div id="meter">0 Token</div><div id="calls">尚无请求</div>
+<small>当前策略</small>
+<small id="policyInfo"></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3>
+<label><input id="autoRead" type="checkbox"> 自动朗读新回复</label>
+<select id="voiceName" aria-label="声音"><option value="">系统中文声音</option></select>
+<small>语速</small><input type="range" id="rate" min=".7" max="1.5" step=".1" value="1"><div class="row"><button id="demo">试听</button><button id="quiet">停止朗读</button></div>
+<small>仅朗读本页新发送的即时任务。优先使用设备本地语音。</small></dialog>
 <section hidden><h2>长期记忆</h2><p>按分区保存。点开历史可查看原话、修改时间并恢复版本。</p>
 <div class="row"><input id="name" placeholder="记忆名称"><input id="value" placeholder="内容"><label><input type="checkbox" id="pin">常用</label><button id="save" class="primary">记住</button></div>
 <div class="row" style="margin-top:12px"><input id="query" placeholder="检索或查看已停用记忆的历史"><button id="search">搜索</button><button id="versions">按名称查历史</button><button id="export">导出记录</button></div><div id="mem"></div><div id="history"></div></section>
@@ -62,13 +78,7 @@ section{grid-column:2;grid-row:3;min-width:0}#desk{grid-column:3;grid-row:3;alig
 <select id="stage8"></select><button id="save8">保存想法</button><button id="clear8">清空</button></div>
 <p>我现在有 <select id="free8"><option value="0">想休息</option><option>2</option><option selected>5</option><option>15</option><option>30</option><option>120</option></select> 分钟</p>
 <div id="advice8"></div><div id="items8"></div></section>
-<aside id="desk"><button id="haltAll" class="stop">全局急停</button><div id="monthly" style="white-space:pre-line;font-size:13px"></div><h3>本次执行</h3><div id="meter">0 Token</div><div id="calls">尚无请求</div>
-<small>任务策略 · 对下一条生效</small><select id="strategy" aria-label="用量策略"><option value="eco">省量 · 短问答</option><option selected value="balanced">均衡 · 日常工作</option><option value="deep">深度 · 多步复核</option></select>
-<small id="policyInfo"></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3><button id="conversation">连续对话</button><small id="voiceStatus"></small>
-<label><input id="autoRead" type="checkbox"> 自动朗读新回复</label>
-<select id="voiceName" aria-label="声音"><option value="">系统中文声音</option></select>
-<small>语速</small><input type="range" id="rate" min=".7" max="1.5" step=".1" value="1"><div class="row"><button id="demo">试听</button><button id="quiet">停止朗读</button></div>
-<small>仅朗读本页新发送的即时任务。优先使用设备本地语音。</small></aside><script>
+<script>
 const $=id=>document.getElementById(id), token=location.hash.slice(1), sections=document.querySelectorAll('section')
 let state,voice,epoch=0
 function button(label,fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
@@ -87,7 +97,7 @@ async function api(action,data={}){
 ;['对话','记忆','学习与任务','工作现场','机会','插件','素材库','通讯','想法'].forEach((name,i)=>{
  let b=button(name,()=>{sections.forEach((s,j)=>s.hidden=i!==j);document.querySelectorAll('nav button').forEach((el,j)=>el.className=i===j?'on':'');$('tip').textContent='';refresh()});document.querySelector('nav').append(b);if(!i)b.className='on'
 })
-const stamp=x=>new Date(x).toLocaleString()
+const stamp=x=>new Date(x).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 async function historyOf(name){
  let rows=await api('history',{name});$('history').replaceChildren();card('history',name+' · '+rows.length+' 个版本')
  for(let [i,x] of rows.entries()){
@@ -265,7 +275,7 @@ $('demo').onclick=()=>speak('哥，我是林泽。任务已经整理好了。')
 $('quiet').onclick=stopVoice
 $('strategy').onchange=()=>{$('policyInfo').textContent=({eco:'6 次 · 预计上限 12,000 Token',balanced:'12 次 · 预计上限 36,000 Token',deep:'18 次 · 预计上限 120,000 Token'})[$('strategy').value]}
 $('strategy').onchange()
-for(let b of document.querySelectorAll('#quick button'))b.onclick=()=>{$('goal').value=b.dataset.goal;$('goal').focus()}
+for(let b of document.querySelectorAll('[data-goal]'))b.onclick=()=>{$('commands').close();$('goal').value=b.dataset.goal;$('goal').focus()}
 function showUsage(r){
  let u=r?.usage
  $('meter').textContent=(u?.estimated?'约 ':'')+(u?.total||0).toLocaleString()+' Token'
@@ -279,11 +289,25 @@ $('preview').onclick=async()=>{let m=await api('preview',{goal:$('probe').value}
 async function refresh(){
  state=await api('state',{catalog:!sections[2].hidden,before})
  $('mode').textContent=(state.live?'已开启外部模型':'本地预演')+' · '+(state.vector?'Mem0 + 本地记忆':'本地记忆')
- let f=$('feed');let last=f.scrollHeight-f.scrollTop-f.clientHeight<60
+ let f=$('feed');let expanded=new Set([...f.querySelectorAll('details[open]')].map(d=>d.parentElement.id));let last=f.scrollHeight-f.scrollTop-f.clientHeight<60
  f.replaceChildren()
- if(!state.jobs.length)card('feed','你好，我是林泽。\n把想做的事告诉我，或者先存一条记忆。')
+ $('talk').classList.toggle('empty',!state.jobs.length&&!state.pending?.length)
+ $('mode').classList.toggle('live',state.live)
+ $('recentTitle').hidden=!state.jobs.length
+ $('recent').replaceChildren()
+ for(let job of state.jobs.slice(0,8)){
+   let jump=button(job.goal,()=>{document.querySelector('nav button').click();let target=$('msg'+job.id);target?.scrollIntoView({block:'start'});target?.classList.add('highlight')})
+   $('recent').append(jump)
+ }
  for(let j of state.jobs.slice().reverse()){
- let r=JSON.parse(j.result),a=card('feed',stamp(j.ts)+' · '+j.status+'\n'+j.goal+'\n\n'+(r?.answer||'等待处理')+'\n')
+ let r=JSON.parse(j.result),a=card('feed','')
+ a.id='msg'+j.id
+ let mine=document.createElement('div'),who=document.createElement('div'),reply=document.createElement('div')
+ mine.className='mine';mine.textContent=j.goal
+ who.className='author';who.append(document.querySelector('.mark').cloneNode(true),'林泽')
+ let time=document.createElement('small');time.textContent=stamp(j.ts);who.append(time)
+ reply.className='reply';reply.textContent=r?.answer||({queued:'等待处理',working:'正在思考…',cancelled:'已取消',held:'已暂缓',waiting_node:'等待设备连接'}[j.status]||j.status)
+ a.append(mine,who,reply)
  a.append(button('收为素材',()=>pickClip(j)))
  if((!r||r.partial)&&['working','queued','held','waiting_node'].includes(j.status))a.append(button('取消',async()=>{await api('cancel',{ident:j.id});refresh()}))
  if(j.goal.startsWith('任务 ')&&['paused','failed','interrupted'].includes(j.status))a.append(button('从检查点继续',async()=>{
@@ -291,11 +315,12 @@ async function refresh(){
    await api('resume',{ident:j.id,mode:$('strategy').value});refresh()
   }
  }))
- if(r&&!r.partial){a.append(button('朗读',()=>speak(r.answer)),button('查看用量',()=>showUsage(r)))
+ if(r&&!r.partial){a.append(button('朗读',()=>speak(r.answer)),button('查看用量',()=>{showUsage(r);$('desk').showModal()}))
  if(listenJob===j.id){listenJob='';speak(r.answer,session)}
  if(waiting.delete(j.id)&&$('autoRead').checked&&!document.hidden)speak(r.answer)
- let d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');s.textContent='查看依据与任务记录';p.textContent=JSON.stringify(r,null,2);d.append(s,p);a.append(d)}
+ let d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');s.textContent='查看依据与任务记录';p.textContent=JSON.stringify(r,null,2);d.open=expanded.has(a.id);d.append(s,p);a.append(d)}
  }
+ $('haltAll').classList.toggle('paused',state.halted)
  $('haltAll').hidden=$('scope').value!=='private'
  $('haltAll').textContent=state.halted?'解除全局暂停':'全局急停'
  $('monthly').textContent=state.account||''
@@ -306,14 +331,14 @@ async function refresh(){
    await api('submit',{goal:op+'记忆 '+x.id});refresh()
   }))
  }
- showUsage(JSON.parse(state.jobs[0]?.result||'null'))
+ if(!$('desk').open)showUsage(JSON.parse(state.jobs[0]?.result||'null'))
  if(last)f.scrollTop=f.scrollHeight
  renderMem($('query').value?await api('search',{q:$('query').value}):state.memories)
  $('skills').replaceChildren();$('events').replaceChildren()
  for(let s of state.skills){let a=card('skills','#'+s.id+' · '+s.state+' · '+s.source.slice(0,8)+'\n'+s.body+'\n');if(!s.source.startsWith('plugin:'))a.append(button(s.state==='approved'?'禁用':'批准',async()=>{await api('skill',{ident:s.id,approve:s.state!=='approved'});refresh()}))}
  for(let e of state.events.slice().reverse())card('events',stamp(e.ts)+' · '+e.payload.role+' · '+e.payload.stage+' '+(e.payload.reason||e.payload.brief||e.payload.action||''))
 }
-$('send').onclick=async()=>{let d=$('due').value;let id=await api('submit',{mode:$('strategy').value,goal:$('goal').value,due:d?new Date(d).toISOString():null});if(!d&&$('autoRead').checked)waiting.add(id);$('goal').value=$('due').value='';await refresh();$('feed').scrollTop=1e8}
+$('send').onclick=async()=>{if(!$('goal').value.trim()||$('send').disabled)return;$('send').disabled=true;$('goal').readOnly=true;try{let d=$('due').value;let id=await api('submit',{mode:$('strategy').value,goal:$('goal').value,due:d?new Date(d).toISOString():null});if(!d&&$('autoRead').checked)waiting.add(id);$('goal').value=$('due').value='';$('when').hidden=true;$('goal').style.height='';await refresh();$('feed').scrollTop=1e8}finally{$('send').disabled=false;$('goal').readOnly=false}}
 $('mic').onclick=()=>{let C=window.SpeechRecognition||window.webkitSpeechRecognition;if(!C)return err(Error('浏览器不支持语音识别'));if(!confirm('浏览器可能使用云端语音服务，继续？'))return;voice=new C();let e=epoch;voice.lang='zh-CN';voice.onresult=r=>{if(e===epoch)$('goal').value+=r.results[0][0].transcript};voice.onerror=r=>err(Error(r.error));voice.start()}
 $('scope').onchange=()=>{epoch++;$('nodeCode').replaceChildren();$('nodeRows').replaceChildren();$('paircode').replaceChildren();$('devices').replaceChildren();fill8(null);$('items8').replaceChildren();$('advice8').replaceChildren();$('autoClip').checked=false;if(!sections[8].hidden)load8();$('channels').replaceChildren();clearClip();before=null;$('hit').textContent='';['triggers','method','probe'].forEach(id=>$(id).value='');waiting.clear();voice?.abort();window.speechSynthesis?.cancel();['goal','query','name','value','due'].forEach(x=>$(x).value='');['history','mem','feed','skills','events'].forEach(x=>$(x).replaceChildren());refresh()}
 $('save').onclick=async()=>{await api('remember',{name:$('name').value,value:$('value').value,pinned:$('pin').checked});$('name').value=$('value').value='';refresh()}
@@ -395,7 +420,7 @@ const tab=document.querySelectorAll('nav button')[4]
 let lastFocus=-1
 async function radar(){
  let d=await api('opportunities'),p=d.profile,items=d.items.filter(x=>x.state==='new')
- tab.textContent='机会'+(items.length?' · '+items.length:'')
+ tab.lastChild.textContent='机会'+(items.length?' · '+items.length:'')
  $('inbox').hidden=!items.length
  if(items.length)$('inbox').textContent='林泽发现 '+items.length+' 条线索 · '+items[0].title
  if(lastFocus!==epoch){
@@ -431,6 +456,27 @@ $('checkEvent').onclick=async()=>{let yes=await api('signal',{title:$('eventName
 $('rescan').onclick=async()=>{await api('rescan');$('tip').textContent='已请求检查配置的来源';setTimeout(radar,1500)}
 $('notify').onclick=async()=>{if(!window.Notification)return err(Error('浏览器不支持通知'));let status=await Notification.requestPermission();localStorage['linze-opt-in']=status==='granted'?'yes':'no';$('tip').textContent=status;radar()}
 $('scope').addEventListener('change',()=>{for(let x of ['who','why','areas','topics','eventName','eventText'])$(x).value='';$('active').checked=false;$('inbox').hidden=true;$('sourceList').replaceChildren();$('agenda').replaceChildren();$('leads').replaceChildren();radar()})
+const shapes=['M4 18l-1 3 5-2a9 9 0 1 0-4-4Z','M12 21C2 15 2 2 12 4c10-2 10 11 0 17ZM12 4v17M5 10h4m6 4h4','M5 5h14v16H5zM9 3h6v4H9zM8 13l3 3 5-5','M3 4h18v13H3zM8 21h8m-4-4v4','M12 3a9 9 0 1 0 .01 0M9 15l2-5 5-2-2 5Z','M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm13 0v6m-3-3h6','M3 6h7l2 3h9v11H3z','M3 5h18v14H3ZM3 6l9 7 9-7','M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8zM10 21h4','M4 6h16v15H4zM8 3v6m8-6v6M4 11h16']
+function decorate(b,i){let svg=$('more').firstChild.cloneNode(true);svg.querySelector('path').setAttribute('d',shapes[i]);b.prepend(svg)}
+document.querySelectorAll('nav button').forEach((b,i)=>{decorate(b,i);b.addEventListener('click',()=>document.body.classList.remove('open'))})
+document.querySelectorAll('.shortcut button').forEach((b,i)=>decorate(b,[2,9,8][i]))
+$('menu').onclick=()=>document.body.classList.toggle(innerWidth>800?'collapsed':'open')
+$('mask').onclick=()=>document.body.classList.remove('open')
+$('settings').onclick=$('prefs').onclick=()=>{document.body.classList.remove('open');$('desk').showModal()}
+$('more').onclick=()=>$('commands').showModal()
+document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close())
+$('clock').onclick=()=>{$('when').hidden=false;$('due').focus()}
+$('clearTime').onclick=()=>{$('when').hidden=true;$('due').value=''}
+$('callVoice').onclick=()=>$('conversation').click()
+new MutationObserver(()=>$('liveBar').hidden=$('conversation').textContent!=='结束对话').observe($('conversation'),{childList:true})
+$('goal').oninput=()=>{$('goal').style.height='auto';$('goal').style.height=$('goal').scrollHeight+'px'}
+$('goal').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey&&e.keyCode!==229){e.preventDefault();$('send').click()}}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('open')})
+$('scope').addEventListener('change',()=>{$('recent').replaceChildren();$('when').hidden=true;$('calls').textContent=$('monthly').textContent=''})
+const root=document.documentElement
+root.classList.toggle('dark',localStorage.linzeTheme==='dark')
+$('theme').onclick=()=>localStorage.linzeTheme=root.classList.toggle('dark')?'dark':'light'
+
 radar();setInterval(radar,60000)
 refresh();setInterval(()=>{if(state?.jobs.some(j=>['queued','working','waiting_node','dispatched'].includes(j.status)))refresh()},1200)
 </script></html>

@@ -28,7 +28,14 @@ with tempfile.TemporaryDirectory() as tmp:
                 Object.defineProperty(window,'SpeechSynthesisUtterance',{value:class {constructor(s){this.text=s}}})""")
                 page.goto(url)
                 page.locator("#mode").filter(has_text="本地预演").wait_for()
+                page.click("#settings")
                 page.check("#autoRead")
+                page.click("#desk [data-close]")
+                page.click("#clock")
+                page.click("#clearTime")
+                page.click("#more")
+                page.click("#quick [data-goal=成长档案]")
+                assert page.input_value("#goal") == "成长档案"
                 assert page.evaluate("window.spoken.length") == 0
                 page.fill("#goal", "记住 称呼=小林")
                 page.click("#send")
@@ -36,6 +43,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.wait_for_timeout(1500)
                 page.evaluate("refresh()")
                 assert page.evaluate("window.spoken.length") == 1
+                if width < 801:
+                    page.click("#menu")
                 page.click("nav button:nth-child(2)")
                 page.click("#mem button:first-of-type")
                 page.locator("#history").filter(has_text="记住 称呼=小林").wait_for()
@@ -43,6 +52,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.select_option("#scope", "web")
                 page.wait_for_timeout(350)
                 assert "小林" not in page.locator("body").inner_text()
+                if width < 801:
+                    page.click("#menu")
                 page.click("nav button:nth-child(3)")
                 page.fill("#triggers", "部署网站" + str(width))
                 page.fill("#method", "先做预演")
@@ -54,6 +65,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.fill("#probe", "晚安")
                 page.click("#preview")
                 page.locator("#hit").filter(has_text="保持静默").wait_for()
+                if width < 801:
+                    page.click("#menu")
                 page.click("nav button:nth-child(5)")
                 for sel, value in [
                     ("who", "咖啡店经理"),
@@ -79,6 +92,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.locator("#leads article").filter(
                     has_text="已忽略"
                 ).first.wait_for()
+                if width < 801:
+                    page.click("#menu")
                 page.click("nav button:nth-child(6)")
                 page.set_input_files(
                     "#package", "examples/event-assistant/skills/coffee-break/SKILL.md"
@@ -97,6 +112,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.locator("#installed article").filter(
                     has_text="暂无插件"
                 ).wait_for()
+                if width < 801:
+                    page.click("#menu")
                 page.click("nav button:first-child")
                 # Only private had a message so far. Create a scoped fixture.
                 original = f"网页素材测试-{width}"
