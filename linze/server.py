@@ -88,7 +88,7 @@ def make_server(rt, desk, port=0):
                     not 0
                     < size
                     < (
-                        2850000
+                        17000000 if self.path=="/v1/files" else 2850000
                         if self.path in ("/v1/plugin-preview", "/v1/plugin-install","/v1/share-frame")
                         else 100000
                     )
@@ -116,6 +116,8 @@ def make_server(rt, desk, port=0):
                 else:
                     actions = {
                         "state": rt.state,
+                        "conversation": rt.conversation,
+                        "files": rt.files,
                         "older": rt.older,
                         "models": rt.settings.call,
                         "model-access": lambda scope,enable: rt.devices.model_access(scope,enable),

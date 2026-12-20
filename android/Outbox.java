@@ -33,7 +33,15 @@ final class Outbox {
     }
 
     void stage(String event, String text, String files) throws Exception {
+        stage(event,text,files,"");
+    }
+
+    void stage(String event, String text, String files, String chat) throws Exception {
         UUID.fromString(event);
+        if (!chat.isEmpty()) {
+            if (!chat.matches("[a-f0-9]{32}")) throw new IOException();
+            event += "@" + chat;
+        }
         synchronized (Outbox.class) {
             if (file.exists()) throw new Pending();
             Cipher c = cipher(Cipher.ENCRYPT_MODE, null);
@@ -60,7 +68,12 @@ final class Outbox {
                 String[] fields = new String(cipher(Cipher.DECRYPT_MODE, iv).doFinal(data),
                                              StandardCharsets.UTF_8).split("\n", 3);
                 if (fields.length != 3) throw new IOException();
-                UUID.fromString(fields[0]);
+                String[] route = fields[0].split("@", -1);
+                UUID.fromString(route[0]);
+                if (route.length > 1) {
+                    if (route.length != 2 || !route[1].matches("[a-f0-9]{32}")) throw new IOException();
+                    return new String[]{route[0],fields[1],fields[2],route[1]};
+                }
                 return fields;
             }
         }

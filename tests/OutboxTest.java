@@ -43,7 +43,10 @@ public class OutboxTest {
         Files.write(box.file.toPath(), raw);
         box.quarantine();
         if (box.read() != null) throw new AssertionError();
-        box.stage(event,text,files);
+        String chat = UUID.randomUUID().toString().replace("-","");
+        box.stage(event,text,files,chat);
+        if (!Arrays.equals(new Outbox(dir,"test.invalid","pair",key).read(),
+                           new String[]{event,files,text,chat})) throw new AssertionError();
         box.clear(event);
         if (box.read() != null) throw new AssertionError();
     }

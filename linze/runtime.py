@@ -1,7 +1,7 @@
 import json
 import time
 from .provider import preview,pictures
-from . import uploads,learning
+from . import uploads,learning,conversations
 from .personal import Personal
 from . import planner,vault,alerts
 import os
@@ -21,14 +21,15 @@ from .projects import Projects
 from .radar import Radar
 from .skills import Router, configure
 
-def history_page(c, scope, before=None, size=50):
-    args = [scope]
-    clause = ""
+def history_page(c, scope, before=None, size=50, chat=""):
+    conversations.validate(c,scope,chat)
+    args = [scope,chat]
+    clause = " AND coalesce((SELECT chat FROM chat_jobs WHERE job=jobs.id),'')=?"
     if before is not None:
         cursor = c.execute("SELECT ts,rowid FROM jobs WHERE scope=? AND id=?", (scope,before)).fetchone()
-        if not cursor:
+        if not cursor or conversations.current(c,before)!=chat:
             raise ValueError()
-        clause = " AND (ts,rowid)<(?,?)"
+        clause += " AND (ts,rowid)<(?,?)"
         args.extend(cursor)
     rows = c.execute("SELECT * FROM jobs WHERE scope=?"+clause+
                      " ORDER BY ts DESC,rowid DESC LIMIT ?", (*args,size+1)).fetchall()
@@ -41,6 +42,7 @@ SCOPES = ("private", *ROLES)
 class Runtime:
     def __init__(self, ledger, model=None, sources=None):
         self.db = ledger
+        conversations.init(ledger)
         uploads.init(ledger)
         learning.init(ledger)
         self.projects = Projects(ledger)
@@ -76,10 +78,22 @@ class Runtime:
                     AND EXISTS (SELECT 1 FROM batches WHERE job=jobs.id)""")
             c.execute("UPDATE jobs SET status='interrupted',result=NULL WHERE status='working'")
 
-    def web_submit(self,scope,goal,due=None,mode="balanced"):
-        return self.submit(scope,goal,due,mode,owner=True)
+    def conversation(self,scope,title,chat=""):
+        with self.db.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            return conversations.save(c,scope,title,chat)
 
-    def submit(self, scope, goal, due=None, mode="balanced", *, owner=False):
+    def files(self,scope,chat="",**options):
+        if scope!="private" or (options.get("op") in ("upload","ask") and not self.model):
+            raise ValueError()
+        with self.db.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            return conversations.web_files(c,chat,**options)
+
+    def web_submit(self,scope,goal,due=None,mode="balanced",chat=""):
+        return self.submit(scope,goal,due,mode,owner=True,chat=chat)
+
+    def submit(self, scope, goal, due=None, mode="balanced", *, owner=False, chat=""):
         if mode not in POLICIES:
             raise ValueError()
         goal = vault.protect(goal.strip())
@@ -97,6 +111,7 @@ class Runtime:
                 (ident, scope, goal, now(), due or now()),
             )
             c.execute("INSERT INTO policy VALUES(?,?)", (ident, mode))
+            conversations.attach(c,scope,chat,ident)
             if scope=="private" and owner and (goal.startswith(("设备 ","追加 ","每天 ","定时 ","取消计划 ")) or goal=="我的设备" or goal in planner.COMMANDS):
                 if due:
                     raise ValueError("device jobs are immediate")
@@ -131,16 +146,17 @@ class Runtime:
                 (ident,),
             )
 
-    def older(self, scope, cursor):
+    def older(self, scope, cursor, chat=""):
         with self.db.db() as c:
-            jobs, more = history_page(c,scope,cursor)
+            jobs, more = history_page(c,scope,cursor,chat=chat)
             return dict(jobs=jobs,older=more)
 
-    def state(self, scope, catalog=False, before=None):
+    def state(self, scope, catalog=False, before=None, chat=""):
         with self.db.db() as c:
             expire(c)
             halted=bool(c.execute("SELECT halted FROM interlock").fetchone()[0])
-            jobs, older = history_page(c,scope)
+            jobs, older = history_page(c,scope,chat=chat)
+            chats = conversations.listing(c,scope)
             skills = (
                 [
                     dict(x)
@@ -153,7 +169,7 @@ class Runtime:
                 else []
             )
         return dict(
-            jobs=jobs,older=older,halted=halted,
+            jobs=jobs,older=older,chats=chats,halted=halted,
             pending=self.personal.pending() if scope=="private" else [],
             account=self.accounts.report() if scope=="private" else "",
             skills=skills,
@@ -186,6 +202,9 @@ class Runtime:
         with self.db.db() as c:
             return dict(
                 schema="linze.archive.v1",
+                chats=conversations.listing(c,scope),
+                chat_jobs=dict(c.execute("""SELECT job,chat FROM chat_jobs JOIN jobs ON id=job
+                                             WHERE scope=?""",(scope,))),
                 plans=self.projects.view(scope)["plans"],
                 routes=[
                     dict(r)
@@ -213,7 +232,7 @@ class Runtime:
                 log=self.db.logs(scope, limit=-1),
             )
 
-    def recent(self, scope):
+    def recent(self, scope, chat=""):
         # Never re-inject previous answers across a correction or a skill change.
         with self.db.db() as c:
             changes = (
@@ -225,8 +244,9 @@ class Runtime:
             )
             rows = c.execute(
                 """SELECT goal,result,ts FROM jobs WHERE scope=? AND status='completed'
-                           AND ts>? ORDER BY ts DESC LIMIT 6""",
-                (scope, changes),
+                           AND ts>? AND coalesce((SELECT chat FROM chat_jobs WHERE job=jobs.id),'')=?
+                           ORDER BY ts DESC,rowid DESC LIMIT 6""",
+                (scope, changes, chat),
             )
             history = []
             for row in rows:
@@ -250,6 +270,7 @@ class Runtime:
             if row is None:
                 return False
             ident, scope, goal = row["id"], row["scope"], row["goal"]
+            chat=conversations.current(c,ident)
             if goal.startswith("任务 "):
                 notes=[r[0] for r in c.execute("SELECT note FROM amendments WHERE job=? ORDER BY rowid",(ident,))]
                 # Keep checkpoint inputs stable even when a new requirement arrives mid-call.
@@ -387,7 +408,9 @@ class Runtime:
             elif goal == "团队进度":
                 with self.db.db() as c:
                     tasks = c.execute("""SELECT goal,status,id FROM jobs
-                        WHERE scope=? AND substr(goal,1,3)='任务 ' ORDER BY ts DESC LIMIT 8""",(scope,)).fetchall()
+                        WHERE scope=? AND substr(goal,1,3)='任务 '
+                        AND coalesce((SELECT chat FROM chat_jobs WHERE job=jobs.id),'')=?
+                        ORDER BY ts DESC LIMIT 8""",(scope,chat)).fetchall()
                 result = dict(status="recalled",answer="\n".join(
                     f"{t['id'][:8]} · {t['status']} · {t['goal'][3:90]}" for t in tasks) or "暂无团队任务。")
             elif goal == "我的画像":
@@ -470,7 +493,7 @@ class Runtime:
                 elif model:
                     profile = self.personal.context(goal) if scope=="private" else []
                     ids = {f["id"] for f in profile}
-                    history=self.recent(scope)
+                    history=self.recent(scope,chat)
                     packet = pack(goal, [f for f in refs if f["id"] not in ids], skills, history, mode)
                     if goal.startswith("语音聊天 ") and not packet["recent_dialogue"]:
                         packet["recent_dialogue"]=[h for h in history if h["question"].startswith("语音聊天 ")][-2:]

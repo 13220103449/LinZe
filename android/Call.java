@@ -24,6 +24,7 @@ public final class Call extends Service {
  final Conversation dialogue=new Conversation();
  long start;
  String state="准备通话",caption="",speaking="",host,key;
+ String chat="";
  boolean paused,ready,closed,allowOverlap;
  volatile boolean ended;
  volatile int round;int misses;
@@ -79,6 +80,7 @@ public final class Call extends Service {
    cipher.init(Cipher.DECRYPT_MODE,Main.key(),new GCMParameterSpec(128,Base64.decode(p.getString("iv",""),2)));
    cipher.updateAAD(host.getBytes("UTF-8"));
    key=new String(cipher.doFinal(Base64.decode(p.getString("token",""),2)),"UTF-8");
+   chat=i.hasExtra("chat")?i.getStringExtra("chat"):"";
    allowOverlap=i.getBooleanExtra("overlap",false);
    audio=getSystemService(AudioManager.class);
    IntentFilter noisy=new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
@@ -241,14 +243,14 @@ public final class Call extends Service {
   try{
    if(ended||seq!=round)return;
    box=new Outbox(getNoBackupFilesDir(),host,key,Main.key());
-   box.stage(d.event,d.text,"");
+   box.stage(d.event,d.text,"",chat);
   }catch(Exception e){answer(seq,"未发送。请结束通话，在设置里检查未确认发送和本机存储。");return;}
   String job=null;int errors=0;
   for(int attempt=0;attempt<65&&!ended&&round==seq;attempt++){
    try{
     if(job==null){
      if(seq!=round||ended)return;
-     job=post("/send",new JSONObject().put("event",d.event).put("text",d.text)).getString("job");
+     job=post("/send",new JSONObject().put("event",d.event).put("chat",chat).put("text",d.text)).getString("job");
      if(job.isEmpty()){job=null;throw new IOException();}
      box.clear(d.event);
     }

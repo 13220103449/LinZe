@@ -62,6 +62,9 @@ def route(c,job,goal):
         if len(rows)!=1:
             return finish(c,job,"rejected","找不到唯一的团队任务。")
         target,status,original=rows[0]
+        from .conversations import current
+        if current(c,target)!=current(c,job):
+            return finish(c,job,"rejected","请切换到原会话再追加。")
         if status not in ("queued","working","paused","interrupted","held"):
             return finish(c,job,"rejected","该任务无法追加，请检查状态。")
         note=match[2].strip()

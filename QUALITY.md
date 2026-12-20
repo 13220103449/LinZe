@@ -1,5 +1,7 @@
 # 交付与验收
 
+[0.24.0a1 日常会话预览](releases/v0.24.0a1/NOTES.md)　除 0.23 回归外，运行 python tests/daily_browser.py（设置 PYTHONPATH 为仓库路径并安装 Playwright Chromium），覆盖两个独立浏览器上下文的接续和模拟语音回调。tests/test_conversations.py 覆盖重放、授权和撤销。真机及付费项目保留未验收。
+
 ## 基础检查
 
 在隔离的仓库副本、Python 3.10 或更新版本中，从根目录运行。构建会生成本地产物。仅文档改动检查链接、差异和敏感信息即可。

@@ -1,5 +1,5 @@
 """Separate loopback HTTP handler for an HTTPS reverse proxy."""
-from . import uploads
+from . import uploads,conversations
 import hashlib
 import json
 import secrets
@@ -25,6 +25,7 @@ def digest(value):
 
 class Devices:
     def __init__(self, db,desk=None,live=False):
+        conversations.init(db)
         uploads.init(db)
         self.session=Session(db,desk)
         self.live=live
@@ -65,6 +66,7 @@ class Devices:
         with self.admin_lock, self.db.db() as c:
             if revoke:
                 self.admins.discard(revoke)
+                c.execute("DELETE FROM shared_files WHERE job IN (SELECT job FROM library WHERE owner=?)",(revoke,))
                 c.execute("DELETE FROM phones WHERE id=?", (revoke,))
             if grant:
                 (self.admins.add if allow is True else self.admins.discard)(grant)
@@ -149,7 +151,11 @@ class Devices:
                 frame,self.frame=self.frame,None
                 return {"image":frame[1] if frame and frame[0]>time.monotonic() else ""}
             if path == "/control":
+                if data["action"]=="chat":
+                    return conversations.save(c,"private",data["title"],data.get("chat",""))
                 job,op=data["job"],data["action"]
+                if op in ("shareFile","unshareFile"):
+                    return conversations.share(c,device[0],job,op=="shareFile")
                 transitions={"cancel":("cancelled",("queued","working","held","paused","waiting_node")),
                              "hold":("held",("queued",)), "release":("queued",("held",)),
                              "pause":("paused",("working",))}
@@ -178,6 +184,8 @@ class Devices:
                     raise ValueError()
                 if 'chunk' in data:
                     return uploads.stage(c,device[0],event,data)
+                chat=data.get("chat","")
+                conversations.validate(c,"private",chat)
                 attachment='parts' in data
                 goal = protect(data["text"].strip())
                 if attachment:
@@ -193,7 +201,7 @@ class Devices:
                     # Filenames are printable (no newlines). Questions may themselves
                     # contain the display delimiter, so only strip the last suffix.
                     original = old["goal"].rpartition("\n📎 ")[0] if receipt else old["goal"]
-                    if (bool(receipt) != attachment or original != goal or
+                    if (conversations.current(c,old["job"])!=chat or bool(receipt) != attachment or original != goal or
                             (receipt and receipt[0] != data.get("digest"))):
                         raise EventConflict()
                     c.execute("DELETE FROM pieces WHERE owner=? AND event=?",(device[0],event))
@@ -209,6 +217,7 @@ class Devices:
                 c.execute("INSERT INTO phonejobs VALUES(?,?,?)",(device[0],event,job))
                 c.execute("INSERT INTO jobs VALUES(?,?,?,'queued',NULL,?,?)",(job,"private",goal,now(),now()))
                 c.execute("INSERT INTO policy VALUES(?,'balanced')",(job,))
+                conversations.attach(c,"private",chat,job)
                 answer=None if attachment else uploads.reference(c,device[0],job,goal)
                 if answer is not None:
                     from .nodes import finish
@@ -227,7 +236,11 @@ class Devices:
                     return {"messages":[dict(id=job,status=row[0],text=row[2],answer=answer[:16000])]}
                 expire(c)
                 from .runtime import history_page
-                rows, more = history_page(c,"private",data.get("before"),30)
+                rows, more = history_page(c,"private",data.get("before"),30,data.get("chat",""))
+                library={r[0]:bool(r[1]) for r in c.execute("""SELECT l.job,s.job FROM library l
+                    LEFT JOIN shared_files s ON s.job=l.job AND s.expires>?
+                    WHERE l.owner=? AND l.job IN ("""+",".join("?" for _ in rows)+")",
+                    (time.time(),device[0],*(r["id"] for r in rows)))}
                 events=c.execute("SELECT payload FROM log WHERE scope='private' AND kind='progress' ORDER BY seq DESC LIMIT 50")
                 progress={}
                 for event in events:
@@ -235,7 +248,7 @@ class Devices:
                     progress.setdefault(item.get("job"),str(item.get("role"))+" · "+str(item.get("stage")))
                 pending=[dict(r) for r in c.execute("""SELECT id,name,value FROM suggestions
                     WHERE state='pending' ORDER BY seen DESC,ts DESC LIMIT 12""")]
-                return {"older":more,"attachments":1,"modelOnline":bool(self.live),"resume":bool(self.live),"alertSeq":c.execute("SELECT coalesce(max(seq),0) FROM alerts").fetchone()[0],"pending":pending,"controls":True,"messages":[dict(id=r["id"],progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
+                return {"older":more,"chats":conversations.listing(c,"private"),"attachments":1,"modelOnline":bool(self.live),"resume":bool(self.live),"alertSeq":c.execute("SELECT coalesce(max(seq),0) FROM alerts").fetchone()[0],"pending":pending,"controls":True,"messages":[dict(id=r["id"],fileShared=library.get(r["id"]),progress=progress.get(r["id"],""),text=r["goal"],status=r["status"],
                     answer=(json.loads(r["result"]).get("answer") or "")[:16000] if r["result"] else "")
                     for r in rows[::-1]]}
             raise ValueError()

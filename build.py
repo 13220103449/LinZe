@@ -12,6 +12,7 @@ with TemporaryDirectory() as temp:
         "__init__",
         "__main__",
         "core",
+        "conversations",
         "budget",
         "personal",
         "limits",

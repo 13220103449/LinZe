@@ -101,6 +101,10 @@ def prepare(c,owner,event,data,save=None):
     raw=b''.join(base64.b64decode(r[1],validate=True) for r in rows)
     if len(raw)>LIMIT or hashlib.sha256(raw).hexdigest()!=data['digest']:
         raise ValueError()
+    return retain(c,owner,save,raw,data["digest"])
+
+
+def retain(c,owner,save,raw,digest):
     payload=parse(raw)
     if save:
         names="、".join(d["name"] for d in json.loads(payload)[0])
@@ -108,7 +112,7 @@ def prepare(c,owner,event,data,save=None):
         if used+len(raw)>256*1024**2:
             raise ValueError("本地附件库已满")
         c.execute("INSERT INTO library VALUES(?,?,?,?,?,NULL,?)",
-                  (save,owner,names,data["digest"],raw,time.time()))
+                  (save,owner,names,digest,raw,time.time()))
     return payload
 
 
@@ -127,7 +131,7 @@ def parse(raw):
         ext=name.lower().split('.')[-1]
         if not body or len(body)>8*1024*1024:
             raise ValueError()
-        if ext=='jpg' and body.startswith(b'\xff\xd8\xff') and body.endswith(b'\xff\xd9'):
+        if ext in ('jpg','jpeg') and body.startswith(b'\xff\xd8\xff') and body.endswith(b'\xff\xd9'):
             if len(body)>1500000:
                 raise ValueError()
             images.append(f['data'])
@@ -179,16 +183,20 @@ def unique_evidence(documents, images):
 
 
 def reference(c,owner,job,goal):
+    from .conversations import current
+    chat=current(c,job)
     if goal=="附件列表":
-        rows=c.execute("""SELECT substr(job,1,10),names,host FROM library WHERE owner=?
-                          ORDER BY stamp DESC LIMIT 50""",(owner,))
+        rows=c.execute("""SELECT substr(l.job,1,10),names,host FROM library l
+                          LEFT JOIN chat_jobs m ON m.job=l.job WHERE owner=? AND coalesce(m.chat,'')=?
+                          ORDER BY stamp DESC LIMIT 50""",(owner,chat))
         return "\n".join(f"{i} · {name} · {'网盘' if host else '本地'}" for i,name,host in rows) or "还没有留存的附件。"
     match=re.fullmatch(r"(追问附件|移除附件) (\S+)(?:\s+(.+))?",goal,re.S)
     if not match:
         return None
     action,key,question=match.groups()
-    rows=c.execute("""SELECT job,host FROM library WHERE owner=? AND
-        (substr(job,1,10)=? OR instr(names,?)>0) LIMIT 2""",(owner,key,key)).fetchall()
+    rows=c.execute("""SELECT l.job,host FROM library l LEFT JOIN chat_jobs m ON m.job=l.job
+        WHERE owner=? AND coalesce(m.chat,'')=? AND
+        (substr(l.job,1,10)=? OR instr(names,?)>0) LIMIT 2""",(owner,chat,key,key)).fetchall()
     if len(rows)!=1:
         return "找不到唯一附件，请发送「附件列表」并使用编号。"
     source,host=rows[0]
@@ -213,7 +221,9 @@ class Buffer(io.BytesIO):
 def material(db,job):
     with db.db() as c:
         row=c.execute("""SELECT l.* FROM library l JOIN citations r ON r.source=l.job
-                         WHERE r.job=?""",(job,)).fetchone()
+                         LEFT JOIN shared_reads q ON q.job=r.job
+                         LEFT JOIN shared_files s ON s.job=l.job
+                         WHERE r.job=? AND (q.job IS NULL OR (q.grant_id=s.grant_id AND s.expires>strftime('%s','now')))""",(job,)).fetchone()
     if not row:
         raise ValueError()
     raw=row["raw"]
@@ -233,7 +243,7 @@ def offload(db,job):
     if not host or not os.getenv("AI_DRIVE_TOKEN"):
         return
     with db.db() as c:
-        row=c.execute("SELECT raw,digest FROM library WHERE job=? AND host IS NULL",(job,)).fetchone()
+        row=c.execute("SELECT raw,digest FROM library WHERE job=? AND host IS NULL AND owner!='web'",(job,)).fetchone()
     if not row:
         return
     raw,digest=row

@@ -153,13 +153,36 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 @media(max-width:365px){.tools{gap:2px}.tools .icon{width:34px}#strategy{max-width:69px}#scope{max-width:96px}header{padding-inline:6px}.studio{padding-inline:12px}.emblem{width:36px;height:36px}}
 @media(max-height:540px){#art,.shortcut,#welcome p{display:none}#talk.empty{padding-bottom:10px}#goal{min-height:42px;max-height:24dvh}#welcome{margin:12px 0}}
 @media(prefers-reduced-motion:reduce){*,*:before{transition:none!important}}
+#chatBar{display:flex;align-items:center;gap:6px;padding:9px 0;flex:none}
+#chatBar select,#chatBar button{border:1px solid var(--line);border-radius:12px;padding:7px 11px;font-size:14px;background:var(--bg);color:var(--fg);white-space:nowrap}
+#chatBar select{min-width:0;width:min(40%,250px);text-overflow:ellipsis}
+#chatBar .grow{flex:1}#chatBar button:hover,#mic[aria-pressed=true]{background:var(--on)}
+#fileDesk .stack{display:grid;gap:7px;margin:14px 0}
+#fileDesk input,#fileDesk textarea{width:100%;min-width:0;box-sizing:border-box}
+#fileDesk article{overflow-wrap:anywhere;white-space:pre-line;margin-top:15px}
+#fileDesk output{display:block;margin-top:10px;color:var(--fg)}
+#talk.empty #chatBar{margin-bottom:auto}#talk.empty #composer{margin-bottom:auto}
+@media(max-width:480px){#chatBar button,#chatBar select{font-size:13px;padding:8px 6px}#chatBar select{flex:1}#chatBar .grow{display:none}}
+@media(max-height:460px){#talk.empty #welcome{display:none}}
 </style>
 <div id="mask"></div><aside id="rail"><div class="brand"><span class="mark"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 10v4m4.5-8v12M12 2v20m4.5-16v12m4.5-8v4"/></svg></span>林泽 <small>LinZe</small><span class="grow"></span><button id="theme" class="icon" aria-label="切换明暗主题" title="切换明暗主题"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button></div>
 <nav aria-label="工作空间"></nav><div id="recentTitle" class="caption" hidden>最近消息</div><div id="recent"></div>
 <div class="foot"><button id="prefs"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>用量与语音</button></div></aside>
 <header><button id="menu" class="icon" aria-label="切换侧栏" title="切换侧栏"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h16M4 16h11"/></svg></button><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select><span id="mode"></span><span class="grow"></span><button id="haltAll" title="停止所有任务">全局急停</button><button id="settings" class="icon" aria-label="用量与语音设置" title="用量与语音设置"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg></button></header>
 <div id="tip" role="alert"></div>
-<section id="talk" class="empty"><button id="inbox" hidden></button><div id="welcome"><svg id="art" viewBox="0 0 480 142" aria-hidden="true">
+<section id="talk" class="empty"><div id="chatBar">
+<select id="chatSelect" aria-label="切换会话"><option value="">默认会话</option></select>
+<button id="newChat">＋ 新会话</button><button id="renameChat" hidden>改名</button>
+<span class="grow"></span><button id="openFiles">附件</button>
+</div>
+<dialog id="fileDesk"><div class="inline"><h3>本会话的附件</h3><button data-close class="icon" aria-label="关闭">×</button></div>
+<p>上传后保留在私人空间。分析和追问会把材料发给已配置的模型。手机附件需在原设备明确共享。</p>
+<label class="stack">选择文件<input id="sourceFiles" type="file" multiple accept=".jpg,.jpeg,.txt,.md,.json,.csv,.tsv,.docx,.xlsx,.pptx"></label>
+<small>最多 8 个文件，单个 8 MB，合计约 9 MB，JPEG 最大 1.5 MB。文本和 Office 文档提取后合计不超过 1.6 万字。</small>
+<label class="stack">问题<textarea id="fileQuestion" rows="2" maxlength="11000" placeholder="例如，总结这份报表，标出数字出处"></textarea></label>
+<div class="row"><button id="uploadFiles" class="primary">留存并分析</button><button id="reloadFiles">刷新列表</button></div>
+<output id="fileStatus" role="status"></output><div id="fileList"></div></dialog>
+<button id="inbox" hidden></button><div id="welcome"><svg id="art" viewBox="0 0 480 142" aria-hidden="true">
 <defs>
  <linearGradient id="mist" x2="0" y2="1"><stop stop-color="#88c9b3" stop-opacity=".38"/><stop offset="1" stop-color="#a4dcc3" stop-opacity="0"/></linearGradient>
  <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#67b9a8" stop-opacity=".4"/><stop offset="1" stop-color="#a6dacb" stop-opacity="0"/></linearGradient>
@@ -188,7 +211,7 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 <button id="mic" class="icon" aria-label="语音输入" title="语音输入"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
 <button id="callVoice" class="icon" aria-label="连续对话" title="连续对话"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg></button>
 <button id="send" class="icon" aria-label="发送" title="发送"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></div>
-<div id="liveBar" hidden><button id="conversation">连续对话</button> <small id="voiceStatus"></small></div></div>
+<div id="liveBar" hidden><button id="conversation">连续对话</button> <button id="interruptVoice">打断并说话</button><small id="voiceStatus"></small></div></div>
 <div class="shortcut"><button data-goal="任务 " >拆解任务</button><button data-goal="今日日程">今日日程</button><button data-goal="主动复盘">复盘想法</button></div></section>
 <dialog id="commands"><div class="inline"><h3>快捷指令</h3><button data-close class="icon" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><input type="text" id="quickSearch" aria-label="查找指令" placeholder="查找快捷指令"><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="每日成本">每日成本</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="我的设备">我的设备</button><button data-goal="计划列表">计划列表</button><button data-goal="执行台账">执行台账</button><button data-goal="渠道健康">渠道健康</button><button data-goal="到期清单">到期清单</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button><button data-goal="成长档案">成长档案</button><button data-goal="模型用量">模型用量</button></div></dialog>
 <dialog id="desk"><div class="inline"><h3>用量与语音</h3><button data-close class="icon" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="monthly" style="white-space:pre-line;font-size:13px"></div><h3>本次执行</h3><div id="meter">0 Token</div><div id="calls">尚无请求</div>
@@ -196,7 +219,7 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 <small id="policyInfo"></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3>
 <label><input id="autoRead" type="checkbox"> 自动朗读新回复</label>
 <select id="voiceName" aria-label="声音"><option value="">系统中文声音</option></select>
-<small>语速</small><input type="range" aria-label="语速" id="rate" min=".7" max="1.5" step=".1" value="1"><div class="row"><button id="demo">试听</button><button id="quiet">停止朗读</button></div>
+<small>语速 <span id="speedLabel"></span></small><input type="range" aria-label="语速" id="rate" min=".7" max="1.5" step=".1" value="1"><div class="row"><button id="demo">试听</button><button id="quiet">停止朗读</button></div>
 <small>仅朗读本页新发送的即时任务。优先使用设备本地语音。</small></dialog>
 <section class="studio" hidden><div class="heading"><div><h2>长期记忆</h2><small>按空间保存你确认过的事实、偏好和目标。</small></div></div>
 <div class="card"><h3>记下一件事</h3>
@@ -309,6 +332,7 @@ function available(){
 window.onunhandledrejection=e=>err(e.reason)
 async function api(action,data={}){
  let old=epoch
+ if(["submit","older","state"].includes(action))data.chat=chat
  let r=await fetch('/v1/'+action,{method:'POST',headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...data,scope:$('scope').value})})
  if(!r.ok)throw Error('请从终端中的完整链接进入')
  let x=await r.json()
@@ -317,7 +341,7 @@ async function api(action,data={}){
  return x
 }
 ;['对话','记忆','学习与任务','工作现场','机会','插件','素材库','通讯','想法','模型与更新'].forEach((name,i)=>{
- let b=button(name,()=>{sections.forEach((s,j)=>s.hidden=i!==j);document.querySelectorAll('nav button').forEach((el,j)=>{el.className=i===j?'on':'';el.setAttribute('aria-current',i===j?'page':'false')});$('tip').textContent='';refresh()});document.querySelector('nav').append(b);if(!i){b.className='on';b.setAttribute('aria-current','page')}
+ let b=button(name,()=>{if(i)stopVoice();sections.forEach((s,j)=>s.hidden=i!==j);document.querySelectorAll('nav button').forEach((el,j)=>{el.className=i===j?'on':'';el.setAttribute('aria-current',i===j?'page':'false')});$('tip').textContent='';refresh()});document.querySelector('nav').append(b);if(!i){b.className='on';b.setAttribute('aria-current','page')}
 })
 const stamp=x=>new Date(x).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 async function historyOf(name){
@@ -442,7 +466,7 @@ $('downloadClip').onclick=()=>{
 }
 function listVoices(){
  voices=(synth?.getVoices()||[]).filter(v=>/^zh|^cmn/i.test(v.lang)).sort((a,b)=>Number(b.localService)-Number(a.localService))
- let choice=$('voiceName').value
+ let choice=$('voiceName').value||localStorage.linzeVoice||''
  $('voiceName').replaceChildren(new Option('系统中文声音',''))
  for(let v of voices)$('voiceName').add(new Option(v.name+(v.localService?' · 本地':' · 在线'),v.voiceURI))
  $('voiceName').value=choice
@@ -451,6 +475,7 @@ listVoices()
 if(synth)synth.onvoiceschanged=listVoices
 let session=0,listenJob='',recognizer=null
 function stopVoice(){
+ const once=voice;voice=null;once?.abort();$('mic').setAttribute('aria-pressed','false')
  session++;listenJob=''
  const previous=recognizer;recognizer=null;previous?.abort()
  synth?.cancel();$('conversation').textContent='连续对话';$('voiceStatus').textContent=''
@@ -482,7 +507,7 @@ $('conversation').onclick=()=>{
  if($('conversation').textContent==='结束对话')return stopVoice()
  if(!synth||!(window.SpeechRecognition||window.webkitSpeechRecognition))return err(Error('此浏览器不支持连续语音'))
  if(!confirm('识别内容会自动提交聊天，语音识别与朗读服务可能联网。继续？'))return
- $('conversation').textContent='结束对话'
+ stopVoice();$('conversation').textContent='结束对话'
  listen(++session)
 }
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoice()})
@@ -521,6 +546,7 @@ async function refresh(){
  const next=await api('state',{catalog:!sections[2].hidden,before})
  if(id!==refreshId)return
  state=next
+ chatList(state.chats||[])
  available()
  $('mode').textContent=(state.live?'已开启外部模型':'本地预演')+' · '+(state.vector?'Mem0 + 本地记忆':'本地记忆')
  let f=$('feed');let expanded=new Set([...f.querySelectorAll('details[open]')].map(d=>d.parentElement.id));let last=f.scrollHeight-f.scrollTop-f.clientHeight<60
@@ -594,8 +620,21 @@ $('send').onclick=async()=>{if(!$('goal').value.trim()||$('send').disabled)retur
   $('goal').value='';configTab.click();$('checkUpdate').click();return
  }
  $('send').disabled=true;$('goal').readOnly=true;try{let d=$('due').value;let id=await api('submit',{mode:$('strategy').value,goal:$('goal').value,due:d?new Date(d).toISOString():null});if(!d&&$('autoRead').checked)waiting.add(id);$('goal').value=$('due').value='';$('when').hidden=true;$('goal').style.height='';await refresh();$('feed').scrollTop=1e8}finally{$('send').disabled=false;$('goal').readOnly=false}}
-$('mic').onclick=()=>{let C=window.SpeechRecognition||window.webkitSpeechRecognition;if(!C)return err(Error('浏览器不支持语音识别'));if(!confirm('浏览器可能使用云端语音服务，继续？'))return;voice=new C();let e=epoch;voice.lang='zh-CN';voice.onresult=r=>{if(e===epoch)$('goal').value+=r.results[0][0].transcript};voice.onerror=r=>err(Error(r.error));voice.start()}
-$('scope').onchange=()=>{epoch++;cursor++;$('screen').removeAttribute('src');$('tip').textContent=''
+$('mic').onclick=()=>{
+ if(voice)return stopVoice()
+ let C=window.SpeechRecognition||window.webkitSpeechRecognition
+ if(!C)return err(Error('浏览器不支持语音识别'))
+ if(!confirm('浏览器可能使用云端语音服务，继续？'))return
+ stopVoice()
+ const current=voice=new C()
+ current.lang='zh-CN'
+ $('mic').setAttribute('aria-pressed','true')
+ current.onresult=r=>{if(current===voice){$('goal').value+=r.results[0][0].transcript;$('goal').dispatchEvent(new Event('input'))}}
+ current.onerror=r=>{if(current===voice)err(Error(r.error))}
+ current.onend=()=>{if(current===voice){voice=null;$('mic').setAttribute('aria-pressed','false')}}
+ try{current.start()}catch(e){current.onend();err(e)}
+}
+$('scope').onchange=()=>{epoch++;chat='';clearSession();chatList([]);cursor++;$('screen').removeAttribute('src');$('tip').textContent=''
  $('pin').checked=false;$('autoAI').checked=false;$('shareState').textContent=''
  for(const id of ['text','url','nodeName'])$(id).value=''
  available()
@@ -843,6 +882,107 @@ function fileLabel(){
 }
 $('package').addEventListener('change',fileLabel)
 $('scope').addEventListener('change',fileLabel)
+
+let chat='',uploadEvent='',fileBusy=false,fileRequest=''
+function chatList(rows){
+ const sel=$('chatSelect')
+ const items=[{id:'',title:'默认会话'},...rows]
+ if(sel.options.length!==items.length||items.some((x,i)=>sel.options[i].value!==x.id||sel.options[i].text!==x.title))
+  sel.replaceChildren(...items.map(x=>new Option(x.title,x.id)))
+ sel.value=chat
+ $('renameChat').hidden=!chat
+ $('openFiles').hidden=$('scope').value!=='private'
+}
+function resetFiles(){
+ uploadEvent=''
+ $('sourceFiles').value=$('fileQuestion').value=$('fileStatus').textContent=''
+ $('fileList').replaceChildren()
+ $('fileDesk').close()
+}
+function clearSession(){
+ stopVoice();archive=[];waiting.clear();resetFiles()
+ $('goal').value=$('due').value='';$('goal').style.height=''
+ $('when').hidden=true
+ $('feed').replaceChildren();$('recent').replaceChildren()
+}
+async function chooseChat(id){
+ if(id===chat)return
+ if($('send').disabled||fileBusy||($('goal').value.trim()&&!confirm('切换会话将清空未发送的草稿，继续？'))){
+  $('chatSelect').value=chat;return
+ }
+ epoch++;chat=id;clearSession();await refresh()
+ $('feed').scrollTop=1e8
+}
+$('chatSelect').onchange=e=>chooseChat(e.target.value)
+async function nameChat(rename){
+ const title=prompt(rename?'修改会话名称':'新会话名称（同一空间内共用长期记忆）',rename?$('chatSelect').selectedOptions[0].text:'')
+ if(!title?.trim())return
+ if(title.trim().length>60)return err(Error('会话名请控制在 60 字内'))
+ let row
+ try{row=await api('conversation',{title,chat:rename?chat:''})}catch(e){return err(e)}
+ if(rename)await refresh()
+ else await chooseChat(row.id)
+}
+$('newChat').onclick=()=>nameChat(false)
+$('renameChat').onclick=()=>nameChat(true)
+$('sourceFiles').onchange=$('fileQuestion').oninput=()=>{uploadEvent=''}
+async function fileAction(op='list',source=''){
+ if(fileBusy)return
+ const turn=epoch
+ fileBusy=true
+ const status=$('fileStatus')
+ const question=$('fileQuestion').value.trim()
+ try{
+  status.textContent=''
+  const options={op,source,question,chat}
+  if(op==='upload'||op==='ask'){
+   if(!state.live)throw Error('请先在「模型与更新」中启用模型。')
+   if(!question)throw Error('请填写问题，再上传或追问。')
+   if(fileRequest!==op+source){fileRequest=op+source;uploadEvent=''}
+   options.event=uploadEvent||=crypto.randomUUID()
+  }
+  if(op==='upload'){
+   const files=Array.from($('sourceFiles').files)
+   if(!files.length||files.length>8||files.some(f=>f.size>8388608)||files.reduce((n,f)=>n+f.size,0)>9430000)
+    throw Error('请选择 1 至 8 个文件，单个不超过 8 MB，合计不超过约 9 MB。')
+   options.files=[]
+   status.textContent='正在准备附件…'
+   for(const f of files){
+    let raw='',bytes=new Uint8Array(await f.arrayBuffer())
+    for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.subarray(i,i+16384))
+    options.files.push({name:f.name,data:btoa(raw)})
+   }
+  }
+  if(turn!==epoch)return
+  if(op==='remove'&&!confirm('移除此份留存？历史对话和已发出的请求仍会保留。'))return
+  const rows=await api('files',options)
+  if(op==='ask'||op==='upload'){
+   archive=[];resetFiles();await refresh();$('feed').scrollTop=1e8;return
+  }
+  const list=op==='list'?rows:await api('files',{chat})
+  $('fileList').replaceChildren()
+  if(!list.length)blank('fileList','当前会话暂无留存附件。')
+  for(const item of list){
+   const a=card('fileList',item.names+'\n'+(item.mine?'网页留存':'手机共享')+' · '+stamp(item.stamp*1000)+'\n')
+   a.append(button('用上方问题追问',()=>fileAction('ask',item.id)))
+   if(item.mine)a.append(button('移除',()=>fileAction('remove',item.id)))
+  }
+ }catch(e){if(turn===epoch)status.textContent=e.message}
+ finally{fileBusy=false}
+}
+$('openFiles').onclick=()=>{$('fileDesk').showModal();fileAction()}
+$('reloadFiles').onclick=()=>fileAction()
+$('uploadFiles').onclick=()=>fileAction('upload')
+$('interruptVoice').onclick=()=>{
+ if($('conversation').textContent!=='结束对话')return
+ session++;listenJob='';recognizer?.abort();synth?.cancel();listen(session)
+}
+$('voiceName').onchange=()=>{localStorage.linzeVoice=$('voiceName').value}
+$('rate').value=localStorage.linzeRate||'1'
+$('rate').oninput=()=>{localStorage.linzeRate=$('rate').value;$('speedLabel').textContent=$('rate').value+'×'}
+$('rate').oninput()
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!sections[0].hidden)refresh()})
+window.addEventListener('focus',()=>{if(!sections[0].hidden&&!document.hidden)refresh()})
 
 radar();setInterval(radar,60000)
 refresh();setInterval(()=>{if(state?.jobs.some(j=>['queued','working','waiting_node','dispatched'].includes(j.status)))refresh()},1200)

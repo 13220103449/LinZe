@@ -63,6 +63,7 @@ jobs:
       - run: python build.py && PYTHONPATH=. python tests/browser_smoke.py
       - run: PYTHONPATH=. python tests/settings_browser.py && PYTHONPATH=. python tests/remote_models.py
       - run: PYTHONPATH=. python tests/workspace_browser.py
+      - run: PYTHONPATH=. python tests/daily_browser.py
       - run: LINZE_XVFB_TEST=1 PYTHONPATH=. xvfb-run -a python tests/desktop_smoke.py
   release:
     needs: [check, integrations, memory, screen]
@@ -79,7 +80,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
   publish-preview:
     needs: [check, integrations, memory, screen]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish LinZe v0.10.0a1 preview'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish LinZe v0.24.0a1 preview'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -87,15 +88,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: linze-portable
-      - name: Verify and publish Android and Python previews
+      - name: Verify and publish the tested server archive
+        working-directory: releases/v0.24.0a1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          cp releases/v0.9.0a1/LinZe-0.9.0a1.apk .
-          echo 'd2d0f37782e06893d4372abfcea149513320e8c5db14b2abe650a993be168baf  LinZe-0.9.0a1.apk' | sha256sum -c -
-          sha256sum LinZe-0.9.0a1.apk linze.pyz > SHA256SUMS
-          gh release create v0.10.0a1 --target "$GITHUB_SHA" --prerelease --title '林泽 LinZe v0.10.0a1' --notes-file releases/v0.10.0a1/NOTES.md LinZe-0.9.0a1.apk linze.pyz SHA256SUMS
+          sha256sum -c SHA256SUMS
+          python linze.pyz --json "store website"
+          gh release create v0.24.0a1 --target "$GITHUB_SHA" --prerelease --title '林泽 LinZe v0.24.0a1' --notes-file NOTES.md linze.pyz SHA256SUMS

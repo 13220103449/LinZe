@@ -133,7 +133,7 @@ public class Main extends Activity {
   if(token==null||isFinishing())return;
   try{
    voice.stop();Call.lastError="";
-   startForegroundService(new android.content.Intent(this,Call.class).putExtra("overlap",overlap));
+   startForegroundService(new android.content.Intent(this,Call.class).putExtra("chat",chat).putExtra("overlap",overlap));
    showCall();
   }catch(Exception e){notice("系统阻止启动语音服务，请在前台重试");}
  }
@@ -404,7 +404,46 @@ public class Main extends Activity {
   Window w=d.getWindow();w.setBackgroundDrawableResource(android.R.color.transparent);w.setGravity(Gravity.BOTTOM);w.setDimAmount(.24f);
   d.show();w.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,dp(540)),-2);
  }
+ String chat="";
+ JSONArray chats;
+ TextView chatTitle;
+ boolean canSwitch(){
+  if(busy||loading||uploading||Call.active!=null||files.length()>0||entry.length()>0){
+   notice("请先结束通话、处理草稿或等待同步完成");return false;
+  }
+  return true;
+ }
+ void switchChat(String id){
+  if(!canSwitch())return;
+  chat=id;browsing=false;last=latest="";feed.removeAllViews();
+  chatTitle.setText("同步中…");request("/history",new JSONObject());
+ }
+ void nameChat(boolean rename){
+  if(!canSwitch())return;
+  EditText title=new EditText(this);title.setSingleLine();title.setHint("会话名，最多 60 字");
+  if(rename)title.setText(chatTitle.getText());
+  new android.app.AlertDialog.Builder(this).setTitle(rename?"改名":"新会话 · 共用私人空间记忆").setView(title)
+   .setNegativeButton("取消",null).setPositiveButton("保存",(d,w)->{
+    String value=title.getText().toString().trim();
+    if(!canSwitch()||value.isEmpty())return;
+    try{request("/control",new JSONObject().put("action","chat").put("chat",rename?chat:"").put("title",value));}
+    catch(JSONException ignored){}
+   }).show();
+ }
+ void selectChat(){
+  if(chats==null){notice("请先同步或升级服务端");return;}
+  LinearLayout list=new LinearLayout(this);list.setOrientation(1);
+  action(list,"＋ 新会话",v->nameChat(false));
+  if(!chat.isEmpty())action(list,"修改当前会话名称",v->nameChat(true));
+  action(list,"默认会话",v->switchChat(""));
+  for(int i=0;i<chats.length();i++){
+   JSONObject row=chats.optJSONObject(i);
+   if(row!=null)action(list,row.optString("title"),v->switchChat(row.optString("id")));
+  }
+  sheet("切换会话",list);
+ }
  void screen(){
+  chat="";chats=null;
   browsing=false;
   files=new JSONArray();loading=uploading=supports=online=false;uploadEvent="";page.removeAllViews();last="";
   if(token==null){
@@ -432,6 +471,9 @@ public class Main extends Activity {
    LinearLayout settings=new LinearLayout(this);settings.setOrientation(1);
    new Icon(top,"menu","工作台",v->sheet("工作台",bar));
    TextView name=label(top,"林泽",17);name.setGravity(17);name.setTypeface(null,1);name.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+   chatTitle=name;name.setSingleLine();name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+   name.setOnClickListener(v->selectChat());
+   action(bar,"切换会话",v->selectChat());
    new Icon(top,"more","设置",v->sheet("设置",settings));
    status=label(page,"正在同步",13);status.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c){}public void afterTextChanged(android.text.Editable e){}public void onTextChanged(CharSequence s,int a,int b,int c){status.setVisibility(View.VISIBLE);}});status.setTextColor(0xff62637a);
    scroll=new ScrollView(this);feed=new LinearLayout(this);feed.setOrientation(1);scroll.addView(feed);
@@ -685,17 +727,20 @@ public class Main extends Activity {
  void request(String path,JSONObject body){request(path,body,null);}
  void request(String path,JSONObject body,String replay){
   boolean sending=path.equals("/send"),attached=uploading&&sending;busy=true;int g=generation;String server=host,address=server+path,auth=token;
+  String selected=chat;
   new Thread(()->{
    HttpsURLConnection c=null;
    try{
+    if(path.equals("/history")||sending)body.put("chat",selected);
     Outbox box=null;
     if(sending){
      box=new Outbox(getNoBackupFilesDir(),server,auth,key());
      String packet=replay!=null?replay:attached?files.toString():"";
-     if(replay==null)box.stage(body.getString("event"),body.getString("text"),packet);
+     if(replay==null)box.stage(body.getString("event"),body.getString("text"),packet,selected);
      else {
       String[] saved=box.read();
       if(saved==null||!saved[0].equals(body.getString("event")))throw new IOException();
+      body.put("chat",saved.length>3?saved[3]:"");
      }
      if(!packet.isEmpty())chunks(address,auth,body,packet);
     }
@@ -729,13 +774,22 @@ public class Main extends Activity {
        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setView(image).setPositiveButton("关闭",null).create();
        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
       }
-      else if(path.equals("/control"))request("/history",new JSONObject());
+      else if(path.equals("/control")){
+       if(body.optString("action").equals("chat"))switchChat(res.getString("id"));
+       else request("/history",new JSONObject());
+      }
       else if(path.equals("/send")){
        boolean sameUpload=body.optString("event").equals(uploadEvent);
        if(attached||sameUpload){uploading=false;entry.setEnabled(true);files=new JSONArray();showFiles();}
        if((sameUpload||body.optString("event").equals(event))&&entry.getText().toString().trim().equals(draft))entry.setText("");
        draft=event="";request("/history",new JSONObject());
       }else{
+       chats=res.optJSONArray("chats");
+       chatTitle.setText(chats==null?"林泽":"默认会话");
+       if(chats!=null)for(int n=0;n<chats.length();n++){
+        JSONObject row=chats.getJSONObject(n);
+        if(chat.equals(row.getString("id")))chatTitle.setText(row.getString("title"));
+       }
        supports=res.optInt("attachments")==1;online=res.optBoolean("modelOnline");
        JSONArray msgs=res.getJSONArray("messages");status.setText("已连接");status.setVisibility(View.GONE);
        browsing=body.has("before");
@@ -747,6 +801,11 @@ public class Main extends Activity {
         JSONObject m=msgs.getJSONObject(i);message(m.getString("text"),true);
         String a=m.getString("answer");if(!a.isEmpty()&&!m.getString("status").equals("working"))latest=a;message(a.isEmpty()?("queued".equals(m.optString("status"))?"等待处理…":"working".equals(m.optString("status"))?"正在思考…":m.optString("status")):a,false);
         String id=m.optString("id"),state=m.optString("status");
+        if(!m.isNull("fileShared")){
+         boolean shared=m.optBoolean("fileShared");
+         action(feed,shared?"停止共享附件":"共享给网页",v->control(id,shared?"unshareFile":"shareFile",
+          shared?"停止网页后续访问？已发出的请求和历史记录会保留。":"允许私人空间网页在本会话使用这份附件追问模型？"));
+        }
         if(state.equals("working")||state.equals("queued")||state.equals("waiting_node")||state.equals("dispatched"))running=true;
         if(res.optBoolean("resume")&&m.optString("text").startsWith("任务 ")&&state.matches("paused|failed|interrupted"))
          action(feed,"从检查点继续",v->control(id,"resume","复用已保存步骤，未记录的调用可能重新计费。确认继续？"));
