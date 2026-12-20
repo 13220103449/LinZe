@@ -118,6 +118,13 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         desk.locator("#lifeRows p").filter(has_text="修订稿").wait_for()
         desk.locator("#lifeRows article").filter(has_text="修订稿").get_by_text("版本历史").click()
         desk.locator("#lifeStatus").filter(has_text="历史版本 · 本页 2").wait_for()
+        desk.click("#bills summary")
+        csv="流水号,交易时间,收/支,金额(元)\nA01,2026-01-02 10:20:30,支出,12.30"
+        desk.set_input_files("#billFile",dict(name="test.csv",mimeType="text/csv",buffer=csv.encode()))
+        desk.click("#billPreview")
+        desk.locator("#billStatus").filter(has_text="¥12.30").wait_for()
+        desk.click("#billCommit")
+        desk.locator("#lifeRows").filter(has_text="人民币流水").wait_for()
         desk.click("#lifeRevoke")
         desk.locator("#lifeStatus").filter(has_text="已撤销").wait_for()
         assert desk.is_disabled("#lifeFind") and "demo" not in desk.inner_text("#lifeRows")

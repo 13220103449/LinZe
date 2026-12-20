@@ -41,6 +41,7 @@ with TemporaryDirectory() as temp:
         "updates",
         "memory",
         "life",
+        "bills",
         "index",
         "runtime",
         "server",

@@ -6,6 +6,7 @@ import json
 import math
 import sqlite3
 
+from . import bills
 from .memory import now
 from .vault import protect
 
@@ -66,7 +67,7 @@ class Life:
     def __init__(self, path):
         self.path = path
 
-    def call(self, scope, op, source="", *, text="", query="", day="", key="", offset=0):
+    def call(self, scope, op, source="", *, text="", query="", day="", key="", offset=0, receipt=""):
         if scope != "private":
             raise ValueError()
         if op != "sources":
@@ -88,7 +89,7 @@ class Life:
                     PRIMARY KEY(source,key),
                     FOREIGN KEY(source,key,version) REFERENCES life_entries(source,key,version));
                 """)
-            c.execute("BEGIN IMMEDIATE" if op in ("grant","revoke","import","archive","restore") else "BEGIN")
+            c.execute("BEGIN IMMEDIATE" if op in ("grant","revoke","import","archive","restore","bill-commit") else "BEGIN")
             if op == "sources":
                 return [dict(r) for r in c.execute("SELECT * FROM life_sources ORDER BY name")]
             if op == "grant":
@@ -100,6 +101,13 @@ class Life:
             if op == "revoke":
                 c.execute("UPDATE life_sources SET enabled=0,changed=? WHERE name=?",(now(),source))
                 return {"enabled":False}
+            if op in ("bill-preview","bill-commit"):
+                info, records = bills.prepare(c,source,text)
+                if op == "bill-commit" and receipt != info["receipt"]:
+                    raise ValueError("Preview changed")
+                if records:
+                    self.ingest(c,source,records,preview=op=="bill-preview")
+                return info
             if op == "import":
                 return self.ingest(c,source,text)
             if op in ("archive","restore"):
@@ -132,7 +140,7 @@ class Life:
             raise ValueError("Archive integrity check failed")
         return row["raw"]
 
-    def ingest(self,c,source,text):
+    def ingest(self,c,source,text,*,preview=False):
         size = c.execute("""SELECT coalesce(sum(length(cast(raw AS blob))+1),0)
                            FROM life_entries WHERE source=?""",(source,)).fetchone()[0]
         added = duplicates = 0
@@ -149,6 +157,8 @@ class Life:
             size += len(raw.encode())+1
             if v != last+1 or size > LIMIT:
                 raise ValueError()
+            if preview:
+                continue
             c.execute("INSERT INTO life_entries VALUES(?,?,?,?,?,?,?,?,?)",
                       (source,key,v,kind,at,raw,searchable,digest,now()))
             c.execute("""INSERT INTO life_heads(source,key,version) VALUES(?,?,?)

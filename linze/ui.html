@@ -241,6 +241,13 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 <label class="stack">正文<textarea id="lifeBody" rows="4" maxlength="3500" placeholder="输入内容，原版本始终保留"></textarea></label>
 <div class="row"><button id="lifeSave" class="primary">保存记录</button><button id="lifeClear">清空编辑区</button></div>
 </details>
+<details id="bills"><summary>预览并导入人民币流水</summary>
+<p>仅限已结算的人民币收支。请选择 UTF-8 CSV（最多 512 KiB），首行为流水号、交易时间、收/支、金额(元)。额外列一并保存。暂不处理退款、转账、撤销或混合币种。</p>
+<small>示例　A01,2026-01-02 10:20:30,支出,12.30　时间按 UTC+8 读取。</small>
+<label class="stack">通用 CSV<input id="billFile" type="file" accept=".csv"></label>
+<button id="billPreview">检查映射和合计</button>
+<output id="billStatus" role="status"></output>
+<button id="billCommit" class="primary" hidden>确认写入本来源</button></details>
 <details><summary>如何准备 JSONL 文件</summary>
 <p>UTF-8，每行一个对象。首次版本为 1，纠正时相同 id 的版本加 1。每行最多 16 KiB，每个来源连同历史最多 2 MiB。</p>
 <pre>{"id":"a1","version":1,"kind":"笔记","at":"2026-01-01T09:00:00+08:00","data":{"正文":"写下第一章"}}</pre></details>
@@ -1063,7 +1070,45 @@ function editLife(x){
  $('lifeEditor').open=true
  $('lifeBody').focus()
 }
+let billReceipt='',billTurn=0
+function resetBill(){
+ billReceipt=''
+ billTurn++
+ $('billCommit').hidden=true
+ $('billStatus').textContent=''
+}
+$('billFile').onchange=resetBill
+async function bills(commit){
+ const file=$('billFile').files[0],source=$('lifeSources').value
+ const receipt=billReceipt
+ resetBill()
+ const turn=billTurn,out=$('billStatus')
+ if(!source||!file||file.size>524288){out.textContent='请选择来源及 512 KiB 以内的文件。';return}
+ try{
+  out.textContent='核对中…'
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
+  if(turn!==billTurn)return
+  const r=await api('life',{op:commit?'bill-commit':'bill-preview',source,text,receipt})
+  if(turn!==billTurn)return
+  if(commit){
+   out.textContent='已导入 '+r.added+' 笔，跳过重复 '+r.duplicates+' 笔。'
+   $('billFile').value=''
+   $('lifeQuery').value=$('lifeDay').value=''
+   return life('search')
+  }
+  const mapping=Object.entries(r.mapping).map(([k,v])=>k+' ← '+v).join(' · ')
+  out.textContent=mapping+'。来源「'+source+'」将新增 '+r.added+' 笔，跳过重复 '+r.duplicates+' 笔。仅新增部分合计收入 ¥'+r.income+'，支出 ¥'+r.expense+'。请与原表核对。'
+  billReceipt=r.receipt
+  $('billCommit').hidden=!r.added
+ }catch(e){
+  if(turn===billTurn)out.textContent=commit?'写入未确认，请重新预览核对。':'预览失败。请检查编码、表头、日期、金额、重复流水冲突和来源容量。'
+ }
+}
+$('billPreview').onclick=()=>bills(false)
+$('billCommit').onclick=()=>bills(true)
 function resetLife(){
+ resetBill()
+ $('billFile').value=''
  clearEditor()
  lifeTurn++
  $('lifeRows').replaceChildren()
