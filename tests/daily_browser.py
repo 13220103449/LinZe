@@ -88,6 +88,39 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         with desk.expect_response("**/v1/submit"):
             desk.click("#send")
         assert len(rt.state("private")["jobs"])==1
+        desk.locator("nav button").nth(1).click()
+        with desk.expect_response("**/v1/life"):
+            desk.click("#lifeDesk > summary")
+        desk.fill("#lifeName","专栏")
+        desk.click("#lifeGrant")
+        desk.locator("#lifeStatus").filter(has_text="本页 0").wait_for()
+        line = b'{"id":"j1","at":"2026-01-02T00:00:00Z","kind":"note","version":1,"data":{"note":"demo"}}'
+        desk.set_input_files("#lifeFile",dict(name="test.jsonl",mimeType="text/plain",buffer=line))
+        desk.click("#lifeImport")
+        desk.locator("#lifeStatus").filter(has_text="新增 1").wait_for()
+        desk.click("#lifeFind")
+        desk.click("#lifeRows summary")
+        assert "demo" in desk.inner_text("#lifeRows")
+        with desk.expect_download() as download:
+            desk.click("#lifeExport")
+        assert download.value.path().read_bytes()==line+bytes([10])
+        desk.click("#lifeRows button:has-text('归档')")
+        desk.locator("#lifeStatus").filter(has_text="本页 0").wait_for()
+        desk.click("#lifeArchived")
+        desk.click("#lifeRows button:has-text('恢复')")
+        desk.locator("#lifeStatus").filter(has_text="本页 0").wait_for()
+        desk.click("#lifeEditor summary")
+        desk.fill("#lifeBody","初稿")
+        desk.click("#lifeSave")
+        desk.click("#lifeRows button:has-text('修订')")
+        desk.fill("#lifeBody","修订稿")
+        desk.click("#lifeSave")
+        desk.locator("#lifeRows p").filter(has_text="修订稿").wait_for()
+        desk.locator("#lifeRows article").filter(has_text="修订稿").get_by_text("版本历史").click()
+        desk.locator("#lifeStatus").filter(has_text="历史版本 · 本页 2").wait_for()
+        desk.click("#lifeRevoke")
+        desk.locator("#lifeStatus").filter(has_text="已撤销").wait_for()
+        assert desk.is_disabled("#lifeFind") and "demo" not in desk.inner_text("#lifeRows")
         assert not errors,errors
         print("Conversation, handoff, retained files and voice callbacks OK")
     finally:

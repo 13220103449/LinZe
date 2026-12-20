@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .updates import update
 from .memory import Ledger
+from .life import Life
 from .plugins import inspect_package
 from .provider import from_env
 from .runtime import SCOPES, Runtime
@@ -19,6 +20,7 @@ from .workbench import Workbench
 
 def make_server(rt, desk, port=0):
     token = secrets.token_urlsafe(32)
+    life = Life(rt.db.path.with_name(rt.db.path.name+".life.sqlite"))
 
     echo_token = os.getenv("LINZE_ECHO_TOKEN", "")
     if len(echo_token) >= 32:
@@ -88,7 +90,8 @@ def make_server(rt, desk, port=0):
                     not 0
                     < size
                     < (
-                        17000000 if self.path=="/v1/files" else 2850000
+                        17000000 if self.path=="/v1/files" else
+                        5000000 if self.path=="/v1/life" else 2850000
                         if self.path in ("/v1/plugin-preview", "/v1/plugin-install","/v1/share-frame")
                         else 100000
                     )
@@ -115,6 +118,7 @@ def make_server(rt, desk, port=0):
                         rt.devices.session.authorize("private")
                 else:
                     actions = {
+                        "life": life.call,
                         "state": rt.state,
                         "conversation": rt.conversation,
                         "files": rt.files,

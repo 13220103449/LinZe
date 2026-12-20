@@ -51,6 +51,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                     nav(i)
                     inspect(name)
                     if i==1:
+                        page.click("#lifeDesk > summary")
+                        inspect("life")
+                        page.click("#lifeDesk > summary")
                         assert page.locator("#pin").bounding_box()["width"]==17
                         assert page.locator(".check:has(#pin)").bounding_box()["height"]<35
                     if i==4:

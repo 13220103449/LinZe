@@ -164,6 +164,13 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 #talk.empty #chatBar{margin-bottom:auto}#talk.empty #composer{margin-bottom:auto}
 @media(max-width:480px){#chatBar button,#chatBar select{font-size:13px;padding:8px 6px}#chatBar select{flex:1}#chatBar .grow{display:none}}
 @media(max-height:460px){#talk.empty #welcome{display:none}}
+#lifeDesk summary{cursor:pointer;font-weight:600;line-height:1.8}
+#lifeTools{padding:16px 0 0;margin:16px 0 0;border:0;border-top:1px solid var(--line);min-width:0}
+#lifeDesk pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.6;background:var(--rail);padding:12px;border-radius:10px}
+#lifeDesk input,#lifeDesk select{min-width:0;max-width:100%;box-sizing:border-box}
+#lifeDesk output{display:block;margin-top:14px}
+#lifeDesk article{overflow-wrap:anywhere;box-shadow:none}
+#lifeDesk article button{margin:8px 8px 0 0}
 </style>
 <div id="mask"></div><aside id="rail"><div class="brand"><span class="mark"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 10v4m4.5-8v12M12 2v20m4.5-16v12m4.5-8v4"/></svg></span>林泽 <small>LinZe</small><span class="grow"></span><button id="theme" class="icon" aria-label="切换明暗主题" title="切换明暗主题"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button></div>
 <nav aria-label="工作空间"></nav><div id="recentTitle" class="caption" hidden>最近消息</div><div id="recent"></div>
@@ -222,6 +229,28 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 <small>语速 <span id="speedLabel"></span></small><input type="range" aria-label="语速" id="rate" min=".7" max="1.5" step=".1" value="1"><div class="row"><button id="demo">试听</button><button id="quiet">停止朗读</button></div>
 <small>仅朗读本页新发送的即时任务。优先使用设备本地语音。</small></dialog>
 <section class="studio" hidden><div class="heading"><div><h2>长期记忆</h2><small>按空间保存你确认过的事实、偏好和目标。</small></div></div>
+<details class="card" id="lifeDesk"><summary>个人资料库　<small>本地保存 · 不发送给模型</small></summary>
+<p>按来源管理文字和结构化记录。请使用非敏感测试文件，资料以明文存放在本机。撤销会停用访问，保留原件。</p>
+<div class="fields"><label>已有来源<select id="lifeSources"><option value="">请选择来源</option></select></label>
+<label>新增或重新授权<input id="lifeName" maxlength="100" placeholder="例如，写作笔记"></label></div>
+<div class="row"><button id="lifeGrant">授权本地读写</button><button id="lifeRevoke">撤销授权</button></div>
+<fieldset id="lifeTools" disabled>
+<details id="lifeEditor"><summary>新建或修订文字记录</summary>
+<div class="fields"><label>记录编号<input id="lifeKey" maxlength="100" placeholder="留空自动生成"></label>
+<label>类别<input id="lifeKind" maxlength="100" placeholder="笔记、想法或决定"></label></div>
+<label class="stack">正文<textarea id="lifeBody" rows="4" maxlength="3500" placeholder="输入内容，原版本始终保留"></textarea></label>
+<div class="row"><button id="lifeSave" class="primary">保存记录</button><button id="lifeClear">清空编辑区</button></div>
+</details>
+<details><summary>如何准备 JSONL 文件</summary>
+<p>UTF-8，每行一个对象。首次版本为 1，纠正时相同 id 的版本加 1。每行最多 16 KiB，每个来源连同历史最多 2 MiB。</p>
+<pre>{"id":"a1","version":1,"kind":"笔记","at":"2026-01-01T09:00:00+08:00","data":{"正文":"写下第一章"}}</pre></details>
+<label class="stack">选择 JSONL 文件<input type="file" id="lifeFile" accept=".jsonl,.ndjson"></label>
+<div class="row"><button class="primary" id="lifeImport">增量导入</button><button id="lifeExport">导出未归档记录及版本</button></div>
+<div class="fields"><label>检索<input type="search" id="lifeQuery" placeholder="关键词或编号" maxlength="128"></label>
+<label>事件日期（UTC）<input type="date" id="lifeDay"></label></div>
+<div class="row"><button id="lifeFind">查看最新版本</button><button id="lifeArchived">查看归档</button></div>
+</fieldset>
+<output id="lifeStatus" role="status"></output><div id="lifeRows"></div></details>
 <div class="card"><h3>记下一件事</h3>
 <form id="noteForm"><div class="fields"><label>名称<input id="name" required placeholder="例如，写作偏好"></label><label>内容<input required id="value" placeholder="例如，用简短的句子"></label></div>
 <div class="row endrow"><label class="check"><input type="checkbox" id="pin">设为常用</label><span class="grow"></span><button id="save" type="submit" class="primary">保存记忆</button></div></form></div>
@@ -1013,6 +1042,140 @@ $('rate').oninput=()=>{localStorage.linzeRate=$('rate').value;$('speedLabel').te
 $('rate').oninput()
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!sections[0].hidden)refresh()})
 window.addEventListener('focus',()=>{if(!sections[0].hidden&&!document.hidden)refresh()})
+
+let lifeTurn=0,editing=null
+function clearEditor(){
+ editing=null
+ $('lifeKey').readOnly=false
+ $('lifeKey').value=$('lifeKind').value=$('lifeBody').value=''
+ $('lifeSave').textContent='保存记录'
+ $('lifeEditor').open=false
+}
+$('lifeClear').onclick=clearEditor
+$('lifeSave').onclick=()=>life('save')
+function editLife(x){
+ editing=JSON.parse(x.raw)
+ $('lifeKey').value=x.key
+ $('lifeKey').readOnly=true
+ $('lifeKind').value=x.kind
+ $('lifeBody').value=editing.data.text
+ $('lifeSave').textContent='另存为第 '+(x.version+1)+' 版'
+ $('lifeEditor').open=true
+ $('lifeBody').focus()
+}
+function resetLife(){
+ clearEditor()
+ lifeTurn++
+ $('lifeRows').replaceChildren()
+ for(const id of ['lifeName','lifeFile','lifeQuery','lifeDay'])$(id).value=''
+ $('lifeTools').disabled=$('lifeRevoke').disabled=true
+ $('lifeStatus').textContent=''
+}
+function closeLife(){
+ resetLife()
+ $('lifeSources').replaceChildren(new Option('请选择来源',''))
+ $('lifeDesk').open=false
+ $('lifeDesk').hidden=$('scope').value!=='private'
+}
+$('scope').addEventListener('change',closeLife)
+$('lifeDesk').ontoggle=()=>$('lifeDesk').open?life('sources'):closeLife()
+$('lifeSources').onchange=()=>{
+ resetLife()
+ const sel=$('lifeSources')
+ if(!sel.value)return
+ if(sel.selectedOptions[0].dataset.active==='1'){
+  $('lifeTools').disabled=$('lifeRevoke').disabled=false
+  life('search')
+ }else{
+  $('lifeName').value=sel.value
+  $('lifeStatus').textContent='已撤销，重新授权后才能读取。'
+ }
+}
+async function life(op,key='',offset=0){
+ const sel=$('lifeSources'),source=op==='grant'?$('lifeName').value.trim():sel.value
+ const status=$('lifeStatus'),list=$('lifeRows')
+ const turn=++lifeTurn
+ try{
+  if(op!=='sources'&&!source)throw Error('请先填写或选择来源。')
+  if(op==='grant'&&!confirm('允许在本机导入、查阅和导出「'+source+'」？'))return
+  if(op==='revoke'&&!confirm('停用「'+source+'」？已导出的文件不会收回。'))return
+  const options={op,source,key,offset,query:$('lifeQuery').value,day:$('lifeDay').value}
+  if(op==='save'){
+   const body=$('lifeBody').value
+   if(!body.trim())throw Error('请填写正文。')
+   const id=$('lifeKey').value.trim()||crypto.randomUUID()
+   $('lifeKey').value=id
+   options.op='import'
+   options.text=JSON.stringify({id,version:(editing?.version||0)+1,kind:$('lifeKind').value.trim()||'笔记',
+    at:editing?.at||new Date().toISOString(),data:{text:body}})
+  }
+  if(op==='import'){
+   const file=$('lifeFile').files[0]
+   if(!file||file.size>2097152)throw Error('请选择 2 MiB 以内的 JSONL 文件。')
+   options.text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer())
+   if(turn!==lifeTurn)return
+  }
+  if(op!=='export')list.replaceChildren()
+  status.textContent='处理中…'
+  const result=await api('life',options)
+  if(turn!==lifeTurn)return
+  if(op==='grant'||op==='revoke'||op==='sources'){
+   const rows=op==='sources'?result:await api('life',{op:'sources'})
+   if(turn!==lifeTurn)return
+   if(op!=='sources')resetLife()
+   sel.replaceChildren(new Option('请选择来源',''))
+   for(const row of rows){
+    const opt=new Option(row.name+(row.enabled?'':' · 已撤销'),row.name)
+    opt.dataset.active=row.enabled
+    sel.add(opt)
+   }
+   sel.value=source
+   if(op!=='sources')sel.onchange()
+   else status.textContent=''
+   return
+  }
+  if(op==='export'){
+   const a=document.createElement('a')
+   a.href=URL.createObjectURL(new Blob([result],{type:'application/x-ndjson'}))
+   a.download='linze-life.jsonl';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+   status.textContent='已请求下载，包含未归档条目的所有版本。'
+   return
+  }
+  if(op==='save'){
+   clearEditor()
+   $('lifeQuery').value=$('lifeDay').value=''
+   return life('search')
+  }
+  if(op==='import'){
+   $('lifeFile').value=''
+   status.textContent='新增 '+result.added+' 个版本，跳过重复 '+result.duplicates+' 个。点击「查看最新版本」核对。'
+   return
+  }
+  if(op==='archive'||op==='restore')return life(op==='archive'?'search':'archived')
+  status.textContent=(op==='history'?'历史版本':op==='archived'?'已归档':'当前记录')+' · 本页 '+result.length+' 条'
+  for(const x of result){
+   const a=card('lifeRows',x.kind+' · '+x.key+' · v'+x.version+'\n'+stamp(x.at)+'\n')
+   const detail=document.createElement('details'),title=document.createElement('summary'),raw=document.createElement('pre')
+   title.textContent='查看原始记录与校验值'
+   raw.textContent=x.raw+'\n\nSHA-256 '+x.digest+'\n导入时间 '+x.received
+   detail.append(title,raw);a.append(detail)
+   const data=JSON.parse(x.raw).data
+   if(op==='search'&&Object.keys(data).length===1&&typeof data.text==='string'&&data.text.length<=3500){
+    const preview=document.createElement('p')
+    preview.textContent=data.text.slice(0,150)
+    a.append(preview,button('修订',()=>editLife(x)))
+   }
+   if(op!=='history')a.append(button('版本历史',()=>life('history',x.key)),
+    button(op==='archived'?'恢复':'归档',()=>life(op==='archived'?'restore':'archive',x.key)))
+  }
+  if(offset)list.append(button('上一页',()=>life(op,key,offset-50)))
+  if(result.length===50)list.append(button('下一页',()=>life(op,key,offset+50)))
+ }catch(e){
+  if(turn===lifeTurn)status.textContent=op==='save'?'保存未确认，请检查编号、最新版本和可用容量。':op==='import'?'导入未确认，请核对格式、授权、版本及容量。可原样重试。':e.message
+ }
+}
+for(const [id,op] of Object.entries({Grant:'grant',Revoke:'revoke',Find:'search',Archived:'archived',Import:'import',Export:'export'}))
+ $('life'+id).onclick=()=>life(op)
 
 radar();setInterval(radar,60000)
 refresh();setInterval(()=>{if(state?.jobs.some(j=>['queued','working','waiting_node','dispatched'].includes(j.status)))refresh()},1200)
