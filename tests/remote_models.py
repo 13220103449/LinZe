@@ -76,13 +76,25 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     d = rt.devices = Devices(rt.db)
     d.settings = rt.settings
     srv = mobile_server(d,0)
-    srv.socket = ctx.wrap_socket(srv.socket,server_side=True)
+    from contextlib import ExitStack
+    stack = ExitStack()
+    port = srv.server_port
+    if os.getenv("LINZE_TEST_NGINX"):
+        from nginx_fixture import tls_proxy
+        port = stack.enter_context(tls_proxy(os.environ["LINZE_TEST_NGINX"],tmp,pem,port))
+    else:
+        srv.socket = ctx.wrap_socket(srv.socket,server_side=True)
     threading.Thread(target=srv.serve_forever,daemon=True).start()
     browser = pw.chromium.launch(executable_path=os.getenv("LINZE_CHROMIUM") or None)
     try:
         page = browser.new_page(viewport=dict(width=390,height=844),ignore_https_errors=True)
         page.set_default_timeout(5000)
-        page.goto(f"https://127.0.0.1:{srv.server_port}/models")
+        origin = f"https://127.0.0.1:{port}"
+        if os.getenv("LINZE_TEST_NGINX"):
+            for path in ("/","/v1/state","/send","/models/"):
+                assert page.request.post(origin+path,data={}).status==404
+            assert page.request.post(origin+"/models",data={},headers={"Origin":"https://example.invalid"}).status==403
+        page.goto(origin+"/models")
         code = d.model_access("private",True)["code"]
         page.fill("#code",code)
         page.click("#auth button")
@@ -101,6 +113,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert not page.is_visible("#panel")
     finally:
         browser.close()
+        stack.close()
         srv.shutdown()
         srv.server_close()
 print("HTTPS model access and single-use revocation OK")
