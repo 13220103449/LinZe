@@ -35,6 +35,11 @@ class TestMobile(unittest.TestCase):
         admin=url.split("#")[1]
         code=post("/v1/invite",admin)
         token=post("/pair",code=code,label="demo")["token"]
+        conn=http.client.HTTPConnection("127.0.0.1",mobile.server_port,timeout=5)
+        conn.request("POST","/send",b"x"*540032,{"Authorization":"Bearer "+token})
+        with conn.getresponse() as response:
+            self.assertEqual(response.status,413)
+        conn.close()
         with self.assertRaises(urllib.error.HTTPError):
             post("/pair",code=code,label="demo")
         for path in ("/v1/export","/v1/life","/v1/cancel","/v1/submit"):

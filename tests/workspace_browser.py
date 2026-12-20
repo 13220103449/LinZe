@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     threading.Thread(target=srv.serve_forever,daemon=True).start()
     browser = pw.chromium.launch(executable_path=os.getenv("LINZE_CHROMIUM") or None)
     try:
-        for width in (1280,768,390,320):
+        for width in (1440,1280,768,390,320):
             page = browser.new_page(viewport={"width":width,"height":850})
             page.set_default_timeout(6000)
             errors = []
@@ -101,6 +101,22 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert not page.is_visible("#invite")
                 nav(9)
                 assert not page.is_visible("#ownerTools")
+            page.close()
+        # Historical server errors must remain readable without changing stored results.
+        import json
+        ident = rt.web_submit("private","合成测试")
+        with rt.db.db() as db:
+            db.execute("UPDATE jobs SET status='failed',result=? WHERE id=?",
+                       (json.dumps(dict(status="failed",answer="处理失败，未自动重试。HTTPError")),ident))
+        for width in (390,1440):
+            page = browser.new_page(viewport=dict(width=width,height=844))
+            page.goto(url)
+            page.locator("#msg"+ident+" .reply").filter(has_text="服务请求失败").wait_for(timeout=5000)
+            assert "HTTPError" not in page.locator("#feed").inner_text()
+            assert page.locator(".day").count() == 1
+            for theme in ("light","dark"):
+                page.evaluate("dark=>document.documentElement.classList.toggle('dark',dark)",theme=="dark")
+                inspect("failure")
             page.close()
     finally:
         browser.close()

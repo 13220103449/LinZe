@@ -2,6 +2,8 @@
 
 import json
 import re
+import time
+from urllib.error import HTTPError
 
 from .memory import terms
 
@@ -73,7 +75,8 @@ def estimate(text):
 
 
 class Meter:
-    def __init__(self, model, mode):
+    def __init__(self, model, mode, check=None):
+        self.check = check
         self.model = model
         self.mode = mode
         self.calls = []
@@ -81,7 +84,7 @@ class Meter:
         self.reason = None
         self.ceiling=POLICIES[mode][2]
 
-    def __call__(self, system, data, *, promote=False):
+    def __call__(self, system, data, *, promote=False, retry=False):
         _, max_calls, ceiling, cap = POLICIES[self.mode]
         ceiling=min(ceiling,self.ceiling)
         stage = next(
@@ -114,10 +117,32 @@ class Meter:
         if promote:
             row["promote"]=True
         self.calls.append(row)
-        if getattr(self.model, "metered", None) is True:
-            obj = self.model(system, data, cap, row)
-        else:
-            obj = self.model(system, data)
+        try:
+            if getattr(self.model, "metered", None) is True:
+                obj = self.model(system, data, cap, row)
+            else:
+                obj = self.model(system, data)
+        except (json.JSONDecodeError, HTTPError) as exc:
+            delay = 1
+            if isinstance(exc, HTTPError):
+                exc.close()
+                if exc.code != 429 and not 500 <= exc.code < 600:
+                    raise
+                wait = (exc.headers or {}).get("Retry-After")
+                if wait is not None:
+                    if wait.strip() not in ("0", "1", "2"):
+                        raise
+                    delay = max(delay, int(wait))
+            if retry or not row.get("free_retry") or not self.check:
+                raise
+            row["estimated_total"] = n + cap
+            self.used += row.get("total", n + cap)
+            if len(self.calls) >= max_calls or self.used + n + cap > ceiling:
+                raise
+            row["retry_failure"] = True
+            time.sleep(delay)
+            self.check()
+            return self(system, data, promote=promote, retry=True)
         if "total" not in row:
             row["estimated_total"] = n + estimate(json.dumps(obj, ensure_ascii=False))
         self.used += row.get("total", row.get("estimated_total", 0))

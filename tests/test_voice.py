@@ -113,6 +113,9 @@ class AndroidVoice(unittest.TestCase):
                 subprocess.run(['java','-cp',tmp,f'cn.linze.pilot.{name}Test',tmp,*args],
                                check=True,timeout=20)
 
+    def test_feedback(self):
+        self.run_java('Feedback', [[]])
+
     def test_intent_rules(self):
         self.run_java('Conversation', [[]])
 

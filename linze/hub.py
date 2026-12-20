@@ -138,7 +138,8 @@ class Journal:
         return ident
 
     def step(self, job, meter, system, data):
-        pos = len(meter.calls)
+        # A failed transport attempt consumes budget, but no checkpoint.
+        pos = sum(not row.get("retry_failure") for row in meter.calls)
         key = hashlib.sha256(json.dumps([system,data], sort_keys=True).encode()).hexdigest()
         with self.db.db() as c:
             saved = c.execute("SELECT * FROM checkpoints WHERE job=? AND step=?", (job,pos)).fetchone()

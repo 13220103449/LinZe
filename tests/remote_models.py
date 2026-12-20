@@ -91,6 +91,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.set_default_timeout(5000)
         origin = f"https://127.0.0.1:{port}"
         if os.getenv("LINZE_TEST_NGINX"):
+            token = d.call("/pair","",dict(code=d.invite("private"),label="fixture"))["token"]
+            for _ in range(20):
+                upload = page.request.post(origin+"/fixture-send",data=b"x"*540032,
+                                           headers={"Authorization":"Bearer "+token})
+                assert upload.status == 413, upload.status
             for path in ("/","/v1/state","/send","/models/"):
                 assert page.request.post(origin+path,data={}).status==404
             assert page.request.post(origin+"/models",data={},headers={"Origin":"https://example.invalid"}).status==403

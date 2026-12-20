@@ -1,38 +1,38 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>林泽 · LinZe</title>
-<style>:root{--bg:#fff;--rail:#f7f7fa;--fg:#20212b;--muted:#71727f;--line:#e7e7ee;--chip:#efeff4;--accent:#6154df;--on:#ebe8ff;--shadow:0 6px 26px #28214e0b,0 2px 5px #28214e06;color-scheme:light}
-:root.dark{--bg:#19191e;--rail:#121216;--fg:#f3f3fa;--muted:#aaaab9;--line:#34343e;--chip:#2a2a34;--accent:#afa4ff;--on:#332e55;--shadow:none;color-scheme:dark}
-*{box-sizing:border-box}body{margin:0;display:grid;grid-template-columns:244px minmax(0,1fr);grid-template-rows:68px auto minmax(0,1fr);height:100vh;height:100dvh;color:var(--fg);background:var(--bg);font:15px/1.65 "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Arial,sans-serif}
-[hidden]{display:none!important}button,input,select,textarea{font:inherit;color:inherit;max-width:100%;min-width:0;border:1px solid var(--line);background:var(--bg);padding:9px 13px;border-radius:12px}button,select,summary{cursor:pointer}button{transition:background .15s}button:hover{background:var(--chip)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}input{flex:1;accent-color:var(--accent)}textarea{width:100%}img{width:100%;cursor:crosshair}svg{flex:none;vertical-align:middle}small,details,#calls,#mode{font-size:13px;color:var(--muted)}h2,h3{letter-spacing:-.02em}h2{font-size:26px;margin:15px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+<style>:root{color-scheme:light}
+:root.dark{color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;display:grid;grid-template-columns:244px minmax(0,1fr);height:100vh;height:100dvh;color:var(--fg);background:var(--bg);font:15px/1.65 "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Arial,sans-serif}
+[hidden]{display:none!important}button,input,select,textarea{font:inherit;color:inherit;max-width:100%;min-width:0;border:1px solid var(--line);background:var(--bg);padding:9px 13px}button,select,summary{cursor:pointer}button:hover{background:var(--chip)}:focus-visible{outline:2px solid var(--accent);outline-offset:2px}input{flex:1;accent-color:var(--accent)}textarea{width:100%}img{width:100%;cursor:crosshair}.glyph{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}svg{flex:none;vertical-align:middle}small,details,#calls,#mode{font-size:13px;color:var(--muted)}h2,h3{letter-spacing:-.02em}h2{font-size:26px;margin:15px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .row,header,.brand,.tools,.shortcut,.actions,.foot,.inline{display:flex;align-items:center;gap:9px}.row{flex-wrap:wrap}.grow{flex:1}.icon{display:inline-grid;place-items:center;padding:0;background:none;border:0;border-radius:10px;width:37px;height:37px;flex:none}
 #rail{grid-area:1/1/4/2;background:var(--rail);padding:0 13px 14px;display:flex;flex-direction:column;overflow:auto;border-right:1px solid var(--line)}
-.brand{padding:0 9px;height:72px;flex:none;font-weight:650;font-size:19px}.mark{display:inline-grid;place-items:center;background:linear-gradient(145deg,#978cff,#5749dc 72%);width:33px;height:33px;border-radius:11px;color:white}.brand small{letter-spacing:1px;font-weight:500;font-size:11px}
+.brand{padding:0 9px;flex:none;font-weight:650;font-size:19px}.mark{display:inline-grid;place-items:center;width:33px;height:33px;border-radius:11px;color:white}.brand small{font-weight:500}
 nav button,#recent button,.foot button{display:flex;width:100%;align-items:center;background:none;border:0;border-radius:11px;text-align:left;gap:13px;padding:10px 13px;font-size:14px;min-height:42px;margin:2px 0}
 nav button svg,.foot svg{color:var(--muted)}nav button:hover,#recent button:hover,.foot button:hover{background:var(--chip)}nav button.on{color:var(--accent);background:var(--on);font-weight:600}nav .on svg{color:inherit}
 #recent{margin-bottom:12px}#recent button{white-space:nowrap;display:block;overflow:hidden;text-overflow:ellipsis;font-size:13px;min-height:34px;padding:6px 13px}
 .caption{margin:18px 12px 7px;color:var(--muted);font-size:12px}.foot{margin-top:auto;border-top:1px solid var(--line);padding-top:9px}.foot button{margin:0}
-header{grid-area:1/2;padding:0 26px}#scope{font-size:16px;font-weight:550;border:0;padding:6px;background:var(--bg)}#mode{font-size:12px}#tip{grid-area:2/2;color:#cc5037;text-align:center;padding-inline:12px;overflow-wrap:anywhere}
+header{grid-area:1/2}#scope{font-size:16px;font-weight:550;border:0;padding:6px;background:var(--bg)}#mode{font-size:12px}#tip{grid-area:2/2;color:#cc5037;text-align:center;padding-inline:12px;overflow-wrap:anywhere}
 section{grid-area:3/2;overflow:auto;min-width:0;padding:10px max(5%,(100% - 900px)/2) 60px}
 article,.card{padding:18px;border:1px solid var(--line);background:var(--bg);border-radius:18px;margin:14px 0;overflow-wrap:anywhere;white-space:pre-wrap}
 article button,#quick button{font-size:13px;padding:6px 10px;margin:5px 6px 0 0}
-.primary,#send{background:#6054df;color:#fff;border:0}.primary:hover,#send:hover{background:#5045ce}.stop{color:#d34c4c}#haltAll{border:0;background:transparent;font-size:13px;padding:7px}#haltAll{color:var(--muted)}#haltAll:hover,#haltAll.paused{background:#d7454514;color:#ca4949}
+.primary,#send{color:#fff;border:0}.stop{color:#d34c4c}#haltAll{font-size:13px}#haltAll:hover,#haltAll.paused{background:#d7454514;color:#ca4949}
 #talk{padding:0 max(24px,(100% - 780px)/2) 20px;display:flex;flex-direction:column;overflow:hidden;position:relative}
-#talk.empty{justify-content:center;overflow:auto;padding-bottom:clamp(36px,12vh,130px)}
-#welcome{text-align:center;margin-bottom:30px}#art{width:230px;height:auto;display:block;margin:0 auto 15px}h1{font-size:clamp(27px,3vw,36px);font-weight:580;letter-spacing:-.04em;line-height:1.4;margin:0}
-#composer{border:1px solid var(--line);border-radius:25px;box-shadow:var(--shadow);padding:17px 15px 12px;flex:none;background:var(--bg)}
-#composer:focus-within{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
-#goal{resize:none;outline:none;border:none;padding:3px 7px;font-size:16px;line-height:1.6;display:block;min-height:50px;max-height:22vh;background:none}
-#goal::placeholder{color:var(--muted)}.tools{gap:4px;margin-top:6px}.tools .icon{border-radius:50%}#send{width:39px;height:39px}#more{background:var(--rail);border:1px solid var(--line)}#strategy{border:none;font-size:14px;background:var(--rail);border-radius:30px;padding:7px 10px;max-width:128px}
+#talk.empty{justify-content:center;overflow:auto}
+#welcome{text-align:center}#art{height:auto;display:block;margin:0 auto 15px}h1{line-height:1.4;margin:0}
+#composer{flex:none;background:var(--bg)}
+
+#goal{resize:none;outline:none;border:none;font-size:16px;line-height:1.6;display:block;max-height:22vh;background:none}
+#goal::placeholder{color:var(--muted)}.tools{margin-top:6px}.tools .icon{border-radius:50%}#send{width:39px;height:39px}#more{background:var(--rail);border:1px solid var(--line)}#strategy{border:none;font-size:14px;background:var(--rail);border-radius:30px;max-width:128px}
 .shortcut{justify-content:center;flex-wrap:wrap;margin-top:23px}.shortcut button{background:none;border-radius:22px;font-size:14px;display:flex;align-items:center;gap:8px;padding:8px 15px}.shortcut button:hover{background:var(--rail)}.shortcut svg{color:var(--accent)}.shortcut button:nth-child(2) svg{color:#188c85}.shortcut button:nth-child(3) svg{color:#d48931}
-#feed{flex:1;overflow:auto;scrollbar-width:thin;padding:0 4px;min-height:0}#feed article{border:none;padding:10px 0 22px;line-height:1.85;margin:0;font-size:16px}#feed article button,#feed summary{border:none;background:none;color:var(--muted);font-size:12px;padding:4px 7px}#feed article button:hover{background:var(--chip)}#feed article:target{background:var(--rail)}
-.mine{width:fit-content;max-width:85%;padding:10px 17px;border-radius:20px 20px 5px 20px;background:var(--chip);margin:0 0 22px auto}.author{font-weight:600;margin-bottom:9px;display:flex;align-items:center;gap:9px;font-size:14px}.author small{font-weight:400;font-size:12px}.author .mark{width:26px;height:26px;border-radius:9px}.reply{margin:0 0 10px}#talk:not(.empty) :is(#welcome,.shortcut),.empty #feed{display:none}
+#feed{flex:1;overflow:auto;scrollbar-width:thin;min-height:0}#feed article{border:none;padding:10px 0 18px;line-height:1.85;margin:0;font-size:16px}#feed article button,#feed summary{border:none;background:none;color:var(--muted)}#feed article button:hover{background:var(--chip)}#feed article:target{background:var(--rail)}
+.mine{width:fit-content;max-width:85%;padding:10px 17px;border-radius:20px 20px 5px 20px;background:var(--solid);color:white;margin:0 0 16px auto}.author{font-weight:600;margin-bottom:9px;display:flex;align-items:center;gap:9px;font-size:14px}.author small{font-weight:400;font-size:12px}.author .mark{width:26px;height:26px;border-radius:9px}.reply{margin:0 0 8px;width:fit-content;max-width:94%;padding:10px 16px;border-radius:4px 16px 16px;background:var(--rail)}#talk:not(.empty) :is(#welcome,.shortcut),.empty #feed{display:none}
 dialog{width:min(430px,94vw);color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:22px;padding:22px;max-height:85dvh;box-shadow:var(--shadow)}dialog::backdrop,#mask{background:#14123055}dialog h3{margin:12px 0}dialog .inline h3{margin:0 auto 0 0}#desk small,#desk label,#desk select{display:block;margin:12px 0}#meter{font-size:22px;color:var(--accent)}#calls,#monthly{white-space:pre-line;overflow-wrap:anywhere}#quick{margin-top:12px}#when{margin-bottom:10px;font-size:14px}#due{width:220px;flex:0 1 auto}#inbox{align-self:center}#menu,#mask{display:none}
 @media(max-width:800px){
 body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0,1fr)}#rail{display:none;position:fixed;inset:0 auto 0 0;width:min(286px,88vw);z-index:5}body.open #rail{display:flex}body.open #mask{display:block;position:fixed;inset:0;z-index:4}#menu{display:grid}header{padding:0 10px;gap:2px}#mode{font-size:0}#mode:before{content:'预演';font-size:11px}#mode.live:before{content:'在线'}#scope{font-size:14px;max-width:105px}#haltAll{font-size:12px;padding:5px}#talk{padding:0 12px max(12px,env(safe-area-inset-bottom))}#talk.empty{padding-bottom:8vh}#art{width:176px}#welcome{margin-bottom:23px}.shortcut{gap:6px;margin-top:18px}.shortcut button{font-size:13px;padding:7px 10px;gap:4px}#composer{padding:12px 10px 10px;border-radius:21px}#strategy{max-width:88px}#feed article{font-size:15px}.row input{flex-basis:145px}}
 @media(max-height:530px){#art,.shortcut{display:none}#talk.empty{padding-bottom:8px}#welcome{margin:6px 0}h1{font-size:21px}}
 @media(min-width:801px){#menu{display:grid}body.collapsed{grid-template-columns:0 minmax(0,1fr)}body.collapsed #rail{display:none}}
 #goal:disabled,#send:disabled{opacity:.65}#feed article.highlight{border-radius:15px;box-shadow:inset 0 0 0 2px var(--on);padding-inline:12px}
-.studio{padding:24px max(5%,(100% - 820px)/2) 60px;background:linear-gradient(180deg,color-mix(in srgb,var(--on) 27%,var(--bg)),var(--bg) 340px)}
+.studio{padding:28px max(5%,(100% - 820px)/2) 60px}
 .studio .heading{display:flex;align-items:center;gap:16px;margin:4px 0 28px}
 .studio h2,.studio h3{margin:0;line-height:1.42}.studio h3{font-size:17px}.studio h2{font-size:25px}
 .studio svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
@@ -44,7 +44,7 @@ body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0
 .rhythm{border-top:1px solid var(--line)}.rhythm label{position:relative;display:block;padding:15px 54px 15px 0;border-bottom:1px solid var(--line);cursor:pointer}.rhythm small{display:block}
 .rhythm input{position:absolute;right:0;top:50%;transform:translateY(-50%);appearance:none;padding:0;margin:0;border:0;background:var(--muted)!important;width:40px;height:24px;border-radius:30px;cursor:pointer}
 .rhythm input:before{content:"";display:block;width:18px;height:18px;margin:3px;border-radius:50%;background:white;transition:transform .17s}
-.rhythm input:checked{background:#6356db!important}.rhythm input:checked:before{transform:translateX(16px)}
+.rhythm input:checked:before{transform:translateX(16px)}
 .studio .endrow{margin-top:20px;justify-content:flex-end}.endrow small{margin-right:auto}.studio details{border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
 .studio summary{color:var(--accent);font-size:14px;font-weight:600}.studio details>input,.studio details>textarea{margin:10px 0;width:100%}
 #sourceList,#versionNote,.studio output,.studio .hint{display:block;color:var(--muted);font-size:14px;margin:12px 0 0}
@@ -69,12 +69,11 @@ header{border-bottom:1px solid var(--line);gap:12px;padding:0 24px}
 #haltAll{color:#b44742;background:color-mix(in srgb,#c95c56 7%,var(--bg));padding:5px 10px;border:1px solid transparent}
 .dark #haltAll,.dark .stop{color:#ffa196}
 #tip:not(:empty){padding:9px 16px;background:var(--rail);color:var(--fg);font-size:14px}
-.brand{height:68px;gap:9px}.brand small{font-size:12px;letter-spacing:.04em}.mark{background:linear-gradient(140deg,#34aa91,#096357 85%)}
+.brand{height:68px;gap:9px}.brand small{font-size:12px;letter-spacing:.04em}.mark{background:var(--solid)}
 nav button{position:relative;padding:10px 14px;margin:3px 0}nav button.on:after{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:auto}
 nav button:nth-child(5),nav button:nth-child(8){margin-top:22px}
 nav button:nth-child(5):before,nav button:nth-child(8):before{position:absolute;top:-12px;left:12px;right:12px;height:1px;content:"";background:var(--line)}
 #recent button{color:var(--muted)}#rail{scrollbar-width:thin}
-#talk{background:radial-gradient(ellipse 65% 48% at 50% 0%,color-mix(in srgb,var(--on) 35%,var(--bg)),transparent)}
 #talk.empty{padding-bottom:clamp(24px,9vh,108px)}
 #art{width:min(100%,466px);margin-bottom:10px;color:var(--accent)}
 #welcome{margin-bottom:29px}#welcome p{margin:8px 0 0;color:var(--muted);font-size:14px}
@@ -85,14 +84,13 @@ h1{font-weight:650;letter-spacing:-.035em;font-size:clamp(26px,3vw,34px)}
 .tools{gap:6px}.tools button,#strategy{height:38px}#strategy{padding:6px 10px}
 .shortcut{gap:12px;margin-top:24px}.shortcut button{border-radius:14px;background:var(--bg);text-align:left;flex:1;min-width:0;padding:14px 16px;gap:12px}
 .shortcut small{display:block;font-weight:400;font-size:12px;margin-top:2px}
-.shortcut svg{width:22px;height:22px}.shortcut button:nth-child(2) svg{color:#6578c0}
-#feed{padding:12px 6px 8px}.mine{background:var(--on)}#feed article button,#feed summary{font-size:13px;padding:6px 9px}
-#feed pre{padding:14px;background:var(--rail);border-radius:12px;font-size:13px;overflow-wrap:anywhere}#feed article{background:none}
-#feed article+article{border-top:1px solid var(--line);padding-top:24px}
+.shortcut svg{width:22px;height:22px}
+#feed{padding:12px 6px 8px}#feed article button,#feed summary{font-size:13px;padding:6px 9px}
+#feed pre{padding:14px;background:var(--rail);border-radius:12px;font-size:13px;overflow-wrap:anywhere}#feed article{background:none;box-shadow:none}
+.day{text-align:center;color:var(--muted);font-size:12px;margin:10px auto}
 #olderJobs{text-align:center}.reply{white-space:pre-wrap;overflow-wrap:anywhere}
 #inbox{font-size:13px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:10px}
 #liveBar{display:flex;align-items:center;gap:12px;padding-top:10px}
-.studio{background:linear-gradient(180deg,color-mix(in srgb,var(--on) 32%,var(--bg)),var(--bg) 340px);padding-top:28px}
 .studio .heading h2{margin:0 0 4px}.heading small{font-size:14px}.heading .emblem{border-radius:17px}
 .studio p{color:var(--muted);font-size:14px;margin:9px 0 17px}.studio .card{padding:23px 26px}
 .studio .card h3+small,.studio .card .check+small{display:block;margin-top:8px}
@@ -175,175 +173,176 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 #modelStatus[data-error]{border-left:3px solid #d18038}
 #vendorForm button:disabled{cursor:wait;opacity:.7}
 </style>
-<div id="mask"></div><aside id="rail"><div class="brand"><span class="mark"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M3 10v4m4.5-8v12M12 2v20m4.5-16v12m4.5-8v4"/></svg></span>林泽 <small>LinZe</small><span class="grow"></span><button id="theme" class="icon" aria-label="切换明暗主题" title="切换明暗主题"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button></div>
-<nav aria-label="工作空间"></nav><div id="recentTitle" class="caption" hidden>最近消息</div><div id="recent"></div>
-<div class="foot"><button id="prefs"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>用量与语音</button></div></aside>
-<header><button id="menu" class="icon" aria-label="切换侧栏" title="切换侧栏"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h16M4 16h11"/></svg></button><select id="scope" aria-label="记忆分区"><option value="private">私人空间</option><option value="operations">门店运营</option><option value="web">网站管理</option><option value="reading">阅读助手</option><option value="general">综合助理</option></select><span id="mode"></span><span class="grow"></span><button id="haltAll" title="停止所有任务">全局急停</button><button id="settings" class="icon" aria-label="用量与语音设置" title="用量与语音设置"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg></button></header>
-<div id="tip" role="alert"></div>
-<section id="talk" class="empty"><div id="chatBar">
-<select id="chatSelect" aria-label="切换会话"><option value="">默认会话</option></select>
-<button id="newChat">＋ 新会话</button><button id="renameChat" hidden>改名</button>
-<span class="grow"></span><button id="openFiles">附件</button>
+<div id=mask></div><aside id=rail><div class=brand><span class=mark><svg width=21 height=21 viewBox="0 0 24 24" stroke=currentColor stroke-width="2.6" stroke-linecap=round><path d="M3 10v4m4.5-8v12M12 2v20m4.5-16v12m4.5-8v4"/></svg></span>林泽 <small>LinZe</small><span class=grow></span><button id=theme class=icon aria-label="切换明暗主题" title="切换明暗主题"><svg class=glyph viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button></div>
+<nav aria-label="工作空间"></nav><div id=recentTitle class=caption hidden>最近消息</div><div id=recent></div>
+<div class=foot><button id=prefs><svg class=glyph viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>用量与语音</button></div></aside>
+<header><button id=menu class=icon aria-label="切换侧栏" title="切换侧栏"><svg class=glyph viewBox="0 0 24 24"><path d="M4 7h16M4 16h11"/></svg></button><select id=scope aria-label="记忆分区"><option value=private>私人空间</option><option value=operations>门店运营</option><option value=web>网站管理</option><option value=reading>阅读助手</option><option value=general>综合助理</option></select><span id=mode></span><span class=grow></span><button id=haltAll title="停止所有任务">全局急停</button><button id=settings class=icon aria-label="用量与语音设置" title="用量与语音设置"><svg class=glyph viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg></button></header>
+<div id=tip role=alert></div>
+<section id=talk class=empty><div id=chatBar>
+<select id=chatSelect aria-label="切换会话"><option value="">默认会话</option></select>
+<button id=newChat>＋ 新会话</button><button id=renameChat hidden>改名</button>
+<span class=grow></span><button id=openFiles>附件</button>
 </div>
-<dialog id="fileDesk"><div class="inline"><h3>本会话的附件</h3><button data-close class="icon" aria-label="关闭">×</button></div>
+<dialog id=fileDesk><div class=inline><h3>本会话的附件</h3><button data-close class=icon aria-label="关闭">×</button></div>
 <p>上传后保留在私人空间。分析和追问会把材料发给已配置的模型。手机附件需在原设备明确共享。</p>
-<label class="stack">选择文件<input id="sourceFiles" type="file" multiple accept=".jpg,.jpeg,.txt,.md,.json,.csv,.tsv,.docx,.xlsx,.pptx"></label>
+<label class=stack>选择文件<input id=sourceFiles type=file multiple accept=".jpg,.jpeg,.txt,.md,.json,.csv,.tsv,.docx,.xlsx,.pptx"></label>
 <small>最多 8 个文件，单个 8 MB，合计约 9 MB，JPEG 最大 1.5 MB。文本和 Office 文档提取后合计不超过 1.6 万字。</small>
-<label class="stack">问题<textarea id="fileQuestion" rows="2" maxlength="11000" placeholder="例如，总结这份报表，标出数字出处"></textarea></label>
-<div class="row"><button id="uploadFiles" class="primary">留存并分析</button><button id="reloadFiles">刷新列表</button></div>
-<output id="fileStatus" role="status"></output><div id="fileList"></div></dialog>
-<button id="inbox" hidden></button><div id="welcome"><svg id="art" viewBox="0 0 480 142" aria-hidden="true">
+<label class=stack>问题<textarea id=fileQuestion rows=2 maxlength=11000 placeholder="例如，总结这份报表，标出数字出处"></textarea></label>
+<div class=row><button id=uploadFiles class=primary>留存并分析</button><button id=reloadFiles>刷新列表</button></div>
+<output id=fileStatus role=status></output><div id=fileList></div></dialog>
+<button id=inbox hidden></button><div id=welcome><svg id=art viewBox="0 0 480 142" aria-hidden=true>
 <defs>
- <linearGradient id="mist" x2="0" y2="1"><stop stop-color="#88c9b3" stop-opacity=".38"/><stop offset="1" stop-color="#a4dcc3" stop-opacity="0"/></linearGradient>
- <linearGradient id="lake" x2="0" y2="1"><stop stop-color="#67b9a8" stop-opacity=".4"/><stop offset="1" stop-color="#a6dacb" stop-opacity="0"/></linearGradient>
- <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#ffc17e"/><stop offset="1" stop-color="#ff9954" stop-opacity=".1"/></linearGradient>
- <linearGradient id="veil"><stop stop-color="white" stop-opacity="0"/><stop offset=".22" stop-color="white"/><stop offset=".78" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></linearGradient>
- <mask id="fade"><rect width="480" height="142" fill="url(#veil)"/></mask>
- <path id="pine" d="M0 0v-40l-4 13 2-1-5 11 3-1-5 11 8-2v9zM0-37l4 11-2-1 5 12-3-2 5 10-9-2z"/>
- <g id="grove"><use href="#pine"/><use href="#pine" transform="translate(8 2) scale(.66)"/><use href="#pine" transform="translate(-11 3) scale(.74)"/></g>
+ <linearGradient id=mist x2=0 y2=1><stop stop-color="#88c9b3" stop-opacity=".38"/><stop offset=1 stop-color="#a4dcc3" stop-opacity="0"/></linearGradient>
+ <linearGradient id=lake x2=0 y2=1><stop stop-color="#67b9a8" stop-opacity=".4"/><stop offset=1 stop-color="#a6dacb" stop-opacity="0"/></linearGradient>
+ <linearGradient id=sun x2=0 y2=1><stop stop-color="#ffc17e"/><stop offset=1 stop-color="#ff9954" stop-opacity=".1"/></linearGradient>
+ <linearGradient id=veil><stop stop-color=white stop-opacity="0"/><stop offset=".22" stop-color="white"/><stop offset=".78" stop-color="white"/><stop offset=1 stop-color=white stop-opacity="0"/></linearGradient>
+ <mask id=fade><rect width=480 height=142 fill="url(#veil)"/></mask>
+ <path id=pine d="M0 0v-40l-4 13 2-1-5 11 3-1-5 11 8-2v9zM0-37l4 11-2-1 5 12-3-2 5 10-9-2z"/>
+ <g id=grove><use href="#pine"/><use href="#pine" transform="translate(8 2) scale(.66)"/><use href="#pine" transform="translate(-11 3) scale(.74)"/></g>
 </defs>
 <g mask="url(#fade)">
- <circle cx="254" cy="60" r="52" fill="url(#mist)" opacity=".45"/><circle cx="254" cy="60" r="29" fill="url(#sun)"/>
+ <circle cx=254 cy=60 r=52 fill="url(#mist)" opacity=".45"/><circle cx=254 cy=60 r=29 fill="url(#sun)"/>
  <path fill="url(#mist)" d="M0 64 90 45 112 56 135 41 154 50 174 33 182 37 191 32 234 61 249 56 274 68 313 40 333 47 368 27 400 54 480 43V102H0Z"/>
  <path fill="#6eafa0" opacity=".44" d="M0 81 77 59Q99 55 124 65L146 52 159 56Q190 76 218 72L253 81 284 69 298 71 334 57 350 61 394 46 459 70V95H0Z"/>
  <path fill="#398c7d" opacity=".62" d="M0 61 74 67Q99 48 140 71T212 85L239 93H0ZM279 93Q293 84 317 79T357 68Q371 55 389 63L480 48V94Z"/>
  <path fill="url(#lake)" d="M0 93H480L348 137H116Z"/>
- <g fill="#1a655b"><path d="M0 72Q57 79 90 78T149 89L198 98H0Z"/><use href="#grove" x="102" y="81"/><use href="#grove" transform="translate(127 87) scale(.66)"/><use href="#grove" transform="translate(76 81) scale(1.3)"/><use href="#grove" transform="translate(146 91) scale(.43)"/>
+ <g fill="#1a655b"><path d="M0 72Q57 79 90 78T149 89L198 98H0Z"/><use href="#grove" x=102 y="81"/><use href="#grove" transform="translate(127 87) scale(.66)"/><use href="#grove" transform="translate(76 81) scale(1.3)"/><use href="#grove" transform="translate(146 91) scale(.43)"/>
  <path d="M292 103Q341 95 356 87T415 73L480 76V103Z"/><use href="#grove" transform="translate(353 91) scale(.68)"/><use href="#grove" transform="translate(380 85) scale(1.14)"/><use href="#grove" transform="translate(401 80) scale(.88)"/><use href="#grove" transform="translate(333 96) scale(.42)"/></g>
- <path d="M154 104h66m82 5h80m-243 1h27m20 7h43m54 4h32" stroke="#519080" stroke-linecap="round" opacity=".5"/>
- <path d="M236 97h32m-24 4h13m-20 5h27m-17 6h11m-15 6h15m-12 7h9" stroke="#ffbf79" stroke-width="2" stroke-linecap="round"/>
- <path d="M198 27q6 0 9 5 2-6 10-7m-36 12q4 0 6 3 1-4 6-5m24-18q4 0 6 3 2-4 6-4" fill="none" stroke="currentColor" opacity=".65" stroke-linecap="round" stroke-width="1.6"/>
+ <path d="M154 104h66m82 5h80m-243 1h27m20 7h43m54 4h32" stroke="#519080" stroke-linecap=round opacity=".5"/>
+ <path d="M236 97h32m-24 4h13m-20 5h27m-17 6h11m-15 6h15m-12 7h9" stroke="#ffbf79" stroke-width=2 stroke-linecap="round"/>
+ <path d="M198 27q6 0 9 5 2-6 10-7m-36 12q4 0 6 3 1-4 6-5m24-18q4 0 6 3 2-4 6-4" fill=none stroke=currentColor opacity=".65" stroke-linecap=round stroke-width="1.6"/>
 </g></svg>
-<h1>今天，想聊点什么？</h1><p>记下灵感，接着上次的工作，或安排新任务。</p></div><div id="feed"></div>
-<div id="composer"><div id="when" class="inline" hidden><label for="due">定时</label><input type="datetime-local" id="due"><button id="clearTime" class="icon" aria-label="取消定时" title="取消定时"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-<textarea rows="1" id="goal" aria-label="消息" placeholder="和林泽聊聊，或交给我一个任务…"></textarea>
-<div class="tools"><button id="more" class="icon" aria-label="快捷指令" title="快捷指令"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button><select id="strategy" aria-label="用量策略"><option value="eco">省量</option><option selected value="balanced">自动</option><option value="deep">深度</option></select><button id="clock" class="icon" aria-label="定时发送" title="定时发送"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2"/></svg></button><span class="grow"></span>
-<button id="mic" class="icon" aria-label="语音输入" title="语音输入"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-<button id="callVoice" class="icon" aria-label="连续对话" title="连续对话"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg></button>
-<button id="send" class="icon" aria-label="发送" title="发送"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></div>
-<div id="liveBar" hidden><button id="conversation">连续对话</button> <button id="interruptVoice">打断并说话</button><small id="voiceStatus"></small></div></div>
-<div class="shortcut"><button data-goal="任务 " >拆解任务</button><button data-goal="今日日程">今日日程</button><button data-goal="主动复盘">复盘想法</button></div></section>
-<dialog id="commands"><div class="inline"><h3>快捷指令</h3><button data-close class="icon" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><input type="text" id="quickSearch" aria-label="查找指令" placeholder="查找快捷指令"><div id="quick"><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="每日成本">每日成本</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="我的设备">我的设备</button><button data-goal="计划列表">计划列表</button><button data-goal="执行台账">执行台账</button><button data-goal="渠道健康">渠道健康</button><button data-goal="到期清单">到期清单</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button><button data-goal="成长档案">成长档案</button><button data-goal="模型用量">模型用量</button></div></dialog>
-<dialog id="desk"><div class="inline"><h3>用量与语音</h3><button data-close class="icon" aria-label="关闭" title="关闭"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id="monthly" style="white-space:pre-line;font-size:13px"></div><h3>本次执行</h3><div id="meter">0 Token</div><div id="calls">尚无请求</div>
+<h1>今天，想聊点什么？</h1><p>记下灵感，接着上次的工作，或安排新任务。</p></div><div id=feed></div>
+<div id=composer><div id=when class=inline hidden><label for=due>定时</label><input type=datetime-local id=due><button id=clearTime class=icon aria-label="取消定时" title="取消定时"><svg class=glyph viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<textarea rows=1 id=goal aria-label="消息" placeholder="和林泽聊聊，或交给我一个任务…"></textarea>
+<div class=tools><button id=more class=icon aria-label="快捷指令" title="快捷指令"><svg class=glyph viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button><select id=strategy aria-label="用量策略"><option value=eco>省量</option><option selected value=balanced>自动</option><option value=deep>深度</option></select><button id=clock class=icon aria-label="定时发送" title="定时发送"><svg class=glyph viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2"/></svg></button><span class=grow></span>
+<button id=mic class=icon aria-label="语音输入" title="语音输入"><svg class=glyph viewBox="0 0 24 24"><path d="M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+<button id=callVoice class=icon aria-label="连续对话" title="连续对话"><svg class=glyph viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4"/></svg></button>
+<button id=send class=icon aria-label="发送" title="发送"><svg class=glyph viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button></div>
+<div id=liveBar hidden><button id=conversation>连续对话</button> <button id=interruptVoice>打断并说话</button><small id=voiceStatus></small></div></div>
+<div class=shortcut><button data-goal="任务 " >拆解任务</button><button data-goal="今日日程">今日日程</button><button data-goal="主动复盘">复盘想法</button></div></section>
+<dialog id=commands><div class=inline><h3>快捷指令</h3><button data-close class=icon aria-label="关闭" title="关闭"><svg class=glyph viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><input type=text id=quickSearch aria-label="查找指令" placeholder="查找快捷指令"><div id=quick><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="每日成本">每日成本</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="我的设备">我的设备</button><button data-goal="计划列表">计划列表</button><button data-goal="执行台账">执行台账</button><button data-goal="渠道健康">渠道健康</button><button data-goal="到期清单">到期清单</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button><button data-goal="成长档案">成长档案</button><button data-goal="模型用量">模型用量</button></div></dialog>
+<dialog id=desk><div class=inline><h3>用量与语音</h3><button data-close class=icon aria-label="关闭" title="关闭"><svg class=glyph viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id=monthly style="white-space:pre-line;font-size:13px"></div><h3>本次执行</h3><div id=meter>0 Token</div><div id=calls>尚无请求</div>
 <small>当前策略</small>
-<small id="policyInfo"></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3>
-<label><input id="autoRead" type="checkbox"> 自动朗读新回复</label>
-<select id="voiceName" aria-label="声音"><option value="">系统中文声音</option></select>
-<small>语速 <span id="speedLabel"></span></small><input type="range" aria-label="语速" id="rate" min=".7" max="1.5" step=".1" value="1"><div class="row"><button id="demo">试听</button><button id="quiet">停止朗读</button></div>
+<small id=policyInfo></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3>
+<label><input id=autoRead type=checkbox> 自动朗读新回复</label>
+<select id=voiceName aria-label="声音"><option value="">系统中文声音</option></select>
+<small>语速 <span id=speedLabel></span></small><input type=range aria-label="语速" id=rate min=".7" max="1.5" step=".1" value=1><div class=row><button id=demo>试听</button><button id=quiet>停止朗读</button></div>
 <small>仅朗读本页新发送的即时任务。优先使用设备本地语音。</small></dialog>
-<section class="studio" hidden><div class="heading"><div><h2>长期记忆</h2><small>按空间保存你确认过的事实、偏好和目标。</small></div></div>
-<details class="card" id="lifeDesk"><summary>个人资料库　<small>本地保存 · 不发送给模型</small></summary>
+<section class=studio hidden><div class=heading><div><h2>长期记忆</h2><small>按空间保存你确认过的事实、偏好和目标。</small></div></div>
+<details class=card id=lifeDesk><summary>个人资料库　<small>本地保存 · 不发送给模型</small></summary>
 <p>按来源管理文字和结构化记录。请使用非敏感测试文件，资料以明文存放在本机。撤销会停用访问，保留原件。</p>
-<div class="fields"><label>已有来源<select id="lifeSources"><option value="">请选择来源</option></select></label>
-<label>新增或重新授权<input id="lifeName" maxlength="100" placeholder="例如，写作笔记"></label></div>
-<div class="row"><button id="lifeGrant">授权本地读写</button><button id="lifeRevoke">撤销授权</button></div>
-<fieldset id="lifeTools" disabled>
-<details id="lifeEditor"><summary>新建或修订文字记录</summary>
-<div class="fields"><label>记录编号<input id="lifeKey" maxlength="100" placeholder="留空自动生成"></label>
-<label>类别<input id="lifeKind" maxlength="100" placeholder="笔记、想法或决定"></label></div>
-<label class="stack">正文<textarea id="lifeBody" rows="4" maxlength="3500" placeholder="输入内容，原版本始终保留"></textarea></label>
-<div class="row"><button id="lifeSave" class="primary">保存记录</button><button id="lifeClear">清空编辑区</button></div>
+<div class=fields><label>已有来源<select id=lifeSources><option value="">请选择来源</option></select></label>
+<label>新增或重新授权<input id=lifeName maxlength=100 placeholder="例如，写作笔记"></label></div>
+<div class=row><button id=lifeGrant>授权本地读写</button><button id=lifeRevoke>撤销授权</button></div>
+<fieldset id=lifeTools disabled>
+<details id=lifeEditor><summary>新建或修订文字记录</summary>
+<div class=fields><label>记录编号<input id=lifeKey maxlength=100 placeholder="留空自动生成"></label>
+<label>类别<input id=lifeKind maxlength=100 placeholder="笔记、想法或决定"></label></div>
+<label class=stack>正文<textarea id=lifeBody rows=4 maxlength=3500 placeholder="输入内容，原版本始终保留"></textarea></label>
+<div class=row><button id=lifeSave class=primary>保存记录</button><button id=lifeClear>清空编辑区</button></div>
 </details>
-<details id="bills"><summary>预览并导入人民币流水</summary>
+<details id=bills><summary>预览并导入人民币流水</summary>
 <p>仅限已结算的人民币收支。请选择 UTF-8 CSV（最多 512 KiB），首行为流水号、交易时间、收/支、金额(元)。额外列一并保存。暂不处理退款、转账、撤销或混合币种。</p>
 <small>示例　A01,2026-01-02 10:20:30,支出,12.30　时间按 UTC+8 读取。</small>
-<label class="stack">通用 CSV<input id="billFile" type="file" accept=".csv"></label>
-<button id="billPreview">检查映射和合计</button>
-<output id="billStatus" role="status"></output>
-<button id="billCommit" class="primary" hidden>确认写入本来源</button></details>
+<label class=stack>通用 CSV<input id=billFile type=file accept=".csv"></label>
+<button id=billPreview>检查映射和合计</button>
+<output id=billStatus role=status></output>
+<button id=billCommit class=primary hidden>确认写入本来源</button></details>
 <details><summary>如何准备 JSONL 文件</summary>
 <p>UTF-8，每行一个对象。首次版本为 1，纠正时相同 id 的版本加 1。每行最多 16 KiB，每个来源连同历史最多 2 MiB。</p>
 <pre>{"id":"a1","version":1,"kind":"笔记","at":"2026-01-01T09:00:00+08:00","data":{"正文":"写下第一章"}}</pre></details>
-<label class="stack">选择 JSONL 文件<input type="file" id="lifeFile" accept=".jsonl,.ndjson"></label>
-<div class="row"><button class="primary" id="lifeImport">增量导入</button><button id="lifeExport">导出未归档记录及版本</button></div>
-<div class="fields"><label>检索<input type="search" id="lifeQuery" placeholder="关键词或编号" maxlength="128"></label>
-<label>事件日期（UTC）<input type="date" id="lifeDay"></label></div>
-<div class="row"><button id="lifeFind">查看最新版本</button><button id="lifeArchived">查看归档</button></div>
+<label class=stack>选择 JSONL 文件<input type=file id=lifeFile accept=".jsonl,.ndjson"></label>
+<div class=row><button class=primary id=lifeImport>增量导入</button><button id=lifeExport>导出未归档记录及版本</button></div>
+<div class=fields><label>检索<input type=search id=lifeQuery placeholder="关键词或编号" maxlength=128></label>
+<label>事件日期（UTC）<input type=date id=lifeDay></label></div>
+<div class=row><button id=lifeFind>查看最新版本</button><button id=lifeArchived>查看归档</button></div>
 </fieldset>
-<output id="lifeStatus" role="status"></output><div id="lifeRows"></div></details>
-<div class="card"><h3>记下一件事</h3>
-<form id="noteForm"><div class="fields"><label>名称<input id="name" required placeholder="例如，写作偏好"></label><label>内容<input required id="value" placeholder="例如，用简短的句子"></label></div>
-<div class="row endrow"><label class="check"><input type="checkbox" id="pin">设为常用</label><span class="grow"></span><button id="save" type="submit" class="primary">保存记忆</button></div></form></div>
-<div class="row sectionline"><h3 class="grow">已保存</h3><button id="export">导出记录</button></div>
-<div class="row searchline"><input id="query" type="search" aria-label="搜索记忆" placeholder="输入关键词或完整名称"><button id="search">搜索</button><button id="versions">按名称查历史</button></div>
-<div id="history"></div><div id="mem" class="deck"></div></section><section class="studio" hidden><div class="heading"><div><h2>学习与任务</h2><small>管理林泽可以使用的方法，查看任务的执行进度。</small></div></div>
-<div class="card"><h3>新增技能</h3><label class="stack">触发短语<input id="triggers" placeholder="例如，亏损分析，SPC，为什么亏钱"></label>
-<label class="stack">使用方法<textarea rows="3" id="method" placeholder="告诉林泽应该怎么做，最多 700 字" maxlength="700"></textarea></label>
-<div class="row endrow"><small>仅在命中短语时加载。用逗号分隔多个短语。</small><button id="install" class="primary">保存并建立索引</button></div></div>
-<div class="card"><h3>本地试匹配</h3><div class="row searchline"><input id="probe" aria-label="试匹配任务" placeholder="输入任务，看看会用到哪项技能"><button id="preview">本地试匹配</button></div><output id="hit"></output></div>
-<div class="row sectionline"><h3 class="grow">技能库</h3><button id="latest">最新</button><button id="older">更早的技能</button></div>
-<small>模型提出的方法需批准后才能使用。禁用后不再加载。</small><div id="skills"></div><h3>任务进度</h3><div id="events"></div></section><section class="studio" hidden><div class="heading"><div><h2>工作现场</h2><small>仅在隔离测试环境使用。点击画面会在目标位置执行单击。</small></div></div>
-<div class="card"><div class="row"><select id="target" aria-label="操作目标"><option value="browser">独立浏览器</option><option value="desktop">测试桌面</option></select><span class="grow"></span><button id="view" class="primary">查看画面</button><button id="stop" class="stop">紧急停止</button><button id="resume">解除停止</button></div>
-<div class="viewport"><img id="screen" alt="受控设备画面"><div><strong>尚未获取画面</strong><small>选择操作目标，点击「查看画面」开始。</small></div></div>
-<div class="row"><button id="voicecmd">语音指令</button><button id="shareFrame">分享当前截图到手机</button></div></div>
-<div class="card"><h3>远程操作</h3>
-<div class="row searchline" id="urlBar"><input id="url" aria-label="打开网址" placeholder="白名单中的 HTTPS 网址"><button id="go">打开</button></div>
-<div class="row searchline"><input id="text" aria-label="键入内容" placeholder="发送到目标输入框"><button id="type">键入</button><button id="enter">回车</button></div></div></section>
-<section class="studio" hidden>
-<div class="heading"><span class="emblem"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 20 4M16 4h4v4"/></svg></span><div><h2>主动发现</h2><small>根据你的目标筛选活动线索，只生成草稿，不会联系对方。</small></div></div>
-<div class="card">
+<output id=lifeStatus role=status></output><div id=lifeRows></div></details>
+<div class=card><h3>记下一件事</h3>
+<form id=noteForm><div class=fields><label>名称<input id=name required placeholder="例如，写作偏好"></label><label>内容<input required id=value placeholder="例如，用简短的句子"></label></div>
+<div class="row endrow"><label class=check><input type=checkbox id=pin>设为常用</label><span class=grow></span><button id=save type=submit class=primary>保存记忆</button></div></form></div>
+<div class="row sectionline"><h3 class=grow>已保存</h3><button id=export>导出记录</button></div>
+<div class="row searchline"><input id=query type=search aria-label="搜索记忆" placeholder="输入关键词或完整名称"><button id=search>搜索</button><button id=versions>按名称查历史</button></div>
+<div id=history></div><div id=mem class=deck></div></section><section class=studio hidden><div class=heading><div><h2>学习与任务</h2><small>管理林泽可以使用的方法，查看任务的执行进度。</small></div></div>
+<div class=card><h3>新增技能</h3><label class=stack>触发短语<input id=triggers placeholder="例如，亏损分析，SPC，为什么亏钱"></label>
+<label class=stack>使用方法<textarea rows=3 id=method placeholder="告诉林泽应该怎么做，最多 700 字" maxlength=700></textarea></label>
+<div class="row endrow"><small>仅在命中短语时加载。用逗号分隔多个短语。</small><button id=install class=primary>保存并建立索引</button></div></div>
+<div class=card><h3>本地试匹配</h3><div class="row searchline"><input id=probe aria-label="试匹配任务" placeholder="输入任务，看看会用到哪项技能"><button id=preview>本地试匹配</button></div><output id=hit></output></div>
+<div class="row sectionline"><h3 class=grow>技能库</h3><button id=latest>最新</button><button id=older>更早的技能</button></div>
+<small>模型提出的方法需批准后才能使用。禁用后不再加载。</small><div id=skills></div><h3>任务进度</h3><div id=events></div></section><section class=studio hidden><div class=heading><div><h2>工作现场</h2><small>仅在隔离测试环境使用。点击画面会在目标位置执行单击。</small></div></div>
+<div class=card><div class=row><select id=target aria-label="操作目标"><option value=browser>独立浏览器</option><option value=desktop>测试桌面</option></select><span class=grow></span><button id=view class=primary>查看画面</button><button id=stop class=stop>紧急停止</button><button id=resume>解除停止</button></div>
+<div class=viewport><img id=screen alt="受控设备画面"><div><strong>尚未获取画面</strong><small>选择操作目标，点击「查看画面」开始。</small></div></div>
+<div class=row><button id=voicecmd>语音指令</button><button id=shareFrame>分享当前截图到手机</button></div></div>
+<div class=card><h3>远程操作</h3>
+<div class="row searchline" id=urlBar><input id=url aria-label="打开网址" placeholder="白名单中的 HTTPS 网址"><button id=go>打开</button></div>
+<div class="row searchline"><input id=text aria-label="键入内容" placeholder="发送到目标输入框"><button id=type>键入</button><button id=enter>回车</button></div></div></section>
+<section class=studio hidden>
+<div class=heading><span class=emblem><svg viewBox="0 0 24 24"><circle cx=12 cy=12 r="9"/><circle cx=12 cy=12 r="5"/><path d="M12 12 20 4M16 4h4v4"/></svg></span><div><h2>主动发现</h2><small>根据你的目标筛选活动线索，只生成草稿，不会联系对方。</small></div></div>
+<div class=card>
 <h3>发现目标</h3>
-<div class="fields"><label>我的身份<input id="who" placeholder="例如，咖啡店店经理"></label><label>期望达成的目标<input id="why" placeholder="例如，增加企业茶歇订单"></label>
-<label>关注地点<input id="areas" placeholder="798，酒仙桥"></label><label>活动关键词<input id="topics" placeholder="开幕，放映，论坛"></label></div>
-<div class="rhythm"><label>主动发现<small>从已连接的来源筛选机会</small><input type="checkbox" id="active"></label>
-<label>自动分析<small>调用外部模型，每天最多 3 条</small><input type="checkbox" id="autoAI"></label></div>
-<div class="row endrow"><small>更换目标将清空旧线索</small><button id="focusSave" class="primary">保存目标</button></div></div>
-<div class="card"><div class="row"><h3 class="grow">线索来源</h3><button id="rescan">立即检查</button><button id="notify">允许桌面通知</button></div>
-<div id="agenda"></div><div id="sourceList"></div><details><summary>手动录入活动线索</summary><input id="eventName" placeholder="活动名称"><textarea id="eventText" placeholder="请包含日期、地点和活动信息"></textarea><button id="checkEvent">匹配目标</button></details></div>
-<div id="leads"></div></section>
-<section class="studio" hidden>
-<div class="heading"><span class="emblem"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 14h6v6h-6zM4 14h6v6H4zM17 4v6m-3-3h6"/></svg></span><div><h2>插件</h2><small>为当前分区添加技能。你可以逐项选择林泽能参考的内容。</small></div></div>
-<div class="card"><h3>导入插件</h3>
-<label id="drop"><input id="package" type="file" accept=".md,.zip"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
-<strong id="filename">选择文件或拖放到这里</strong><small>SKILL.md 或 ZIP · 最大 2 MB</small></label>
-<div class="row endrow"><small>只读取文本，不启动脚本、服务或网页组件</small><button class="primary" id="inspect" disabled>检查文件</button></div></div>
-<div id="review"></div><h3>已安装的插件</h3><div id="installed"></div></section>
-<section class="studio" hidden><div class="heading"><div><h2>素材库</h2><small>在对话中选择「收为素材」，保留原话和灵感出处。</small></div></div>
-<div id="clip" class="card" hidden><h3>整理素材</h3><article id="original"></article>
-<div class="fields"><label>类别<select id="category"><option>思想笔记</option><option>生活日记</option><option>书稿素材</option><option>管理经验</option><option>创意</option><option>承诺</option><option>阅读笔记</option></select></label>
-<label>归属项目<input id="project" maxlength="100" placeholder="项目或章节"></label></div>
-<label class="stack">备注<textarea id="annotation" maxlength="2000" placeholder="补充想法、下一步或重启条件"></textarea></label>
-<div class="row endrow"><small>收录承诺不会自动创建提醒。</small><button id="cancelClip">取消</button><button id="keep" class="primary">保存素材</button></div></div>
-<div class="card"><div class="row"><input type="search" id="filterClip" aria-label="搜索素材" placeholder="搜索原话、项目、分类"><button id="downloadClip">导出 Markdown</button></div></div>
-<div id="clips" class="deck"></div></section><section class="studio" hidden><div class="heading"><div><h2>通讯</h2><small>在私人空间管理设备配对、控制权限和消息渠道。</small></div></div>
-<div id="devicesOnly"><div class="card"><h3>电脑与云端节点</h3><p>每台电脑需独立配对，授权有效期为 24 小时。</p>
-<div class="row searchline"><input id="nodeName" aria-label="设备名称" placeholder="设备名称，例如 Mini"><button id="addNode" class="primary">生成电脑配对码</button><button id="listNodes">刷新节点</button></div><div id="nodeCode"></div><div id="nodeRows"></div>
+<div class=fields><label>我的身份<input id=who placeholder="例如，咖啡店店经理"></label><label>期望达成的目标<input id=why placeholder="例如，增加企业茶歇订单"></label>
+<label>关注地点<input id=areas placeholder="798，酒仙桥"></label><label>活动关键词<input id=topics placeholder="开幕，放映，论坛"></label></div>
+<div class=rhythm><label>主动发现<small>从已连接的来源筛选机会</small><input type=checkbox id=active></label>
+<label>自动分析<small>调用外部模型，每天最多 3 条</small><input type=checkbox id=autoAI></label></div>
+<div class="row endrow"><small>更换目标将清空旧线索</small><button id=focusSave class=primary>保存目标</button></div></div>
+<div class=card><div class=row><h3 class=grow>线索来源</h3><button id=rescan>立即检查</button><button id=notify>允许桌面通知</button></div>
+<div id=agenda></div><div id=sourceList></div><details><summary>手动录入活动线索</summary><input id=eventName placeholder="活动名称"><textarea id=eventText placeholder="请包含日期、地点和活动信息"></textarea><button id=checkEvent>匹配目标</button></details></div>
+<div id=leads></div></section>
+<section class=studio hidden>
+<div class=heading><span class=emblem><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 14h6v6h-6zM4 14h6v6H4zM17 4v6m-3-3h6"/></svg></span><div><h2>插件</h2><small>为当前分区添加技能。你可以逐项选择林泽能参考的内容。</small></div></div>
+<div class=card><h3>导入插件</h3>
+<label id=drop><input id=package type=file accept=".md,.zip"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v4q0 2 2 2h12q2 0 2-2v-4"/></svg>
+<strong id=filename>选择文件或拖放到这里</strong><small>SKILL.md 或 ZIP · 最大 2 MB</small></label>
+<div class="row endrow"><small>只读取文本，不启动脚本、服务或网页组件</small><button class=primary id=inspect disabled>检查文件</button></div></div>
+<div id=review></div><h3>已安装的插件</h3><div id=installed></div></section>
+<section class=studio hidden><div class=heading><div><h2>素材库</h2><small>在对话中选择「收为素材」，保留原话和灵感出处。</small></div></div>
+<div id=clip class=card hidden><h3>整理素材</h3><article id=original></article>
+<div class=fields><label>类别<select id=category><option>思想笔记</option><option>生活日记</option><option>书稿素材</option><option>管理经验</option><option>创意</option><option>承诺</option><option>阅读笔记</option></select></label>
+<label>归属项目<input id=project maxlength=100 placeholder="项目或章节"></label></div>
+<label class=stack>备注<textarea id=annotation maxlength=2000 placeholder="补充想法、下一步或重启条件"></textarea></label>
+<div class="row endrow"><small>收录承诺不会自动创建提醒。</small><button id=cancelClip>取消</button><button id=keep class=primary>保存素材</button></div></div>
+<div class=card><div class=row><input type=search id=filterClip aria-label="搜索素材" placeholder="搜索原话、项目、分类"><button id=downloadClip>导出 Markdown</button></div></div>
+<div id=clips class=deck></div></section><section class=studio hidden><div class=heading><div><h2>通讯</h2><small>在私人空间管理设备配对、控制权限和消息渠道。</small></div></div>
+<div id=devicesOnly><div class=card><h3>电脑与云端节点</h3><p>每台电脑需独立配对，授权有效期为 24 小时。</p>
+<div class="row searchline"><input id=nodeName aria-label="设备名称" placeholder="设备名称，例如 Mini"><button id=addNode class=primary>生成电脑配对码</button><button id=listNodes>刷新节点</button></div><div id=nodeCode></div><div id=nodeRows></div>
 <small>在对话中输入「我的设备」查看状态。离线任务等待 15 分钟。</small></div>
-<div class="card"><h3>安卓手机</h3><p>配对后可翻阅私人对话并发送消息。模型管理需另行授权。</p><div class="row"><button id="invite" class="primary">生成配对码</button><button id="phones">设备列表</button>
-<button id="endSession" class="stop">收回手机控制</button></div><div id="paircode"></div><div id="devices"></div><output id="shareState"></output></div></div>
-<div id="connectNote" class="blank" hidden></div>
-<div class="card"><div class="row"><h3 class="grow">消息渠道</h3><button id="checkChannels">刷新连接状态</button></div><small>只处理绑定账号的私聊消息。</small><div id="channels"></div></div></section><section class="studio" hidden><div class="heading"><div><h2>想法与时间</h2><small>把想法拆成可执行的小步骤，按空闲时间选择下一件事。</small></div></div>
-<div class="card"><div class="row"><h3 class="grow">我现在有</h3><select id="free8" aria-label="空闲时间"><option value="0">想休息</option><option value="2">2 分钟</option><option selected value="5">5 分钟</option><option value="15">15 分钟</option><option value="30">30 分钟</option><option value="120">120 分钟</option></select></div><div id="advice8"></div></div>
-<div class="card"><h3 id="ideaTitle">记录想法</h3><div class="fields"><label>项目名称<input id="topic8" placeholder="例如，写一本书"></label>
-<label>当前阶段<select id="stage8"></select></label><label>等待条件<input id="trigger8" placeholder="例如，收到校样"></label>
-<label>预计时间（分钟）<input type="number" min="1" max="1440" id="mins8" value="5"></label></div>
-<label class="stack">下一步<textarea id="next8" rows="2" placeholder="用一句话描述可以开始做的事"></textarea></label>
-<div class="row endrow"><button id="clear8">清空</button><button id="save8" class="primary">保存想法</button></div></div>
-<div class="card"><label class="check"><input type="checkbox" id="autoClip">按关键词自动收录本空间的对话</label><small>只收录用户原话，分类待复核，不会自动执行承诺。</small></div>
-<h3>我的想法</h3><div id="items8" class="deck"></div></section>
-<section hidden class="studio" id="config">
-<div class="heading"><span class="emblem"><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></span><div><h2>模型与更新</h2><small>私人空间 · 所有已连接的设备共用服务端设置</small></div></div>
-<div id="ownerTools">
+<div class=card><h3>安卓手机</h3><p>配对后可翻阅私人对话并发送消息。模型管理需另行授权。</p><div class=row><button id=invite class=primary>生成配对码</button><button id=phones>设备列表</button>
+<button id=endSession class=stop>收回手机控制</button></div><div id=paircode></div><div id=devices></div><output id=shareState></output></div></div>
+<div id=connectNote class=blank hidden></div>
+<div class=card><div class=row><h3 class=grow>消息渠道</h3><button id=checkChannels>刷新连接状态</button></div><small>只处理绑定账号的私聊消息。</small><div id=channels></div></div></section><section class=studio hidden><div class=heading><div><h2>想法与时间</h2><small>把想法拆成可执行的小步骤，按空闲时间选择下一件事。</small></div></div>
+<div class=card><div class=row><h3 class=grow>我现在有</h3><select id=free8 aria-label="空闲时间"><option value=0>想休息</option><option value=2>2 分钟</option><option selected value=5>5 分钟</option><option value=15>15 分钟</option><option value=30>30 分钟</option><option value=120>120 分钟</option></select></div><div id=advice8></div></div>
+<div class=card><h3 id=ideaTitle>记录想法</h3><div class=fields><label>项目名称<input id=topic8 placeholder="例如，写一本书"></label>
+<label>当前阶段<select id=stage8></select></label><label>等待条件<input id=trigger8 placeholder="例如，收到校样"></label>
+<label>预计时间（分钟）<input type=number min=1 max=1440 id=mins8 value=5></label></div>
+<label class=stack>下一步<textarea id=next8 rows=2 placeholder="用一句话描述可以开始做的事"></textarea></label>
+<div class="row endrow"><button id=clear8>清空</button><button id=save8 class=primary>保存想法</button></div></div>
+<div class=card><label class=check><input type=checkbox id=autoClip>按关键词自动收录本空间的对话</label><small>只收录用户原话，分类待复核，不会自动执行承诺。</small></div>
+<h3>我的想法</h3><div id=items8 class=deck></div></section>
+<section hidden class=studio id=config>
+<div class=heading><span class=emblem><svg viewBox="0 0 24 24"><path d="M3 7h6m4 0h8M3 17h10m4 0h4"/><circle cx=11 cy=7 r="2"/><circle cx=15 cy=17 r="2"/></svg></span><div><h2>模型与更新</h2><small>私人空间 · 所有已连接的设备共用服务端设置</small></div></div>
+<div id=ownerTools>
 <!--model-form-->
-<div class="card"><div class="row"><h3 class="grow">模型库</h3><button id="defaults">恢复启动配置</button></div><div id="vendorList"></div>
-<details id="createVendor"><summary>＋ 添加厂商</summary><form id="vendorForm" autocomplete="off">
-<div class="fields"><label>厂商名称<input required name="vendor" maxlength="60" placeholder="自定义一个名称"></label>
-<label>接口类型<select name="kind"><option value="openai">OpenAI · Chat Completions</option><option value="anthropic">Anthropic · Messages</option></select></label>
-<label>API 地址<input type="url" required name="url" placeholder="https://api.example.com/v1"></label>
-<label>API 密钥<input type="password" required name="key" autocomplete="new-password" placeholder="加密保存，不会回显"></label>
-<label>模型名称<input name="name" required placeholder="填写厂商提供的模型 ID"></label></div>
-<div class="row endrow"><small>保存后选择模型启用。不会自动发起付费测试。</small><button class="primary">保存厂商</button></div></form></details>
-<output id="modelStatus" role="status"></output><button id="reloadModels" type="button" hidden>重新读取模型库</button></div>
+<div class=card><div class=row><h3 class=grow>模型库</h3><button id=defaults>恢复启动配置</button></div><div id=vendorList></div>
+<details id=createVendor><summary>＋ 添加厂商</summary><form id=vendorForm autocomplete=off>
+<div class=fields><label>厂商名称<input required name=vendor maxlength=60 placeholder="自定义一个名称"></label>
+<label>接口类型<select name=kind><option value=openai>OpenAI · Chat Completions</option><option value=anthropic>Anthropic · Messages</option></select></label>
+<label>API 地址<input type=url required name=url placeholder="https://api.example.com/v1"></label>
+<label>API 密钥<input type=password required name=key autocomplete=new-password placeholder="加密保存，不会回显"></label>
+<label>模型名称<input name=name required placeholder="填写厂商提供的模型 ID"></label></div>
+<div class="row endrow"><small>保存后选择模型启用。不会自动发起付费测试。</small><button class=primary>保存厂商</button></div></form></details>
+<output id=modelStatus role=status></output><button id=reloadModels type=button hidden>重新读取模型库</button></div>
 <!--/model-form-->
-<div class="card"><h3>在其他设备上管理</h3>
-<p class="hint" id="remoteHint">在手机或平板上打开手机接口的 HTTPS 地址加 /models。授权仅用于模型管理，可更改任务数据发往的地址。</p>
-<div class="row endrow"><button id="accessCode">生成一次性授权码</button><button id="endAccess">撤销浏览器授权</button></div>
-<output id="accessNote"></output></div>
-<div class="card"><div class="row"><h3 class="grow">林泽服务端</h3><button id="checkUpdate">检查更新</button></div>
-<p id="versionNote">从 LinZe 官方仓库检查新版本，安装前会校验文件。</p>
-<button id="installUpdate" class="primary" hidden>安装更新</button></div></div>
-<p id="ownerOnly" hidden>请切换到私人空间管理模型和更新。</p></section>
+<div class=card><h3>在其他设备上管理</h3>
+<p class=hint id=remoteHint>在手机或平板上打开手机接口的 HTTPS 地址加 /models。授权仅用于模型管理，可更改任务数据发往的地址。</p>
+<div class="row endrow"><button id=accessCode>生成一次性授权码</button><button id=endAccess>撤销浏览器授权</button></div>
+<output id=accessNote></output></div>
+<div class=card><div class=row><h3 class=grow>林泽服务端</h3><button id=checkUpdate>检查更新</button></div>
+<p id=versionNote>从 LinZe 官方仓库检查新版本，安装前会校验文件。</p>
+<button id=installUpdate class=primary hidden>安装更新</button></div></div>
+<p id=ownerOnly hidden>请切换到私人空间管理模型和更新。</p></section>
 <script>
+const tabs=()=>document.querySelectorAll('nav button')
 const $=id=>document.getElementById(id), token=location.hash.slice(1), sections=document.querySelectorAll('section')
 // A freshly issued URL can differ only by fragment and keep the old document alive.
 window.addEventListener('hashchange',()=>{
@@ -351,8 +350,8 @@ window.addEventListener('hashchange',()=>{
  if(next!==token&&/^[A-Za-z0-9_-]{43}$/.test(next))location.reload()
 })
 let state,voice,epoch=0,refreshId=0
-function button(label,fn){let b=document.createElement('button');b.textContent=label;b.onclick=fn;return b}
-function card(parent,v){let a=document.createElement('article');a.textContent=v;$(parent).append(a);return a}
+function button(label,fn){let b=el('button');b.textContent=label;b.onclick=fn;return b}
+function card(parent,v){let a=el('article');a.textContent=v;$(parent).append(a);return a}
 function err(e){
  if(e.message==='已切换分区')return
  $('tip').textContent='操作未完成 · '+(e instanceof TypeError&&!e.network?'页面处理异常，请刷新后核对操作结果。':e.message)
@@ -360,7 +359,7 @@ function err(e){
 function blank(id, text){
  const area=$(id)
  if(!area.childElementCount){
-  const note=document.createElement('div');note.className='blank';note.textContent=text;area.append(note)
+  const note=el('div');note.className='blank';note.textContent=text;area.append(note)
  }
 }
 function available(){
@@ -400,11 +399,11 @@ async function api(action,data={}){
  return x
 }
 ;['对话','记忆','学习与任务','工作现场','机会','插件','素材库','通讯','想法','模型与更新'].forEach((name,i)=>{
- let b=button(name,()=>{if(i)stopVoice();sections.forEach((s,j)=>s.hidden=i!==j);document.querySelectorAll('nav button').forEach((el,j)=>{el.className=i===j?'on':'';el.setAttribute('aria-current',i===j?'page':'false')});$('tip').textContent='';refresh()});document.querySelector('nav').append(b);if(!i){b.className='on';b.setAttribute('aria-current','page')}
+ let b=button(name,()=>{if(i)stopVoice();sections.forEach((s,j)=>s.hidden=i!==j);tabs().forEach((el,j)=>{el.className=i===j?'on':'';el.setAttribute('aria-current',i===j?'page':'false')});$('tip').textContent='';refresh()});document.querySelector('nav').append(b);if(!i){b.className='on';b.setAttribute('aria-current','page')}
 })
 const stamp=x=>new Date(x).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})
 async function historyOf(name){
- let rows=await api('history',{name});$('history').replaceChildren();card('history',name+' · '+rows.length+' 个版本')
+ let rows=await api('history',{name});clear('history');card('history',name+' · '+rows.length+' 个版本')
  for(let [i,x] of rows.entries()){
  let prev=rows[i+1], display=v=>v.state==='forgotten'?'（已停用）':v.value
  let change=prev?'上版 · '+display(prev)+'\\n':'首次记录\\n'
@@ -412,7 +411,7 @@ async function historyOf(name){
  if(x.state==='confirmed')a.append(button('恢复此版本',async()=>{await api('restore',{name,ident:x.id,expected:rows[0].id});await historyOf(name);refresh()}))}
 }
 function renderMem(rows){
- $('mem').replaceChildren()
+ clear('mem')
  if(!rows.length)blank('mem',$('query').value?'没有匹配的记忆，试试其他关键词。':'还没有记忆。可以先记下称呼或常用的写作偏好。')
  for(let m of rows){
  let a=card('mem',(m.pinned?'★ ':'')+(m.category||'记忆')+' · '+m.name+' · #'+m.id+'\n'+m.value+'\n')
@@ -430,7 +429,7 @@ function fill8(r){
 async function load8(enabled){
  let x=await api('projects',{minutes:Number($('free8').value),enabled})
  $('autoClip').checked=x.enabled
- $('items8').replaceChildren();$('advice8').replaceChildren()
+ clear('items8');clear('advice8')
  card('advice8',x.suggestion?'可以先做 · '+x.suggestion.step:'今天先休息也可以。')
  if(!x.plans.length)blank('items8','还没有想法。先记下一个能在几分钟内完成的小步骤。')
  for(let r of x.plans){
@@ -438,7 +437,7 @@ async function load8(enabled){
  a.append(button('编辑',()=>{fill8(r);$('topic8').focus()}))
  }
 }
-document.querySelectorAll('nav button')[8].addEventListener('click',()=>load8())
+tabs()[8].addEventListener('click',()=>load8())
 $('autoClip').onchange=()=>load8($('autoClip').checked)
 $('free8').onchange=()=>load8()
 $('clear8').onclick=()=>fill8(null)
@@ -449,7 +448,7 @@ $('save8').onclick=async()=>{
 let clips=[], selectedJob=null
 async function listNodes(revoke){
  const rows=await api('nodes',{revoke})
- $('nodeRows').replaceChildren()
+ clear('nodeRows')
  if(!rows.length)blank('nodeRows','暂无配对节点')
  for(const r of rows)card('nodeRows',r.name+' · '+(r.expires*1000<Date.now()?'过期':Date.now()-r.seen*1000<40000?'在线':'离线')+' · '+r.caps).append(button('撤销',()=>listNodes(r.id)))
 }
@@ -460,10 +459,10 @@ $('addNode').onclick=async()=>{
 $('listNodes').onclick=()=>listNodes()
 $('invite').onclick=async()=>{
  let code=await api('invite');$('paircode').textContent=code+' · 5 分钟内单次有效'
- setTimeout(()=>{if($('paircode').textContent.startsWith(code))$('paircode').replaceChildren()},300000)
+ setTimeout(()=>{if($('paircode').textContent.startsWith(code))clear('paircode')},300000)
 }
 async function phones(revoke){
- let rows=await api('devices',{revoke});$('devices').replaceChildren()
+ let rows=await api('devices',{revoke});clear('devices')
  if(!rows.length)blank('devices','暂无设备')
  for(let r of rows){
   const a=card('devices',r.label+' · '+r.id.slice(0,6))
@@ -481,7 +480,7 @@ async function phones(revoke){
 $('endSession').onclick=async()=>{await api('session');$('shareState').textContent='已收回'}
 $('phones').onclick=()=>phones()
 $('checkChannels').onclick=async()=>{
- let x=await api('channels');$('channels').replaceChildren()
+ let x=await api('channels');clear('channels')
  if(!x.channels)return blank('channels',$('scope').value==='private'?'尚未启用消息渠道。':'请在私人空间查看投递记录。')
  for(let [k,v] of Object.entries(x.channels))card('channels',k+' · '+v)
  for(const [name,h] of Object.entries(x.health||{})){
@@ -489,12 +488,12 @@ $('checkChannels').onclick=async()=>{
  }
  for(let r of x.messages)card('channels',r.channel+' · '+r.id+' · '+r.status+' · '+r.delivery)
 }
-document.querySelectorAll('nav button')[7].addEventListener('click',()=>$('checkChannels').click())
-const clipTab=document.querySelectorAll('nav button')[6]
+tabs()[7].addEventListener('click',()=>$('checkChannels').click())
+const clipTab=tabs()[6]
 function clearClip(){
  selectedJob=null;clips=[];$('clip').hidden=true;$('original').textContent=''
  for(let id of ['project','annotation','filterClip'])$(id).value=''
- $('clips').replaceChildren()
+ clear('clips')
 }
 function pickClip(j){
  clearClip();selectedJob=j.id;$('original').textContent=j.goal;$('clip').hidden=false
@@ -503,7 +502,7 @@ function pickClip(j){
 }
 function renderClips(){
  let rows=clips.filter(x=>[x.original,x.project,x.category,x.note].some(t=>t.includes($('filterClip').value.trim())))
- $('clips').replaceChildren()
+ clear('clips')
  if(!rows.length)blank('clips',clips.length?'没有匹配的素材。':'在对话中点击「收为素材」，就能在这里整理和导出。')
  $('downloadClip').disabled=!rows.length
  return rows.map(x=>{
@@ -521,7 +520,7 @@ $('keep').onclick=async()=>{
 }
 $('downloadClip').onclick=()=>{
  let t=renderClips();if(!t)return
- let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/markdown'}));a.download='LinZe-notes.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+ let a=el('a');a.href=URL.createObjectURL(new Blob([t],{type:'text/markdown'}));a.download='LinZe-notes.md';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
 function listVoices(){
  voices=(synth?.getVoices()||[]).filter(v=>/^zh|^cmn/i.test(v.lang)).sort((a,b)=>Number(b.localService)-Number(a.localService))
@@ -613,14 +612,14 @@ async function refresh(){
  $('talk').classList.toggle('empty',!state.jobs.length&&!state.pending?.length)
  $('mode').classList.toggle('live',state.live)
  $('recentTitle').hidden=!state.jobs.length
- $('recent').replaceChildren()
+ clear('recent')
  for(let job of state.jobs.slice(0,8)){
    let jump=button(job.goal,()=>{archive=[];document.querySelector('nav button').click();let target=$('msg'+job.id);target?.scrollIntoView({block:'start'});target?.classList.add('highlight')})
    $('recent').append(jump)
  }
  const page=archive.at(-1)||state
  if(page.older||archive.length){
-  let bar=document.createElement('div');bar.className='row';bar.id='olderJobs'
+  let bar=el('div');bar.className='row';bar.id='olderJobs'
   if(page.older)bar.append(button('查看更早消息',async()=>{
    let older=await api('older',{cursor:page.older})
    if(archive.length&&archive.at(-1)!==page)return
@@ -629,13 +628,22 @@ async function refresh(){
   if(archive.length)bar.append(button('返回较新消息',()=>{archive.pop();refresh()}),button('回到最新',()=>{archive=[];refresh()}))
   f.append(bar)
  }
+ let day=''
  for(let j of page.jobs.slice().reverse()){
+ const date=new Date(j.ts).toLocaleDateString('zh-CN')
+ if(date!==day){
+  const label=el('div')
+  label.className='day';label.textContent=day=date;f.append(label)
+ }
  let r=JSON.parse(j.result),a=card('feed','')
  a.id='msg'+j.id
- let mine=document.createElement('div'),who=document.createElement('div'),reply=document.createElement('div')
+ if(j.status==='failed'&&r?.answer?.startsWith('处理失败，未自动重试。')){
+  r.answer=r.answer.endsWith('HTTPError')?'服务请求失败，请检查模型配置或稍后重试。':'处理失败，请核对任务记录后再试。'
+ }
+ let mine=el('div'),who=el('div'),reply=el('div')
  mine.className='mine';mine.textContent=j.goal
  who.className='author';who.append(document.querySelector('.mark').cloneNode(true),'林泽')
- let time=document.createElement('small');time.textContent=stamp(j.ts);who.append(time)
+ let time=el('small');time.textContent=new Date(j.ts).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});who.append(time)
  reply.className='reply';reply.textContent=r?.answer||({queued:'等待处理',working:'正在思考…',cancelled:'已取消',held:'已暂缓',waiting_node:'等待设备连接'}[j.status]||j.status)
  a.append(mine,who,reply)
  a.append(button('收为素材',()=>pickClip(j)))
@@ -648,7 +656,7 @@ async function refresh(){
  if(r&&!r.partial){a.append(button('朗读',()=>speak(r.answer)),button('查看用量',()=>{showUsage(r);$('desk').showModal()}))
  if(listenJob===j.id){listenJob='';speak(r.answer,session)}
  if(waiting.delete(j.id)&&$('autoRead').checked&&!document.hidden)speak(r.answer)
- let d=document.createElement('details'),s=document.createElement('summary'),p=document.createElement('pre');s.textContent='查看依据与任务记录';p.textContent=JSON.stringify(r,null,2);d.open=expanded.has(a.id);d.append(s,p);a.append(d)}
+ let d=el('details'),s=el('summary'),p=el('pre');s.textContent='查看依据与任务记录';p.textContent=JSON.stringify(r,null,2);d.open=expanded.has(a.id);d.append(s,p);a.append(d)}
  }
  $('haltAll').classList.toggle('paused',state.halted)
  $('haltAll').hidden=$('scope').value!=='private'
@@ -666,7 +674,7 @@ async function refresh(){
  const memories=$('query').value?await api('search',{q:$('query').value}):state.memories
  if(id!==refreshId)return
  renderMem(memories)
- $('skills').replaceChildren();$('events').replaceChildren()
+ clear('skills');clear('events')
  $('older').disabled=state.skills.length<50
  $('latest').disabled=before===null
  if(!state.skills.length)blank('skills',before?'没有更早的技能。':'还没有技能。可以手动添加方法，或从插件中选择。')
@@ -729,10 +737,10 @@ $('scope').onchange=()=>{epoch++;chat='';clearSession();chatList([]);cursor++;$(
  available()
  if(!sections[6].hidden)setTimeout(()=>clipTab.click(),0)
  if(!sections[7].hidden)$('checkChannels').click()
- $('nodeCode').replaceChildren();$('nodeRows').replaceChildren();$('paircode').replaceChildren();$('devices').replaceChildren();fill8(null);$('items8').replaceChildren();$('advice8').replaceChildren();$('autoClip').checked=false;if(!sections[8].hidden)load8();$('channels').replaceChildren();clearClip();before=null;$('hit').textContent='';['triggers','method','probe'].forEach(id=>$(id).value='');waiting.clear();voice?.abort();window.speechSynthesis?.cancel();['goal','query','name','value','due'].forEach(x=>$(x).value='');['history','mem','feed','skills','events'].forEach(x=>$(x).replaceChildren());refresh()}
-$('noteForm').onsubmit=async e=>{e.preventDefault();await api('remember',{name:$('name').value,value:$('value').value,pinned:$('pin').checked});$('noteForm').reset();$('query').value='';$('history').replaceChildren();refresh()}
+ clear('nodeCode');clear('nodeRows');clear('paircode');clear('devices');fill8(null);clear('items8');clear('advice8');$('autoClip').checked=false;if(!sections[8].hidden)load8();clear('channels');clearClip();before=null;$('hit').textContent='';['triggers','method','probe'].forEach(id=>$(id).value='');waiting.clear();voice?.abort();window.speechSynthesis?.cancel();['goal','query','name','value','due'].forEach(x=>$(x).value='');['history','mem','feed','skills','events'].forEach(x=>$(x).replaceChildren());refresh()}
+$('noteForm').onsubmit=async e=>{e.preventDefault();await api('remember',{name:$('name').value,value:$('value').value,pinned:$('pin').checked});$('noteForm').reset();$('query').value='';clear('history');refresh()}
 $('search').onclick=refresh;$('versions').onclick=()=>historyOf($('query').value)
-$('export').onclick=async()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(await api('export'),null,2)]));a.download='linze.json';a.click();URL.revokeObjectURL(a.href)}
+$('export').onclick=async()=>{let a=el('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(await api('export'),null,2)]));a.download='linze.json';a.click();URL.revokeObjectURL(a.href)}
 let cursor=0
 $('voicecmd').onclick=()=>{
  const C=window.SpeechRecognition||window.webkitSpeechRecognition
@@ -773,30 +781,30 @@ $('view').onclick=()=>work('view');$('go').onclick=()=>work('open',{url:$('url')
 $('type').onclick=()=>work('text',{text:$('text').value});$('enter').onclick=()=>work('key',{key:'Enter'})
 $('screen').onclick=e=>work('click',{x:e.offsetX/e.target.width,y:e.offsetY/e.target.height})
 $('stop').onclick=()=>{$('screen').removeAttribute('src');work('stop');$('tip').textContent='已请求停止工作现场'};$('resume').onclick=()=>work('resume')
-const pluginTab=document.querySelectorAll('nav button')[5]
+const pluginTab=tabs()[5]
 async function installed(){
- let rows=await api('plugins');$('installed').replaceChildren()
+ let rows=await api('plugins');clear('installed')
  if(!rows.length)card('installed','此分区暂无插件。导入并确认技能后，它们会显示在这里。').className='emptyBox'
  for(let r of rows){
  let a=card('installed',r.name+' · '+r.version+' · '+r.format+' · '+(r.enabled?'静默待命':'已停用')+'\n'+r.entries.map(e=>'#'+e.skill+' '+e.path).join('\n')+'\n')
  for(let [action,title] of [[r.enabled?'disable':'enable',r.enabled?'停用':'启用'],['remove','卸载']])a.append(button(title,async()=>{if(action==='remove'&&!confirm('卸载插件和关联技能？'))return;await api('plugin-change',{ident:r.id,action});await installed();radar()}))
  }}
 pluginTab.addEventListener('click',installed)
-function clearPackage(){ $('review').replaceChildren();$('installed').replaceChildren();$('package').value='' }
+function clearPackage(){ clear('review');clear('installed');$('package').value='' }
 $('scope').addEventListener('change',()=>{clearPackage();if(!sections[5].hidden)installed()})
-$('package').onchange=()=>$('review').replaceChildren()
+$('package').onchange=()=>clear('review')
 $('inspect').onclick=async()=>{
  const f=$('package').files[0],start=epoch;if(!f||f.size>2000000)return err(Error('请选择小于 2 MB 的 ZIP 或 SKILL.md'))
  const bytes=new Uint8Array(await f.arrayBuffer());let raw=''
  for(let i=0;i<bytes.length;i+=16384)raw+=String.fromCharCode(...bytes.slice(i,i+16384))
  const data=btoa(raw),pkg=await api('plugin-preview',{data})
  if(start!==epoch||f!==$('package').files[0])return
- $('review').replaceChildren()
+ clear('review')
  card('review',pkg.name+' · '+pkg.format+' · '+pkg.version+'\n可选文本 '+pkg.skills.length+' 项 · 不加载 '+pkg.skipped.length+' 项\n'+pkg.skipped.join('\n')+'\nSHA256 '+pkg.digest)
  const choices=[]
  for(let s of pkg.skills){
  let a=card('review',s.path+'\n'+s.description+'\n'+s.body+'\n'+(s.hint?'机会提示：'+s.hint+'\n':''))
- let check=document.createElement('input'),phr=document.createElement('input');check.type='checkbox';phr.placeholder='输入触发短语，逗号分隔';a.append(check,' 允许使用 ',phr);choices.push({check,phr,s})
+ let check=el('input'),phr=el('input');check.type='checkbox';phr.placeholder='输入触发短语，逗号分隔';a.append(check,' 允许使用 ',phr);choices.push({check,phr,s})
  }
  if(choices.length)$('review').append(button('批准并安装已选内容',async()=>{
  if(start!==epoch)return
@@ -805,7 +813,7 @@ $('inspect').onclick=async()=>{
  await api('plugin-install',{data,digest:pkg.digest,chosen});clearPackage();await installed();radar()
  }))
 }
-const tab=document.querySelectorAll('nav button')[4]
+const tab=tabs()[4]
 let lastFocus=-1
 async function radar(){
  let d=await api('opportunities'),p=d.profile,items=d.items.filter(x=>x.state==='new')
@@ -816,10 +824,10 @@ async function radar(){
   $('who').value=p.role||'';$('why').value=p.goal||'';$('areas').value=(p.areas||[]).join('，');$('topics').value=(p.topics||[]).join('，');$('active').checked=!!p.enabled;$('autoAI').checked=!!p.auto
   lastFocus=epoch
  }
- $('agenda').replaceChildren()
+ clear('agenda')
  if(d.agenda.length)card('agenda','近期日程 · '+d.agenda.length+' 项\n'+d.agenda.map(x=>stamp(x.start)+' · '+x.title).join('\n'))
  $('sourceList').textContent=d.scans.map(x=>x.source+' · '+x.status+' · '+stamp(x.checked)).join(' / ')||'尚无检查记录。未配置来源时仅支持手动录入。'
- $('leads').replaceChildren()
+ clear('leads')
  let hour=new Date().getHours(),today=new Date().toDateString()
  for(let x of d.items){
   let slot='lz-'+$('scope').value+'-'+x.id,soon=(Date.parse(x.start)-Date.now())/36e5
@@ -832,8 +840,8 @@ async function radar(){
   if(x.hint)a.append(document.createTextNode('插件提示 · '+x.hint+'\n'))
   if(x.stale)a.append(document.createTextNode('来源刷新失败，请核实是否仍有效。'))
   if(x.advice)a.append(document.createTextNode('\n林泽的分析 · '+(x.usage?.estimated?'约 ':'')+(x.usage?.total||0)+' Token\n'+x.advice+'\n'))
-  if(x.link){let link=document.createElement('a');link.href=x.link;link.target='_blank';link.rel='noopener noreferrer';link.textContent='核对原文';a.append(link)}
-  if(x.draft){let draft=document.createElement('details'),summary=document.createElement('summary');summary.textContent='查看联系草稿';draft.append(summary,document.createTextNode(x.draft));a.append(draft)}
+  if(x.link){let link=el('a');link.href=x.link;link.target='_blank';link.rel='noopener noreferrer';link.textContent='核对原文';a.append(link)}
+  if(x.draft){let draft=el('details'),summary=el('summary');summary.textContent='查看联系草稿';draft.append(summary,document.createTextNode(x.draft));a.append(draft)}
   a.append(button('交给林泽分析',()=>{document.querySelector('nav button').click();$('goal').value='我是'+p.role+'，目标是'+p.goal+'。以下活动信息未经核实，仅供参考。请分析机会、限制和联络方案，不要对外发送。'+JSON.stringify({title:x.title,date:x.date,evidence:x.why,conflict:x.conflict})}))
   for(let [k,label] of Object.entries({saved:'收藏',contacted:'已联系',dismissed:'忽略',new:'重新关注'}))if(k!==x.state)a.append(button(label,async()=>{await api('feedback',{ident:x.id,state:k});radar()}))
  }
@@ -844,20 +852,20 @@ $('focusSave').onclick=async()=>{await api('focus',{role:$('who').value,goal:$('
 $('checkEvent').onclick=async()=>{let yes=await api('signal',{title:$('eventName').value,body:$('eventText').value});$('tip').textContent=yes?'已生成线索':'未匹配目标或有效日期';radar()}
 $('rescan').onclick=async()=>{await api('rescan');$('tip').textContent='已请求检查配置的来源';setTimeout(radar,1500)}
 $('notify').onclick=async()=>{if(!window.Notification)return err(Error('浏览器不支持通知'));let status=await Notification.requestPermission();localStorage['linze-opt-in']=status==='granted'?'yes':'no';$('tip').textContent=status;radar()}
-$('scope').addEventListener('change',()=>{for(let x of ['who','why','areas','topics','eventName','eventText'])$(x).value='';$('active').checked=false;$('inbox').hidden=true;$('sourceList').replaceChildren();$('agenda').replaceChildren();$('leads').replaceChildren();radar()})
+$('scope').addEventListener('change',()=>{for(let x of ['who','why','areas','topics','eventName','eventText'])$(x).value='';$('active').checked=false;$('inbox').hidden=true;clear('sourceList');clear('agenda');clear('leads');radar()})
 const shapes=['M4 18l-1 3 5-2a9 9 0 1 0-4-4Z','M12 21C2 15 2 2 12 4c10-2 10 11 0 17ZM12 4v17M5 10h4m6 4h4','M5 5h14v16H5zM9 3h6v4H9zM8 13l3 3 5-5','M3 4h18v13H3zM8 21h8m-4-4v4','M12 3a9 9 0 1 0 .01 0M9 15l2-5 5-2-2 5Z','M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm13 0v6m-3-3h6','M3 6h7l2 3h9v11H3z','M3 5h18v14H3ZM3 6l9 7 9-7','M9 17c0-3-4-4-4-8a7 7 0 1 1 14 0c0 4-4 5-4 8zM10 21h4','M4 6h16v15H4zM8 3v6m8-6v6M4 11h16']
 shapes.push('M3 7h6m4 0h8M3 17h10m4 0h4M9 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0')
 function decorate(b,i){let svg=$('more').firstChild.cloneNode(true);svg.querySelector('path').setAttribute('d',shapes[i]);b.prepend(svg)}
-document.querySelectorAll('nav button').forEach((b,i)=>{decorate(b,i===9?10:i);b.addEventListener('click',()=>document.body.classList.remove('open'))})
+tabs().forEach((b,i)=>{decorate(b,i===9?10:i);b.addEventListener('click',()=>document.body.classList.remove('open'))})
 document.querySelectorAll('.shortcut button').forEach((b,i)=>{
- let label=document.createElement('span'),desc=document.createElement('small')
+ let label=el('span'),desc=el('small')
  label.textContent=b.textContent;desc.textContent=['把目标分成几步','看看今天的安排','找一件能接着做的事'][i]
  label.append(desc);b.replaceChildren(label);decorate(b,[2,9,8][i])
 })
 sections.forEach((section,i)=>{
  const heading=section.querySelector('.heading')
  if(!heading||heading.querySelector('.emblem'))return
- const icon=document.createElement('span');icon.className='emblem';icon.setAttribute('aria-hidden','true')
+ const icon=el('span');icon.className='emblem';icon.setAttribute('aria-hidden','true')
  decorate(icon,i);heading.prepend(icon)
 })
 $('menu').onclick=()=>document.body.classList.toggle(innerWidth>800?'collapsed':'open')
@@ -875,19 +883,21 @@ new MutationObserver(()=>$('liveBar').hidden=$('conversation').textContent!=='�
 $('goal').oninput=()=>{$('goal').style.height='auto';$('goal').style.height=$('goal').scrollHeight+'px'}
 $('goal').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing&&!e.shiftKey&&e.keyCode!==229){e.preventDefault();$('send').click()}}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')document.body.classList.remove('open')})
-$('scope').addEventListener('change',()=>{$('recent').replaceChildren();$('when').hidden=true;$('calls').textContent=$('monthly').textContent=''})
+$('scope').addEventListener('change',()=>{clear('recent');$('when').hidden=true;$('calls').textContent=$('monthly').textContent=''})
 const root=document.documentElement
 root.classList.toggle('dark',localStorage.linzeTheme==='dark')
 $('theme').onclick=()=>localStorage.linzeTheme=root.classList.toggle('dark')?'dark':'light'
 
 let archive=[],release=null
-const configTab=document.querySelectorAll('nav button')[9]
+const configTab=tabs()[9]
 function ownerView(){
  const allowed=$('scope').value==='private'
  $('ownerTools').hidden=!allowed;$('ownerOnly').hidden=allowed
  return allowed
 }
 // model-client-start
+function el(tag){return document.createElement(tag)}
+function clear(id){$(id).replaceChildren()}
 let modelBusy=false,modelTurn=0
 const vendorSubmit=$('vendorForm').querySelector('button')
 function modelNotice(message,failed=false){
@@ -911,26 +921,26 @@ async function models(data={}){
  try{
  const result=await api('models',data)
  if(turn!==modelTurn)return
- $('vendorList').replaceChildren()
+ clear('vendorList')
  modelNotice(({create:'厂商和模型已保存，尚未启用。请选择「设为主模型」。',add:'已保存模型名称。',use:'已设为主模型，尚未验证厂商接口。',remove:'已移除厂商。',reset:'已恢复启动配置。'})[data.op]||'')
  const tip=$('tip')
  if(tip&&/（403）|（401）/.test(tip.textContent))tip.textContent=''
  if(!result.vendors.length){
-  let note=document.createElement('p');note.className='hint';note.textContent='还没有保存厂商。添加一次地址和密钥，之后只需填写模型名称。';$('vendorList').append(note)
+  let note=el('p');note.className='hint';note.textContent='还没有保存厂商。添加一次地址和密钥，之后只需填写模型名称。';$('vendorList').append(note)
  }
  for(let v of result.vendors){
-  let box=document.createElement('div'),title=document.createElement('strong'),url=document.createElement('small')
+  let box=el('div'),title=el('strong'),url=el('small')
   box.className='vendor';title.textContent=v.vendor;url.textContent=(v.kind==='openai'?'OpenAI':'Anthropic')+' · '+v.url
   box.append(title,url)
   for(let name of v.models){
-   let row=document.createElement('div'),label=document.createElement('span')
+   let row=el('div'),label=el('span')
    row.className='row';label.className='grow';label.textContent=name;row.append(label)
    if(result.active?.[0]===v.vendor&&result.active[1]===name){
-    let tag=document.createElement('b');tag.textContent='当前主模型';row.append(tag)
+    let tag=el('b');tag.textContent='当前主模型';row.append(tag)
    }else row.append(button('设为主模型',()=>{if(confirm('新任务的内容和相关记忆可能发往 '+v.url+' 并产生费用。启用 '+name+'？'))models({op:'use',vendor:v.vendor,name})}))
    box.append(row)
   }
-  let tools=document.createElement('div'),input=document.createElement('input');tools.className='row';input.placeholder='填写另一个模型名称'
+  let tools=el('div'),input=el('input');tools.className='row';input.placeholder='填写另一个模型名称'
   tools.append(input,button('添加模型',()=>{if(input.value.trim())models({op:'add',vendor:v.vendor,name:input.value})}))
   if(result.active?.[0]!==v.vendor)tools.append(button('移除厂商',()=>{if(confirm('移除厂商及其所有模型？'))models({op:'remove',vendor:v.vendor})}))
   box.append(tools);$('vendorList').append(box)
@@ -974,7 +984,7 @@ $('scope').addEventListener('change',()=>$('accessNote').textContent='')
 configTab.addEventListener('click',()=>models())
 $('scope').addEventListener('change',()=>{
  resetModelView();archive=[];release=null;$('installUpdate').hidden=true
- $('vendorForm').reset();$('vendorList').replaceChildren();$('modelStatus').textContent=''
+ $('vendorForm').reset();clear('vendorList');$('modelStatus').textContent=''
  if(!$('config').hidden)models()
 })
 $('checkUpdate').onclick=async()=>{
@@ -1017,14 +1027,14 @@ function chatList(rows){
 function resetFiles(){
  uploadEvent=''
  $('sourceFiles').value=$('fileQuestion').value=$('fileStatus').textContent=''
- $('fileList').replaceChildren()
+ clear('fileList')
  $('fileDesk').close()
 }
 function clearSession(){
  stopVoice();archive=[];waiting.clear();resetFiles()
  $('goal').value=$('due').value='';$('goal').style.height=''
  $('when').hidden=true
- $('feed').replaceChildren();$('recent').replaceChildren()
+ clear('feed');clear('recent')
 }
 async function chooseChat(id){
  if(id===chat)return
@@ -1081,7 +1091,7 @@ async function fileAction(op='list',source=''){
    archive=[];resetFiles();await refresh();$('feed').scrollTop=1e8;return
   }
   const list=op==='list'?rows:await api('files',{chat})
-  $('fileList').replaceChildren()
+  clear('fileList')
   if(!list.length)blank('fileList','当前会话暂无留存附件。')
   for(const item of list){
    const a=card('fileList',item.names+'\n'+(item.mine?'网页留存':'手机共享')+' · '+stamp(item.stamp*1000)+'\n')
@@ -1166,7 +1176,7 @@ function resetLife(){
  $('billFile').value=''
  clearEditor()
  lifeTurn++
- $('lifeRows').replaceChildren()
+ clear('lifeRows')
  for(const id of ['lifeName','lifeFile','lifeQuery','lifeDay'])$(id).value=''
  $('lifeTools').disabled=$('lifeRevoke').disabled=true
  $('lifeStatus').textContent=''
@@ -1235,7 +1245,7 @@ async function life(op,key='',offset=0){
    return
   }
   if(op==='export'){
-   const a=document.createElement('a')
+   const a=el('a')
    a.href=URL.createObjectURL(new Blob([result],{type:'application/x-ndjson'}))
    a.download='linze-life.jsonl';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
    status.textContent='已请求下载，包含未归档条目的所有版本。'
@@ -1255,13 +1265,13 @@ async function life(op,key='',offset=0){
   status.textContent=(op==='history'?'历史版本':op==='archived'?'已归档':'当前记录')+' · 本页 '+result.length+' 条'
   for(const x of result){
    const a=card('lifeRows',x.kind+' · '+x.key+' · v'+x.version+'\n'+stamp(x.at)+'\n')
-   const detail=document.createElement('details'),title=document.createElement('summary'),raw=document.createElement('pre')
+   const detail=el('details'),title=el('summary'),raw=el('pre')
    title.textContent='查看原始记录与校验值'
    raw.textContent=x.raw+'\n\nSHA-256 '+x.digest+'\n导入时间 '+x.received
    detail.append(title,raw);a.append(detail)
    const data=JSON.parse(x.raw).data
    if(op==='search'&&Object.keys(data).length===1&&typeof data.text==='string'&&data.text.length<=3500){
-    const preview=document.createElement('p')
+    const preview=el('p')
     preview.textContent=data.text.slice(0,150)
     a.append(preview,button('修订',()=>editLife(x)))
    }

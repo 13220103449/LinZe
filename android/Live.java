@@ -35,6 +35,8 @@ public class Live extends Service {
     .setContentTitle("林泽 · 即时提醒已开启").setContentText("通过你的服务器接收更新").setContentIntent(open)
     .addAction(new Notification.Action.Builder(null,"停止连接",end).build()).setOngoing(true).build());
   enabled=true;
+  getSystemService(android.app.job.JobScheduler.class).cancel(11);
+  android.widget.Toast.makeText(this,"即时提醒已开启，通知栏可停止连接",android.widget.Toast.LENGTH_LONG).show();
   worker=new Thread(()->{
    SharedPreferences p=getSharedPreferences("device",0);
    String host=p.getString("host",""),secret=p.getString("token","");

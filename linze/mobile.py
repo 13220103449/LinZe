@@ -281,8 +281,26 @@ def mobile_server(devices, port):
             try:
                 self.connection.settimeout(10)
                 size = int(self.headers["Content-Length"])
-                if not 0 < size <= (530000 if self.path=="/send" else 80000):
+                if size <= 0 or self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length")) != 1:
                     raise ValueError()
+                if size > (530000 if self.path=="/send" else 80000):
+                    # Drain ordinary proxy-buffered uploads before closing the socket.
+                    # Never allocate by declared size or wait for an unbounded sender.
+                    self.close_connection = True
+                    if size <= 1048576 and not self.headers.get("Expect"):
+                        deadline = time.monotonic() + 2
+                        try:
+                            while size and (remaining := deadline - time.monotonic()) > 0:
+                                self.connection.settimeout(remaining)
+                                chunk = self.rfile.read1(min(size, 32768))
+                                if not chunk:
+                                    break
+                                size -= len(chunk)
+                        except OSError:
+                            pass
+                        finally:
+                            self.connection.settimeout(10)
+                    return self.send_error(413)
                 auth = self.headers.get("Authorization","")
                 if size>80000:
                     with devices.db.db() as c:

@@ -35,10 +35,10 @@ public class Main extends Activity {
   v.setPadding(dp(10),dp(9),dp(10),dp(9));p.addView(v);return v;
  }
  EditText input(String hint){
-  EditText e=new EditText(this);e.setHint(hint);e.setBackground(shape(SOFT,19));e.setPadding(dp(14),dp(14),dp(14),dp(14));e.setTextColor(INK);e.setTextSize(16);e.setMaxLines(4);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(12);page.addView(e,lp);return e;
+  EditText e=new EditText(this);e.setHint(hint);e.setHintTextColor(MUTED);e.setBackground(shape(SOFT,19));e.setPadding(dp(14),dp(14),dp(14),dp(14));e.setTextColor(INK);e.setTextSize(16);e.setMaxLines(4);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(12);page.addView(e,lp);return e;
  }
  void button(String text,View.OnClickListener fn){
-  Button b=new Button(this);style(b,IRIS,-1);b.setText(text);b.setOnClickListener(fn);page.addView(b);
+  Button b=new Button(this);style(b,IRIS,BG);b.setText(text);b.setOnClickListener(fn);page.addView(b);
  }
  static synchronized SecretKey key() throws Exception{
   KeyStore k=KeyStore.getInstance("AndroidKeyStore");k.load(null);
@@ -142,14 +142,14 @@ public class Main extends Activity {
   android.app.Dialog d=new android.app.Dialog(this,android.R.style.Theme_Material_Light_NoActionBar_Fullscreen);
   callWindow=d;Window win=d.getWindow();win.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setGravity(17);root.setPadding(dp(16),dp(20),dp(16),dp(28));
-  root.setBackgroundColor(0xfff7faff);
+  root.setBackgroundColor(BG);
   TextView time=label(root,"林泽",16);time.setGravity(17);
   LinearLayout center=new LinearLayout(this);center.setOrientation(1);center.setGravity(17);
   root.addView(center,new LinearLayout.LayoutParams(-1,0,1));
   Mark mark=new Mark();center.addView(mark,dp(90),dp(90));
   TextView phase=label(center,"正在连接",22);phase.setGravity(17);phase.setTypeface(null,1);
   TextView sub=label(center,"",16);sub.setMaxLines(5);sub.setEllipsize(android.text.TextUtils.TruncateAt.END);sub.setGravity(17);
-  TextView hint=label(root,"说「交给团队」安排任务 · 说「挂断」结束",13);hint.setTextColor(0xff62637a);hint.setGravity(17);
+  TextView hint=label(root,"说「交给团队」安排任务 · 说「挂断」结束",13);hint.setTextColor(MUTED);hint.setGravity(17);
   LinearLayout controls=new LinearLayout(this);controls.setGravity(17);root.addView(controls);
   Button pause=pill(controls,"暂停",v->{Call c=Call.active;if(c!=null)c.pause();});
   Button cut=pill(controls,"打断",v->{Call c=Call.active;if(c!=null)c.interrupt();});
@@ -179,6 +179,10 @@ public class Main extends Activity {
  LinearLayout chips;
  boolean supports,online,loading,uploading;
  String uploadEvent="",uploadQuestion="";
+ boolean syncing(){
+  if(busy)notice("正在同步，请稍后再试");
+  return busy;
+ }
  void notice(String message){
   Toast.makeText(this,message,Toast.LENGTH_LONG).show();status.setText(message);
  }
@@ -287,7 +291,13 @@ public class Main extends Activity {
   super.onDestroy();
  }
  public void onCreate(Bundle b){
+  dark=(getResources().getConfiguration().uiMode&0x30)==0x20;
+  if(dark){
+   setTheme(android.R.style.Theme_Material_NoActionBar);
+   INK=0xffeef8f3;IRIS=0xff65d9ab;SOFT=0xff203630;BG=0xff111d19;MUTED=0xffabc1b9;
+  }
   super.onCreate(b);
+  getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
   prefs=getSharedPreferences("device",0);
   voice=new android.speech.tts.TextToSpeech(this,s->{
    if(s==0&&voice!=null&&prefs!=null){
@@ -302,35 +312,36 @@ public class Main extends Activity {
    c.updateAAD(host.getBytes("UTF-8"));
    token=new String(c.doFinal(Base64.decode(prefs.getString("token",""),2)),"UTF-8");
   }}catch(Exception ex){prefs.edit().clear().apply();}
-  page=new LinearLayout(this);page.setOrientation(1);page.setBackgroundColor(0xffffffff);
+  page=new LinearLayout(this);page.setOrientation(1);page.setBackgroundColor(BG);
   page.setOnApplyWindowInsetsListener((v,i)->{
    int edge=Math.max(dp(14),(v.getWidth()-dp(720))/2);v.setPadding(edge,i.getSystemWindowInsetTop()+dp(2),edge,i.getSystemWindowInsetBottom()+dp(16));return i;});
-  getWindow().getDecorView().setSystemUiVisibility(8208);
+  getWindow().getDecorView().setSystemUiVisibility(dark?0:8208);
   setContentView(page);screen();
   if(token!=null)recover(false);
  }
  protected void onResume(){super.onResume();visible=true;timer.post(poll);if(Call.active!=null)showCall();}
  protected void onPause(){if(panel!=null)panel.dismiss();if(voice!=null)voice.stop();visible=false;timer.removeCallbacks(poll);super.onPause();}
- static final int INK=0xff17191e,IRIS=0xff1b2028,SOFT=0xfff3f5f7;
+ int INK=0xff172822,IRIS=0xff087259,SOFT=0xffedf5f1,BG=0xffffffff,MUTED=0xff546961;
+ boolean dark;
  android.graphics.drawable.GradientDrawable shape(int color,int radius){
   android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
   d.setColor(color);d.setCornerRadius(dp(radius));return d;
  }
  void style(Button b,int bg,int fg){
-  b.setAllCaps(false);b.setStateListAnimator(null);b.setTextSize(15);b.setTextColor(fg);
-  b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x207e72cc),shape(bg,24),null));
+  b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setAllCaps(false);b.setStateListAnimator(null);b.setTextSize(15);b.setTextColor(fg);
+  b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x332db889),shape(bg,24),null));
   b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(12),0,dp(12),0);
  }
  Button pill(LinearLayout row,String title,View.OnClickListener fn){
   Button b=new Button(this);style(b,SOFT,IRIS);b.setText(title);b.setOnClickListener(fn);
-  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(46));lp.setMargins(dp(3),dp(4),dp(3),dp(4));row.addView(b,lp);return b;
+  LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));lp.setMargins(dp(3),dp(4),dp(3),dp(4));row.addView(b,lp);return b;
  }
  class Mark extends View {
   Mark(){super(Main.this);}
   protected void onDraw(android.graphics.Canvas c){
    float u=getWidth()/100f;c.scale(u,u);
    android.graphics.Paint p=new android.graphics.Paint(3);
-   p.setShader(new android.graphics.LinearGradient(24,9,71,92,new int[]{0xffadf4e6,0xff72c7ff,0xff4660ff},null,android.graphics.Shader.TileMode.CLAMP));
+   p.setShader(new android.graphics.LinearGradient(24,9,71,92,new int[]{0xff48bd91,0xff138464,0xff075c49},null,android.graphics.Shader.TileMode.CLAMP));
    c.drawCircle(50,50,44,p);
    p.setShader(new android.graphics.RadialGradient(34,22,55,0xbaffffff,0x00ffffff,android.graphics.Shader.TileMode.CLAMP));
    c.drawCircle(50,50,44,p);
@@ -376,10 +387,10 @@ public class Main extends Activity {
   v.setTextIsSelectable(true);v.setPadding(dp(15),dp(11),dp(15),dp(11));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
   lp.gravity=mine?Gravity.END:Gravity.START;lp.setMargins(mine?dp(36):0,dp(8),mine?0:dp(12),dp(8));
-  if(mine)v.setBackground(shape(0xfff2f4f6,19));
+  if(mine){v.setBackground(shape(IRIS,16));v.setTextColor(BG);}
   else{
    LinearLayout id=new LinearLayout(this);id.setGravity(16);feed.addView(id);id.addView(new Mark(),dp(26),dp(26));
-   label(id,"林泽",14).setTypeface(null,1);v.setPadding(0,0,0,dp(10));
+   label(id,"林泽",14).setTypeface(null,1);v.setBackground(shape(SOFT,16));
   }
   feed.addView(v,lp);
  }
@@ -390,13 +401,13 @@ public class Main extends Activity {
   View handle=new View(this);handle.setBackground(shape(0xffdedfe3,4));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(36),dp(4));lp.gravity=1;list.addView(handle,lp);
   label(list,name,20).setTypeface(null,1);
-  wrap.setBackground(shape(-1,26));d.setContentView(wrap);d.setTitle(name);
+  wrap.setBackground(shape(BG,26));d.setContentView(wrap);d.setTitle(name);
   for(int i=0;i<options.getChildCount();i++){
    Button original=(Button)options.getChildAt(i);
    String text=original.getText().toString();
    boolean danger=text.matches("停止所有任务|断开本机连接");
    if(danger||text.equals("工作现场")){
-    View rule=new View(this);rule.setBackgroundColor(0xffeceef0);list.addView(rule,-1,dp(1));
+    View rule=new View(this);rule.setBackgroundColor(SOFT);list.addView(rule,-1,dp(1));
    }
    Button b=new Button(this);style(b,0,danger?0xffbe3547:INK);b.setGravity(16|Gravity.START);b.setTextSize(16);
    b.setText(text);b.setOnClickListener(v->{d.dismiss();original.performClick();});list.addView(b,-1,dp(54));
@@ -453,16 +464,14 @@ public class Main extends Activity {
    EditText url=input("https://你的专用域名");url.setSingleLine();url.setText(host);
    EditText code=input("24 位一次性配对码");code.setSingleLine();code.setInputType(129);
    button("配对设备",v->{
-    if(busy)return;
+    if(syncing())return;
+    String address=url.getText().toString().trim(),val=code.getText().toString().trim();
+    String error=Feedback.validate(address,val);
+    if(!error.isEmpty()){status.setText(error);return;}
     try{
-     URL u=new URL(url.getText().toString().trim());
-     if(!u.getProtocol().equals("https")||u.getHost().isEmpty()||u.getUserInfo()!=null||
-        u.getQuery()!=null||u.getRef()!=null||!u.getPath().matches("/?"))throw new IOException();
-     host="https://"+u.getAuthority();
-     String val=code.getText().toString().trim();
-     if(!val.matches("[a-f0-9]{24}"))throw new IOException();
+     host=address.replaceFirst("/$","");
      request("/pair",new JSONObject().put("code",val).put("label",Build.MODEL));
-    }catch(Exception ex){status.setText("请检查 HTTPS 域名和配对码");}
+    }catch(Exception ex){status.setText("无法提交配对，请稍后重试");}
    });
    label(page,"在电脑端打开「通讯」，生成 5 分钟有效的配对码。仅连接你信任的服务器。",15);
   }else{
@@ -475,12 +484,12 @@ public class Main extends Activity {
    name.setOnClickListener(v->selectChat());
    action(bar,"切换会话",v->selectChat());
    new Icon(top,"more","设置",v->sheet("设置",settings));
-   status=label(page,"正在同步",13);status.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c){}public void afterTextChanged(android.text.Editable e){}public void onTextChanged(CharSequence s,int a,int b,int c){status.setVisibility(View.VISIBLE);}});status.setTextColor(0xff62637a);
+   status=label(page,"正在同步",13);status.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c){}public void afterTextChanged(android.text.Editable e){}public void onTextChanged(CharSequence s,int a,int b,int c){status.setVisibility(View.VISIBLE);}});status.setTextColor(MUTED);
    scroll=new ScrollView(this);feed=new LinearLayout(this);feed.setOrientation(1);scroll.addView(feed);
    scroll.setFillViewport(true);feed.setGravity(Gravity.CENTER_VERTICAL);
    page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
    chips=new LinearLayout(this);chips.setGravity(16);HorizontalScrollView tray=new HorizontalScrollView(this);tray.addView(chips);page.addView(tray);
-   LinearLayout compose=new LinearLayout(this);compose.setGravity(16);compose.setBackground(shape(0xfff4f5f6,28));
+   LinearLayout compose=new LinearLayout(this);compose.setGravity(16);compose.setBackground(shape(SOFT,28));
    compose.setPadding(dp(1),dp(4),dp(4),dp(4));page.addView(compose);
    LinearLayout quick=new LinearLayout(this);quick.setOrientation(1);
    new Icon(compose,"plus","快捷操作",v->sheet("快捷操作",quick));
@@ -488,7 +497,7 @@ public class Main extends Activity {
    for(String title:new String[]{"帮我起草一封邮件","把下面的内容整理成会议纪要","帮我规划今天的工作"})
     action(quick,title,v->{entry.getText().insert(Math.max(0,entry.getSelectionStart()),title+"，");entry.requestFocus();
      getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(entry,0);});
-   entry=new EditText(this);entry.setHint("发消息给林泽");entry.setTextSize(16);entry.setTextColor(INK);entry.setHintTextColor(0xff73777e);
+   entry=new EditText(this);entry.setHint("发消息给林泽");entry.setTextSize(16);entry.setTextColor(INK);entry.setHintTextColor(MUTED);
    entry.setMaxLines(4);entry.setBackground(null);entry.setPadding(dp(8),dp(8),dp(6),dp(8));
    compose.addView(entry,new LinearLayout.LayoutParams(0,-2,1));
    Icon mic=new Icon(compose,"mic","语音输入",v->audio.getChildAt(0).performClick());
@@ -521,7 +530,7 @@ public class Main extends Activity {
    action(settings,"即时提醒",v->{
     IntentLive();
    });
-   action(bar,"查看共享截图",v->{if(!busy)request("/frame",new JSONObject());});
+   action(bar,"查看共享截图",v->{if(!syncing())request("/frame",new JSONObject());});
    action(bar,"停止所有任务",v->control("","stop","停止所有私人分区排队和运行中的任务？已发出的请求可能继续计费。"));
    action(audio,"语音输入",v->{
     try{startActivityForResult(new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -555,20 +564,19 @@ public class Main extends Activity {
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0){
    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},4);status.setText("授权后再次点击即时提醒");return;
   }
-  getSystemService(android.app.job.JobScheduler.class).cancel(11);
-  startForegroundService(i);
+  try{startForegroundService(i);}catch(RuntimeException e){notice("系统未允许开启即时提醒，请检查通知和后台权限");}
  }
  void action(LinearLayout parent,String name,View.OnClickListener fn){
   Button b=pill(parent,name,fn);b.setTag(fn);if(parent.getOrientation()==1)b.getLayoutParams().width=-1;
  }
  void sendText(String text){
-  if(busy)return;
+  if(syncing())return;
   try{request("/send",new JSONObject().put("text",text).put("event",UUID.randomUUID().toString()));}catch(Exception ignored){}
  }
  void control(String id,String op,String message){
   new android.app.AlertDialog.Builder(this).setMessage(message).setNegativeButton("返回",null)
    .setPositiveButton("确定",(d,w)->{
-    if(!busy)try{request("/control",new JSONObject().put("job",id).put("action",op));}catch(Exception ignored){}
+    if(!syncing())try{request("/control",new JSONObject().put("job",id).put("action",op));}catch(Exception ignored){}
    }).show();
  }
  android.app.AlertDialog panel;
@@ -576,7 +584,7 @@ public class Main extends Activity {
  TextView caption;
  String nonce="";
  void remote(String act,String input,double x,double y){
-  if(busy)return;
+  if(syncing())return;
   try{
    JSONObject obj=new JSONObject().put("action",act).put("nonce",nonce);
    if(act.equals("click"))obj.put("x",x).put("y",y);
@@ -627,7 +635,7 @@ public class Main extends Activity {
  }
  boolean browsing;
  void older(String cursor){
-  if(busy||loading||uploading)return;
+  if(busy||loading||uploading){notice("正在同步，请稍后再试");return;}
   try{
    JSONObject data=new JSONObject();
    if(cursor!=null)data.put("before",cursor);
@@ -799,7 +807,10 @@ public class Main extends Activity {
        if(browsing)action(feed,"回到最新消息",v->older(null));
        for(int i=0;i<msgs.length();i++){
         JSONObject m=msgs.getJSONObject(i);message(m.getString("text"),true);
-        String a=m.getString("answer");if(!a.isEmpty()&&!m.getString("status").equals("working"))latest=a;message(a.isEmpty()?("queued".equals(m.optString("status"))?"等待处理…":"working".equals(m.optString("status"))?"正在思考…":m.optString("status")):a,false);
+        String raw=m.getString("answer");
+        String a=Feedback.reply(m.optString("status"),raw);
+        if(!raw.isEmpty()&&!"working".equals(m.optString("status")))latest=a;
+        message(a,false);
         String id=m.optString("id"),state=m.optString("status");
         if(!m.isNull("fileShared")){
          boolean shared=m.optBoolean("fileShared");
@@ -844,7 +855,8 @@ public class Main extends Activity {
      if(panel!=null)panel.dismiss();
      status.setText("请在电脑端通讯页授权，或检查 /workspace 转发。若操作结果不明，请刷新确认。");return;
     }
-    stopTalk();if(ex instanceof SecurityException){token=null;prefs.edit().clear().apply();screen();status.setText("授权失效，请重新配对");}
+    if(path.equals("/pair")&&ex instanceof SecurityException){status.setText(Feedback.denied(path));return;}
+    stopTalk();if(ex instanceof SecurityException){token=null;prefs.edit().clear().apply();screen();status.setText(Feedback.denied(path));}
     else status.setText("连接失败，请检查网络、证书或地址");
    });}finally{if(c!=null)c.disconnect();}
   }).start();

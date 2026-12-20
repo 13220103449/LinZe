@@ -271,7 +271,7 @@ public final class Call extends Service {
     for(int j=0;j<rows.length();j++){
      JSONObject m=rows.getJSONObject(j);
      if(job.equals(m.optString("id"))&&!m.optString("status").matches("queued|working")){
-      String a=m.optString("answer");
+      String a=Feedback.reply(m.optString("status"),m.optString("answer"));
       if(d.text.equals("团队进度")){
        a=a.replaceAll("(?m)^[a-f0-9]{8} · ","").replace("working · ","正在处理，").replace("queued · ","排队中，")
          .replace("completed · ","已完成，").replace("cancelled · ","已取消，").replace("paused · ","已暂停，")

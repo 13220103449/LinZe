@@ -111,6 +111,9 @@ def endpoint(url,key,name,kind,prefix=""):
                     {"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":b}}
                     for b in pictures.get()]
             body = dict(model=name, system=system, messages=[message], max_tokens=cap or 3200)
+        if (row is not None and not show and target.hostname == "openrouter.ai"
+                and name.endswith(":free") and row.get("route", "主模型") == "主模型"):
+            row["free_retry"] = True
         if show:
             body.update(stream=True,stream_options={"include_usage":True})
         req = Request(

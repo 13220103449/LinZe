@@ -327,6 +327,8 @@ class Runtime:
                 ):
                     raise InterruptedError()
 
+        meter.check = check
+
         def emit(event):
             check()
             self.db.log(scope, "progress", dict(event, job=ident))
@@ -556,13 +558,27 @@ class Runtime:
                     else []
                 )
         except Pause as exc:
-            result = dict(status="paused", answer=str(exc))
+            reason = str(exc)
+            if goal.startswith("任务 ") and reason.startswith("输出达到上限"):
+                reason += "可选择「从检查点继续」恢复任务。"
+            result = dict(status="paused", answer=reason)
         except InterruptedError:
             return True
         except Exception as exc:
-            result = dict(
-                status="failed", answer="处理失败，未自动重试。" + type(exc).__name__
-            )
+            from urllib.error import HTTPError
+            reason = "处理失败，请核对任务记录后再试。"
+            if isinstance(exc, HTTPError):
+                if exc.code in (401, 403):
+                    reason = "服务拒绝授权，请检查密钥和访问权限。"
+                elif exc.code == 429:
+                    reason = "请求过于频繁或额度不足，请检查用量后稍候再试。"
+                elif 500 <= exc.code < 600:
+                    reason = "上游服务暂时不可用，请稍后再试。"
+                else:
+                    reason = f"服务请求失败（{exc.code}），请检查接口地址和配置。"
+            elif isinstance(exc, json.JSONDecodeError):
+                reason = "返回内容格式不正确，请稍后重试或切换模型。"
+            result = dict(status="failed", answer=reason)
         if citation and not stored:
             result=dict(status="failed",answer="无法核实留存附件，请检查网盘连接或附件列表。")
         if receipt and result["status"]=="failed" and stored and model:

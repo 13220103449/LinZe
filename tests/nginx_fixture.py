@@ -28,6 +28,8 @@ http {{
         ssl_certificate_key {pem.name};
         ssl_protocols TLSv1.2 TLSv1.3;
         include location.conf;
+        # Test-only mobile route, separate from the shipped models-only listener.
+        location = /fixture-send {{ proxy_pass http://127.0.0.1:{port}/send; }}
         location / {{ return 404; }}
     }}
 }}
