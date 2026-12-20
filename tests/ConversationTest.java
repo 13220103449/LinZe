@@ -2,6 +2,11 @@ package cn.linze.pilot;
 public class ConversationTest {
  static void check(boolean test){if(!test)throw new AssertionError();}
  public static void main(String[] args){
+  for(int type:new int[]{3,4,7,8,22,26})check(Conversation.headset(type));
+  check(!Conversation.headset(2)); // speaker
+  check(Conversation.canUseAudio(0,true));
+  check(!Conversation.canUseAudio(0,false));
+  for(int mode:new int[]{1,2,3,4})check(!Conversation.canUseAudio(mode,true));
   Conversation c=new Conversation();
   check(c.interpret("交给团队，准备周报。",1).startsWith("提示 "));
   check(c.interpret("确认派单。",25000).equals("任务 准备周报"));

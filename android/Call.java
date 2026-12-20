@@ -33,7 +33,17 @@ public final class Call extends Service {
  AudioFocusRequest focus;
  volatile HttpsURLConnection current;
  Notification note;
- boolean registered;
+ boolean registered,watchingDevices;
+ final AudioDeviceCallback devices=new AudioDeviceCallback(){
+  public void onAudioDevicesRemoved(AudioDeviceInfo[] removed){
+   if(closed||paused||!ready)return;
+   for(AudioDeviceInfo d:removed){
+    if(d.isSink()&&Conversation.headset(d.getType())){
+     pause();caption="耳机已断开，确认周围环境后再继续";return;
+    }
+   }
+  }
+ };
  final BroadcastReceiver unplug=new BroadcastReceiver(){
   public void onReceive(Context context,Intent i){
    if(!closed&&!paused&&ready&&AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(i.getAction())){
@@ -75,9 +85,11 @@ public final class Call extends Service {
    if(Build.VERSION.SDK_INT>=33)registerReceiver(unplug,noisy,Context.RECEIVER_NOT_EXPORTED);
    else registerReceiver(unplug,noisy);
    registered=true;
+   audio.registerAudioDeviceCallback(devices,ui);
+   watchingDevices=true;
    AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
    focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attrs)
-    .setOnAudioFocusChangeListener(v->{if(v==AudioManager.AUDIOFOCUS_LOSS)finish("其他应用接管了音频");else if(v<0&&!paused)pause();},ui).build();
+    .setWillPauseWhenDucked(true).setOnAudioFocusChangeListener(v->{if(v==AudioManager.AUDIOFOCUS_LOSS)finish("其他应用接管了音频");else if(v<0&&!paused)pause();},ui).build();
    if(!SpeechRecognizer.isRecognitionAvailable(this)){finish("缺少系统语音识别服务");return START_NOT_STICKY;}
    tts=new TextToSpeech(this,status->ui.post(()->{
     if(closed)return;
@@ -112,6 +124,7 @@ public final class Call extends Service {
  public void onDestroy(){
   closed=true;ended=true;clear();ui.removeCallbacksAndMessages(null);
   if(registered)unregisterReceiver(unplug);
+  if(watchingDevices)audio.unregisterAudioDeviceCallback(devices);
   if(tts!=null)tts.shutdown();
   if(audio!=null&&focus!=null)audio.abandonAudioFocusRequest(focus);
   net.shutdownNow();if(active==this)active=null;
@@ -129,9 +142,15 @@ public final class Call extends Service {
  void later(long delay){
   int r=round;ui.postDelayed(()->{if(r==round)listen();},delay);
  }
+ boolean takeFocus(){
+  int mode=audio.getMode();
+  boolean granted=mode==AudioManager.MODE_NORMAL&&audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+  if(Conversation.canUseAudio(mode,granted))return true;
+  pause();caption="音频正在使用中，请在通话结束后手动继续";return false;
+ }
  void listen(){
   if(closed||paused||!ready)return;
-  clear();state="我在听";
+  clear();if(!takeFocus())return;state="我在听";
   recognize(false);
  }
  void recognize(boolean overlap){
@@ -183,7 +202,7 @@ public final class Call extends Service {
  boolean headphones(){
   for(AudioDeviceInfo d:audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)){
    int t=d.getType();
-   if(t==3||t==4||t==7||t==8||t==22||t==26)return true;
+   if(Conversation.headset(t))return true;
   }
   return false;
  }
@@ -191,7 +210,7 @@ public final class Call extends Service {
   if(closed||paused)return;
   clear();caption=text;state="林泽在说";
   boolean overlap=allowOverlap&&headphones()&&dialogue.proposed.isEmpty();
-  if(!overlap&&audio.requestAudioFocus(focus)!=AudioManager.AUDIOFOCUS_REQUEST_GRANTED){pause();return;}
+  if(!takeFocus())return;
   speaking=UUID.randomUUID().toString();
   String shortText=text.length()>550?text.substring(0,540)+"。完整内容在聊天里。":text;
   if(tts.speak(shortText,TextToSpeech.QUEUE_FLUSH,null,speaking)<0){finish("朗读失败");return;}
