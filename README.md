@@ -1,5 +1,7 @@
 ![林泽 LinZe · 可独立部署的个人 AI 助手](docs/cover.svg)
 
+**管理页重连**　服务重启会轮换管理令牌。如出现 401、403 或连接异常，请重新登录，使用终端入口时打开本次启动打印的完整链接。核对模型库后再重试，避免重复提交。详见[指南](GUIDE.md)。
+
 [长期架构与任务进度](docs/life-audit.md) · [个人资料库开发版](docs/life-data.md) · 下面的发布下载仍为 0.24.0a1。
 
 [开发交接](AGENTS.md) · [产品方向](VISION.md) · [能力与限制](FEATURES.md) · [路线图](ROADMAP.md) · [架构](ARCHITECTURE.md) · [验收](QUALITY.md) · [决策](DECISIONS.md)

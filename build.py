@@ -1,13 +1,17 @@
-"""Build a portable Python zipapp from tracked module names only."""
-
-import zipapp
+"""Build a stable LF zipapp from the explicit source allowlist."""
 from pathlib import Path
-from shutil import copyfile
-from tempfile import TemporaryDirectory
+from zipfile import ZipFile, ZipInfo
 
-with TemporaryDirectory() as temp:
-    folder = Path(temp) / "linze"
-    folder.mkdir()
+
+def put(archive, name, content):
+    info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+    info.create_system = 3
+    info.external_attr = 0o100644 << 16
+    archive.writestr(info, content.replace(b"\r\n", b"\n"))
+
+
+with ZipFile("linze.pyz", "w") as archive:
+    put(archive, "__main__.py", b"from linze.__main__ import main\nmain()\n")
     for name in (
         "__init__",
         "__main__",
@@ -40,6 +44,7 @@ with TemporaryDirectory() as temp:
         "settings",
         "updates",
         "memory",
+        "mcp_server",
         "life",
         "bills",
         "index",
@@ -47,7 +52,6 @@ with TemporaryDirectory() as temp:
         "server",
         "workbench",
     ):
-        file = name + ".py"
-        copyfile(Path("linze") / file, folder / file)
-    copyfile(Path("linze") / "ui.html", folder / "ui.html")
-    zipapp.create_archive(temp, "linze.pyz", main="linze.__main__:main")
+        path = Path("linze") / (name + ".py")
+        put(archive, path.as_posix(), path.read_bytes())
+    put(archive, "linze/ui.html", Path("linze/ui.html").read_bytes())

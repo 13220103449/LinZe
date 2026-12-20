@@ -1,5 +1,7 @@
 # 交付与验收
 
+回归 [#2](https://github.com/13220103449/LinZe/issues/2) 用 tests/model_recovery.py 在原端口重启服务，覆盖旧页拒绝、同标签新链接、网络中断、登录页、无加密依赖与恢复保存。回归 [#3](https://github.com/13220103449/LinZe/issues/3) 用 tests/test_build.py 在两种行尾的临时副本中构建并比较整个包与逐文件源码。发布前另核对标签源码和包摘要。
+
 tests/test_bills.py 覆盖金额精度、冲突、重复、撤权重授、文件变化、并发批次与币种状态拒绝。网页测试用合成 CSV 核对预览后确认写入，未使用真实账单。
 
 Windows Python 3.10 曾在拒绝手机凭据访问网页导出时中断连接。tests/test_mobile.py 要求导出、资料库、取消与派单入口都实际返回 403，网络错误不能视为通过。
