@@ -5,6 +5,10 @@ public class FeedbackTest {
   if(!actual.equals(expected))throw new AssertionError(actual);
  }
  public static void main(String[] args){
+  if(!Feedback.matches("周六｜LinZe 计划"," linze ")||Feedback.matches("提醒","搜索"))throw new AssertionError();
+  expect(Feedback.insert("北门集合",2,2,"三点"),"北门三点集合");
+  expect(Feedback.insert("上午见",2,0,"下午"),"下午见");
+  expect(Feedback.insert("日程",-1,-1,"安排"),"日程安排");
   String code="0123456789abcdef01234567";
   for(String bad:new String[]{"http://example.org","example.org"})
    expect(Feedback.validate(bad,code),"地址需以 https:// 开头");

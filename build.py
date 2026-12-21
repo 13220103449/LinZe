@@ -56,5 +56,6 @@ with ZipFile("linze.pyz", "w") as archive:
     ):
         path = Path("linze") / (name + ".py")
         put(archive, path.as_posix(), path.read_bytes())
+    put(archive, "linze/client.html", Path("linze/client.html").read_bytes())
     put(archive, "linze/overview.html", Path("linze/overview.html").read_bytes())
     put(archive, "linze/ui.html", Path("linze/ui.html").read_bytes())

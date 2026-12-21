@@ -11,6 +11,7 @@ def init(db):
     with db.db() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,scope TEXT,title TEXT,updated TEXT);
+        CREATE TABLE IF NOT EXISTS pinned_chats(chat TEXT PRIMARY KEY REFERENCES chats(id));
         CREATE INDEX IF NOT EXISTS chat_recent ON chats(scope,updated);
         CREATE TABLE IF NOT EXISTS chat_jobs(job TEXT PRIMARY KEY,chat TEXT);
         CREATE INDEX IF NOT EXISTS chat_members ON chat_jobs(chat,job);
@@ -40,9 +41,22 @@ def attach(c,scope,chat,job):
         c.execute("UPDATE chats SET updated=? WHERE id=?",(now(),chat))
 
 
+def pin(c,scope,chat,pinned):
+    if not chat or type(pinned) is not bool:
+        raise ValueError("Invalid pin request")
+    validate(c,scope,chat)
+    if pinned:
+        c.execute("INSERT OR IGNORE INTO pinned_chats(chat) VALUES(?)",(chat,))
+    else:
+        c.execute("DELETE FROM pinned_chats WHERE chat=?",(chat,))
+    return dict(id=chat,pinned=pinned)
+
+
 def listing(c,scope):
     return [dict(row) for row in c.execute(
-        "SELECT id,title FROM chats WHERE scope=? ORDER BY updated DESC,id",(scope,))]
+        """SELECT id,title,updated,p.chat IS NOT NULL AS pinned
+           FROM chats LEFT JOIN pinned_chats p ON p.chat=chats.id
+           WHERE scope=? ORDER BY pinned DESC,updated DESC,id""",(scope,))]
 
 
 def save(c,scope,title,chat=""):

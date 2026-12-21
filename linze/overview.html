@@ -110,9 +110,13 @@
        if(chat!==item.chat)return
        if(sections[0].hidden)tabs()[0].click()
        if(kind==='file')return $('openFiles').click()
+       if(!$('msg'+item.id)){
+        const page=await api('locate',{chat,ident:item.id})
+        archive=[page];await refresh()
+       }
        const target=$('msg'+item.id)
        if(target){target.scrollIntoView({block:'center'});target.classList.add('highlight')}
-       else $('tip').textContent='已进入会话，点击「查看更早消息」可继续往前查找。'
+       else $('tip').textContent='未找到消息，请刷新后重试。'
       }catch(e){err(e)}
      }))
     }

@@ -174,9 +174,10 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 #vendorForm button:disabled{cursor:wait;opacity:.7}
 </style>
 <div id=mask></div><aside id=rail><div class=brand><span class=mark><svg width=21 height=21 viewBox="0 0 24 24" stroke=currentColor stroke-width="2.6" stroke-linecap=round><path d="M3 10v4m4.5-8v12M12 2v20m4.5-16v12m4.5-8v4"/></svg></span>林泽 <small>LinZe</small><span class=grow></span><button id=theme class=icon aria-label="切换明暗主题" title="切换明暗主题"><svg class=glyph viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button></div>
+<button id=jumpOpen>快速前往<span class=grow></span><kbd>Ctrl K</kbd></button><div id=favorites></div>
 <nav aria-label="工作空间"></nav><div id=recentTitle class=caption hidden>最近消息</div><div id=recent></div>
 <div class=foot><button id=briefOpen><svg class=glyph viewBox="0 0 24 24"><circle cx=10 cy=10 r=6></circle><path d="m15 15 6 6"/></svg>今日简报与搜索</button><button id=prefs><svg class=glyph viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>用量与语音</button></div></aside>
-<header><button id=menu class=icon aria-label="切换侧栏" title="切换侧栏"><svg class=glyph viewBox="0 0 24 24"><path d="M4 7h16M4 16h11"/></svg></button><select id=scope aria-label="记忆分区"><option value=private>私人空间</option><option value=operations>门店运营</option><option value=web>网站管理</option><option value=reading>阅读助手</option><option value=general>综合助理</option></select><span id=mode></span><span class=grow></span><button id=haltAll title="停止所有任务">全局急停</button><button id=settings class=icon aria-label="用量与语音设置" title="用量与语音设置"><svg class=glyph viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg></button></header>
+<header><button id=menu class=icon aria-label="切换侧栏" title="切换侧栏"><svg class=glyph viewBox="0 0 24 24"><path d="M4 7h16M4 16h11"/></svg></button><select id=scope aria-label="记忆分区"><option value=private>私人空间</option><option value=operations>门店运营</option><option value=web>网站管理</option><option value=reading>阅读助手</option><option value=general>综合助理</option></select><span id=mode></span><span class=grow></span><button id=mobileJump class=icon aria-label="快速前往"></button><button id=haltAll title="停止所有任务">全局急停</button><button id=settings class=icon aria-label="用量与语音设置" title="用量与语音设置"><svg class=glyph viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg></button></header>
 <div id=tip role=alert></div>
 <section id=talk class=empty><div id=chatBar>
 <select id=chatSelect aria-label="切换会话"><option value="">默认会话</option></select>
@@ -185,8 +186,8 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 </div>
 <dialog id=fileDesk><div class=inline><h3>本会话的附件</h3><button data-close class=icon aria-label="关闭">×</button></div>
 <p>上传后保留在私人空间。分析和追问会把材料发给已配置的模型。手机附件需在原设备明确共享。</p>
-<label class=stack>选择文件<input id=sourceFiles type=file multiple accept=".jpg,.jpeg,.txt,.md,.json,.csv,.tsv,.docx,.xlsx,.pptx"></label>
-<small>最多 8 个文件，单个 8 MB，合计约 9 MB，JPEG 最大 1.5 MB。文本和 Office 文档提取后合计不超过 1.6 万字。</small>
+<label class=stack>选择文件，或拖到此处<input id=sourceFiles type=file multiple accept=".jpg,.jpeg,.txt,.md,.json,.csv,.tsv,.docx,.xlsx,.pptx"></label>
+<div id=staged aria-live=polite></div><small>最多 8 个文件，单个 8 MB，合计约 9 MB，JPEG 最大 1.5 MB。文本和 Office 文档提取后合计不超过 1.6 万字。</small>
 <label class=stack>问题<textarea id=fileQuestion rows=2 maxlength=11000 placeholder="例如，总结这份报表，标出数字出处"></textarea></label>
 <div class=row><button id=uploadFiles class=primary>留存并分析</button><button id=reloadFiles>刷新列表</button></div>
 <output id=fileStatus role=status></output><div id=fileList></div></dialog>
@@ -214,6 +215,7 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 </g></svg>
 <h1>今天，想聊点什么？</h1><p>记下灵感，接着上次的工作，或安排新任务。</p></div><div id=feed></div>
 <div id=composer><div id=when class=inline hidden><label for=due>定时</label><input type=datetime-local id=due><button id=clearTime class=icon aria-label="取消定时" title="取消定时"><svg class=glyph viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div id=voiceEdit hidden>已插入语音文字<button id=undoVoice>撤销插入</button></div>
 <textarea rows=1 id=goal aria-label="消息" placeholder="和林泽聊聊，或交给我一个任务…"></textarea>
 <div class=tools><button id=more class=icon aria-label="快捷指令" title="快捷指令"><svg class=glyph viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button><select id=strategy aria-label="用量策略"><option value=eco>省量</option><option selected value=balanced>自动</option><option value=deep>深度</option></select><button id=clock class=icon aria-label="定时发送" title="定时发送"><svg class=glyph viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M12 7v5l3 2"/></svg></button><span class=grow></span>
 <button id=mic class=icon aria-label="语音输入" title="语音输入"><svg class=glyph viewBox="0 0 24 24"><path d="M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
@@ -650,6 +652,11 @@ async function refreshCurrent(){
  let time=el('small');time.textContent=new Date(j.ts).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});who.append(time)
  reply.className='reply';reply.textContent=r?.answer||({queued:'等待处理',working:'正在思考…',cancelled:'已取消',held:'已暂缓',waiting_node:'等待设备连接'}[j.status]||j.status)
  a.append(mine,who,reply)
+ if(r?.answer&&!r.partial)a.append(button('复制',async e=>{
+  const b=e.currentTarget
+  try{await navigator.clipboard.writeText(r.answer);b.textContent='已复制';setTimeout(()=>b.textContent='复制',1600)}
+  catch{err(Error('无法使用剪贴板，请选择回复文字后手动复制。'))}
+ }))
  a.append(button('收为素材',()=>pickClip(j)))
  if((!r||r.partial)&&['working','queued','held','waiting_node'].includes(j.status))a.append(button('取消',async()=>{await api('cancel',{ident:j.id});refresh()}))
  if(j.goal.startsWith('任务 ')&&['paused','failed','interrupted'].includes(j.status))a.append(button('从检查点继续',async()=>{
@@ -706,22 +713,35 @@ async function submitOnce(body){
 }
 $('send').onclick=async()=>{if(!$('goal').value.trim()||$('send').disabled)return;archive=[]
  if($('scope').value==='private'&&!$('due').value&&['更新自己','去更新自己','更新林泽','检查更新'].includes($('goal').value.trim())){
-  $('goal').value='';configTab.click();$('checkUpdate').click();return
+  clearUndo();$('goal').value='';configTab.click();$('checkUpdate').click();return
  }
+ if(voice)stopVoice()
  $('send').disabled=true;$('goal').readOnly=true
  try{
   const d=$('due').value
   const id=await submitOnce({mode:$('strategy').value,goal:$('goal').value,due:d?new Date(d).toISOString():null})
   if(!id)return
   if(!d&&$('autoRead').checked)waiting.add(id)
-  $('tip').textContent='';$('goal').value=$('due').value='';$('when').hidden=true;$('goal').style.height=''
+  clearUndo();$('tip').textContent='';$('goal').value=$('due').value='';$('when').hidden=true;$('goal').style.height=''
   await refresh();$('feed').scrollTop=1e8
  }catch(e){
   if(e.network)err(Error('连接中断，请核对任务记录。原样重试会沿用同一个请求编号。'))
   else err(e)
  }finally{$('send').disabled=false;$('goal').readOnly=false}
 }
+let undoInsert=null
+function clearUndo(){undoInsert=null;$('voiceEdit').hidden=true}
+$('goal').addEventListener('input',clearUndo)
+$('undoVoice').onclick=()=>{
+ const box=$('goal'),old=undoInsert
+ if(old&&box.value===old.after){
+  box.value=old.before;box.focus();box.setSelectionRange(old.start,old.end)
+  box.dispatchEvent(new Event('input'))
+ }
+ clearUndo()
+}
 $('mic').onclick=()=>{
+ if($('goal').readOnly)return
  if(voice)return stopVoice()
  let C=window.SpeechRecognition||window.webkitSpeechRecognition
  if(!C)return err(Error('浏览器不支持语音识别'))
@@ -730,12 +750,18 @@ $('mic').onclick=()=>{
  const current=voice=new C()
  current.lang='zh-CN'
  $('mic').setAttribute('aria-pressed','true')
- current.onresult=r=>{if(current===voice){$('goal').value+=r.results[0][0].transcript;$('goal').dispatchEvent(new Event('input'))}}
- current.onerror=r=>{if(current===voice)err(Error(r.error))}
+ current.onresult=r=>{
+  if(current!==voice)return
+  const box=$('goal'),before=box.value,start=box.selectionStart,end=box.selectionEnd
+  box.setRangeText(r.results[0][0].transcript,start,end,'end')
+  box.dispatchEvent(new Event('input'))
+  undoInsert={before,start,end,after:box.value};$('voiceEdit').hidden=false
+ }
+ current.onerror=r=>{if(current===voice)err(Error(({'not-allowed':'请在网站设置中允许麦克风，或打开今日简报查看自检。','no-speech':'没有听到声音，请再试一次。','network':'语音识别服务未连接，请检查网络。'})[r.error]||'语音输入未完成，请检查麦克风。'))}
  current.onend=()=>{if(current===voice){voice=null;$('mic').setAttribute('aria-pressed','false')}}
  try{current.start()}catch(e){current.onend();err(e)}
 }
-$('scope').onchange=()=>{epoch++;chat='';clearSession();chatList([]);cursor++;$('screen').removeAttribute('src');$('tip').textContent=''
+$('scope').onchange=()=>{drafts.clear();document.dispatchEvent(new Event('linze-scope'));epoch++;chat='';clearSession();chatList([]);cursor++;$('screen').removeAttribute('src');$('tip').textContent=''
  $('pin').checked=false;$('autoAI').checked=false;$('shareState').textContent=''
  for(const id of ['text','url','nodeName'])$(id).value=''
  available()
@@ -1035,10 +1061,12 @@ function fileLabel(){
 $('package').addEventListener('change',fileLabel)
 $('scope').addEventListener('change',fileLabel)
 
+const drafts=new Map()
 let chat='',uploadEvent='',fileBusy=false,fileRequest=''
 function chatList(rows){
+ document.dispatchEvent(new CustomEvent('linze-chats',{detail:rows}))
  const sel=$('chatSelect')
- const items=[{id:'',title:'默认会话'},...rows]
+ const items=[{id:'',title:'默认会话'},...rows].map(x=>drafts.has(x.id)?{...x,title:'草稿 · '+x.title}:x)
  if(sel.options.length!==items.length||items.some((x,i)=>sel.options[i].value!==x.id||sel.options[i].text!==x.title))
   sel.replaceChildren(...items.map(x=>new Option(x.title,x.id)))
  sel.value=chat
@@ -1048,21 +1076,35 @@ function chatList(rows){
 function resetFiles(){
  uploadEvent=''
  $('sourceFiles').value=$('fileQuestion').value=$('fileStatus').textContent=''
- clear('fileList')
+ clear('fileList');clear('staged')
  $('fileDesk').close()
 }
 function clearSession(){
- stopVoice();archive=[];waiting.clear();resetFiles()
+ clearUndo();stopVoice();archive=[];waiting.clear();resetFiles()
  $('goal').value=$('due').value='';$('goal').style.height=''
  $('when').hidden=true
  clear('feed');clear('recent')
 }
 async function chooseChat(id){
  if(id===chat)return
- if($('send').disabled||fileBusy||($('goal').value.trim()&&!confirm('切换会话将清空未发送的草稿，继续？'))){
+ if($('send').disabled||fileBusy){
+  $('chatSelect').value=chat;return err(Error('正在提交，请稍后再切换会话。'))
+ }
+ if(($('sourceFiles').files.length||$('fileQuestion').value||$('due').value)&&
+    !confirm('切换会话会清除待选附件、附件问题和定时设置，消息文字会暂存到本页。继续？')){
   $('chatSelect').value=chat;return
  }
- epoch++;chat=id;clearSession();await refresh()
+ const current=$('goal').value
+ if(current)drafts.set(chat,current)
+ else drafts.delete(chat)
+ epoch++;chat=id;clearSession()
+ const text=drafts.get(chat)||''
+ drafts.delete(chat)
+ if(text){
+  $('goal').value=text;$('goal').dispatchEvent(new Event('input'))
+ }
+ $('tip').textContent=current?'草稿已暂存在本页，刷新或切换空间后清除。':text?'已恢复本页草稿。':''
+ await refresh()
  $('feed').scrollTop=1e8
 }
 $('chatSelect').onchange=e=>chooseChat(e.target.value)

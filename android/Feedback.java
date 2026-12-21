@@ -3,6 +3,13 @@ package cn.linze.pilot;
 import java.net.URI;
 
 final class Feedback {
+ static boolean matches(String title,String query){
+  return title.toLowerCase(java.util.Locale.ROOT).contains(query.trim().toLowerCase(java.util.Locale.ROOT));
+ }
+ static String insert(String before,int start,int end,String words){
+  if(start<0||end<0||Math.max(start,end)>before.length())return before+words;
+  return before.substring(0,Math.min(start,end))+words+before.substring(Math.max(start,end));
+ }
  static String validate(String address,String code){
   if(!address.regionMatches(true,0,"https://",0,8))return "地址需以 https:// 开头";
   try{

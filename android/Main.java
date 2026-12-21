@@ -281,7 +281,14 @@ public class Main extends Activity {
   if(request==54){if(result==RESULT_OK)selected(data);return;}
   if(request==41 && result==RESULT_OK && data!=null && token!=null){
    java.util.ArrayList<String> words=data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
-   if(words!=null&&!words.isEmpty())entry.append(words.get(0));
+   if(words!=null&&!words.isEmpty()&&generation==dictationGeneration&&chat.equals(dictationChat)){
+    String before=entry.getText().toString(),wordsText=words.get(0);
+    int start=entry.getSelectionStart(),end=entry.getSelectionEnd();
+    entry.setText(Feedback.insert(before,start,end,wordsText));
+    int pos=Math.min(start,end);
+    entry.setSelection(Math.min(entry.length(),(pos<0?before.length():pos)+wordsText.length()));
+    entry.requestFocus();
+   }
   }
  }
  protected void onDestroy(){
@@ -402,6 +409,29 @@ public class Main extends Activity {
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(36),dp(4));lp.gravity=1;list.addView(handle,lp);
   label(list,name,20).setTypeface(null,1);
   wrap.setBackground(shape(BG,26));d.setContentView(wrap);d.setTitle(name);
+  if(options.getChildCount()>5||name.equals("切换会话")){
+   EditText search=new EditText(this);search.setSingleLine();search.setHint(name.equals("切换会话")?"查找会话":"查找操作");
+   search.setHintTextColor(MUTED);search.setTextColor(INK);search.setTextSize(16);
+   search.setBackground(shape(SOFT,14));search.setPadding(dp(14),0,dp(14),0);
+   list.addView(search,-1,dp(48));
+   TextView empty=label(list,"没有匹配的项目",14);empty.setTextColor(MUTED);empty.setVisibility(View.GONE);
+   search.addTextChangedListener(new android.text.TextWatcher(){
+    public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+    public void onTextChanged(CharSequence s,int a,int b,int c){}
+    public void afterTextChanged(android.text.Editable e){
+     int shown=0;
+     for(int n=list.indexOfChild(empty)+1;n<list.getChildCount();n++){
+      View row=list.getChildAt(n);
+      boolean visible=row instanceof Button?Feedback.matches(((Button)row).getText().toString(),e.toString()):e.length()==0;
+      row.setVisibility(visible?View.VISIBLE:View.GONE);
+      if(visible&&row instanceof Button)shown++;
+     }
+     empty.setVisibility(shown==0?View.VISIBLE:View.GONE);
+     wrap.scrollTo(0,0);
+    }
+   });
+   d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+  }
   for(int i=0;i<options.getChildCount();i++){
    Button original=(Button)options.getChildAt(i);
    String text=original.getText().toString();
@@ -415,7 +445,8 @@ public class Main extends Activity {
   Window w=d.getWindow();w.setBackgroundDrawableResource(android.R.color.transparent);w.setGravity(Gravity.BOTTOM);w.setDimAmount(.24f);
   d.show();w.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,dp(540)),-2);
  }
- String chat="";
+ String chat="",dictationChat="";
+ int dictationGeneration=-1;
  JSONArray chats;
  TextView chatTitle;
  boolean canSwitch(){
@@ -449,7 +480,17 @@ public class Main extends Activity {
   action(list,"默认会话",v->switchChat(""));
   for(int i=0;i<chats.length();i++){
    JSONObject row=chats.optJSONObject(i);
-   if(row!=null)action(list,row.optString("title"),v->switchChat(row.optString("id")));
+   if(row==null)continue;
+   String id=row.optString("id");
+   boolean pinned=row.optInt("pinned",0)==1;
+   if(id.equals(chat)&&row.has("pinned")){
+    action(list,pinned?"取消当前会话置顶":"置顶当前会话",v->{
+     if(syncing())return;
+     try{request("/control",new JSONObject().put("action","pinChat").put("chat",id).put("pinned",!pinned));}
+     catch(Exception e){notice("未能修改置顶状态");}
+    });
+   }
+   action(list,(pinned?"★  ":"")+row.optString("title")+(id.equals(chat)?" · 当前":""),v->switchChat(id));
   }
   sheet("切换会话",list);
  }
@@ -533,6 +574,7 @@ public class Main extends Activity {
    action(bar,"查看共享截图",v->{if(!syncing())request("/frame",new JSONObject());});
    action(bar,"停止所有任务",v->control("","stop","停止所有私人分区排队和运行中的任务？已发出的请求可能继续计费。"));
    action(audio,"语音输入",v->{
+    dictationChat=chat;dictationGeneration=generation;
     try{startActivityForResult(new android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
      .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,"free_form")
      .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
@@ -784,7 +826,10 @@ public class Main extends Activity {
       }
       else if(path.equals("/control")){
        if(body.optString("action").equals("chat"))switchChat(res.getString("id"));
-       else request("/history",new JSONObject());
+       else{
+        if(body.optString("action").equals("pinChat"))notice(res.getBoolean("pinned")?"已置顶会话":"已取消置顶");
+        request("/history",new JSONObject());
+       }
       }
       else if(path.equals("/send")){
        boolean sameUpload=body.optString("event").equals(uploadEvent);

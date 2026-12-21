@@ -70,7 +70,8 @@ def make_server(rt, desk, port=0):
                 return self.send_error(404)
             self.respond(
                 files("linze").joinpath("ui.html").read_text(encoding="utf8").replace(
-                    "</html>", files("linze").joinpath("overview.html").read_text(encoding="utf8")+"</html>"), True
+                    "</html>", "".join(files("linze").joinpath(name).read_text(encoding="utf8")
+                                      for name in ("overview.html","client.html"))+"</html>"), True
             )
 
         def forbidden(self):
@@ -146,6 +147,8 @@ def make_server(rt, desk, port=0):
                         "overview": lambda scope,query="": overview(rt,life,scope,query),
                         "state": rt.state,
                         "conversation": rt.conversation,
+                        "pin-chat": rt.pin_chat,
+                        "locate": rt.locate,
                         "files": rt.files,
                         "older": rt.older,
                         "models": rt.settings.call,

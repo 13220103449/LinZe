@@ -27,6 +27,37 @@ class Conversations(unittest.TestCase):
     def pair(self):
         return self.d.call("/pair","",dict(code=self.d.invite("private"),label="fixture"))["token"]
 
+    def test_pin_across_clients(self):
+        other = self.rt.conversation("private","第二个")["id"]
+        self.rt.pin_chat("private",self.chat,True)
+        self.rt.pin_chat("private",self.chat,True)
+        self.rt.conversation("private","会话改名",other)
+        listing = self.d.call("/history",self.key,{})["chats"]
+        self.assertTrue(listing[0]["pinned"])
+        self.assertEqual(listing[0]["id"],self.chat)
+        self.assertEqual(Runtime(self.db).state("private")["chats"],listing)
+        with self.assertRaises(ValueError):
+            self.rt.pin_chat("web",self.chat,False)
+        for invalid in ("", "missing"):
+            with self.assertRaises(ValueError):
+                self.rt.pin_chat("private",invalid,True)
+        with self.assertRaises(ValueError):
+            self.rt.pin_chat("private",self.chat,1)
+        self.d.call("/control",self.key,dict(action="pinChat",chat=self.chat,pinned=False))
+        self.assertEqual(self.rt.state("private")["chats"][0]["id"],other)
+
+    def test_jump(self):
+        first = self.rt.web_submit("private","旧记录",chat=self.chat)
+        second = self.rt.web_submit("private","中间",chat=self.chat)
+        for i in range(56):
+            self.rt.web_submit("private",str(i),chat=self.chat)
+        page = self.rt.locate("private",self.chat,second)
+        self.assertEqual([j["id"] for j in page["jobs"]],[second,first])
+        with self.assertRaises(ValueError):
+            self.rt.locate("private","",second)
+        with self.assertRaises(ValueError):
+            self.rt.locate("web",self.chat,second)
+
     def test_switch_and_replay(self):
         self.rt.web_submit("private","默认话题")
         self.rt.tick()

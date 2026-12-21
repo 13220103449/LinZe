@@ -1,5 +1,7 @@
 # 交付与验收
 
+客户端回归运行 tests/client_browser.py、tests/workspace_browser.py、tests/test_conversations.py 及 AndroidVoice.test_feedback。检查 320 像素宽度、旧记录定位、分区切换、取消置顶、附件移除、语音撤销和草稿隔离。[测试说明](docs/clients/README.md)
+
 [0.33.0a1](releases/v0.33.0a1/NOTES.md) 新增 tests/test_overview.py、test_snapshot.py、test_settings.py 的分工与连续升级测试，以及 tests/overview_browser.py、tests/snapshot_smoke.py。归档测试使用打包程序启动两个临时服务，验证恢复后暂停、资料库和会话检索。禁止在真实数据目录演练。
 
 [反馈 #4–#7 验收步骤和对照截图](docs/feedback/README.md) · 复测时使用临时数据库和合成内容，HTTP 失败与无效 JSON 由测试替身提供。

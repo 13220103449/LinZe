@@ -1,0 +1,210 @@
+<style>
+#rail{padding-inline:12px;background:var(--rail)}
+#rail>.brand{height:62px}
+#rail #jumpOpen{display:flex;gap:9px;align-items:center;padding:10px 12px;color:var(--muted);background:var(--bg);text-align:left;min-height:42px;box-shadow:0 2px 4px #132c2405}
+kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2px 6px;color:var(--muted);background:var(--rail)}
+#rail nav button{min-height:38px;padding:7px 13px;margin:2px 0}
+#rail nav button:nth-child(5):before,#rail nav button:nth-child(8):before{display:none}
+#rail nav:before,#rail .group,#jumpRows h3{display:block;margin:17px 12px 6px;color:var(--muted);letter-spacing:.08em;font-size:12px;font-weight:500}
+#rail nav:before{content:'工作空间'}
+#rail nav button:nth-child(5),#rail nav button:nth-child(8){margin-top:13px}
+#rail .group{margin-top:15px}
+#rail #favorites button{display:flex;align-items:center;gap:10px;width:100%;border:none;text-align:left;background:none;color:var(--fg);padding:7px 12px}
+#favorites button span,.jumpResult span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#favorites svg,.pin svg{width:17px;height:17px;color:var(--accent)}
+#rail #favorites button:hover,#rail #favorites button[aria-current=true]{background:var(--on)}
+#rail .foot{display:grid;gap:1px;padding-top:7px}#rail .foot button{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#mobileJump{display:none}
+#jump{width:min(610px,94vw);padding:0;overflow:hidden;border-radius:20px;box-shadow:0 20px 100px #071e2633}
+#jump .searchLine{display:flex;align-items:center;gap:8px;padding:12px 18px;border-bottom:1px solid var(--line);color:var(--accent)}
+#jump #jumpQuery{flex:1;width:0;background:none;color:var(--fg);padding:9px 0;border:none;outline:none;font-size:16px}
+#jumpRows{height:min(474px,57dvh);padding:2px 10px 14px;overflow:auto;overscroll-behavior:contain}
+#jumpRows>div{display:flex;gap:2px;border-radius:11px}
+#jumpRows button{display:flex;align-items:center;background:none;gap:12px;text-align:left;border:none;min-height:46px;font-size:15px;color:var(--fg)}
+#jumpRows .jumpResult{flex:1;min-width:0}
+#jumpRows .jumpResult svg{color:var(--muted)}
+#jumpRows .chosen,#jumpRows>div:hover{background:var(--on)}
+#jumpRows>div:hover~.chosen{background:none}
+#jumpRows .pin:hover{background:var(--chip)}
+#jumpRows .pin[aria-pressed=true] svg{fill:var(--accent)}
+#jumpRows small{margin-left:auto;white-space:nowrap;font-size:12px}
+#jump footer{display:flex;align-items:center;gap:15px;background:var(--rail);padding:12px 20px;font-size:12px;color:var(--muted)}
+#jump footer b{margin-left:auto;font-weight:500;color:var(--accent)}
+#voiceEdit{display:flex;align-items:center;color:var(--accent);gap:10px;font-size:13px;padding:4px 6px}
+#voiceEdit button{margin-left:auto;font-size:13px;background:var(--rail);padding:5px 12px}
+#feed article .reply{line-height:1.78}
+#feed article button{border-radius:8px}
+#feed summary:hover{color:var(--accent)}
+#feed article.highlight{background:var(--rail)}
+#feed article.highlight .reply{background:var(--bg)}
+.studio .heading{padding-bottom:17px;border-bottom:1px solid var(--line);margin-bottom:20px}
+.studio .card{border-color:var(--line);box-shadow:0 3px 12px #102c2707}
+.studio button:not(:disabled):active,#rail button:active{transform:translateY(1px)}
+.studio .heading .emblem{border-radius:14px}
+@media(max-width:800px){
+ #mobileJump{display:grid;color:var(--accent)}
+ #jump footer span{display:none}
+ #jump footer b{margin:0}
+ #jumpRows button{padding-inline:10px;min-height:48px}
+ #jumpRows small{font-size:11px}
+ #jump{margin-top:6dvh}
+ #rail kbd{display:none}
+ .studio .heading{padding-bottom:13px;margin-bottom:14px}
+}
+@media(max-width:365px){#mode{gap:0}#mobileJump,#settings,#menu{width:31px}header{padding:0 4px;gap:1px}#scope{max-width:84px}#haltAll{padding:5px}}
+@media(max-height:485px){#jump{margin:auto}#jumpRows{height:48dvh}#jump footer{display:none}}
+#talk.dragging:after{position:absolute;inset:10px;display:grid;place-items:center;content:'松开即可添加附件，确认后才上传';background:var(--rail);color:var(--accent);font-size:16px;text-align:center;border-radius:20px;border:2px dashed var(--accent);pointer-events:none}
+#staged>div{display:flex;align-items:center;gap:7px;border-bottom:1px solid var(--line);padding:6px 0}
+#staged span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+#staged button{padding:4px 9px}
+#fileDesk input::file-selector-button{font:inherit;background:var(--solid);color:white;border:0;border-radius:8px;padding:7px 12px;margin-right:10px;cursor:pointer}
+#fileDesk .stack input[type=file]{border:1px dashed var(--accent);padding:12px;font-size:13px}
+</style>
+<dialog id="jump" aria-label="快速前往">
+ <div class="searchLine"><svg class="glyph" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg>
+ <input id="jumpQuery" maxlength="128" autocomplete="off" placeholder="找会话、工作空间，或搜索消息" aria-label="快速查找">
+ <button id="jumpExit" class="icon" aria-label="关闭快速查找">×</button></div>
+ <div id="jumpRows"></div>
+ <footer><span>↑ ↓ 选择</span><span>Enter 打开</span><span>Esc 退出</span><b>只在当前空间查找</b></footer>
+</dialog>
+<script>
+;(()=>{
+ const files=$('sourceFiles'),talk=$('talk')
+ function setFiles(items){
+  const data=new DataTransfer()
+  for(const file of items)data.items.add(file)
+  files.files=data.files;files.dispatchEvent(new Event('change'))
+ }
+ files.addEventListener('change',()=>{
+  const staged=$('staged');staged.replaceChildren()
+  const items=Array.from(files.files)
+  for(const [i,f] of items.entries()){
+   const row=el('div'),remove=button('×',()=>{
+    if(!fileBusy)setFiles(items.filter((_,index)=>i!==index))
+   })
+   remove.setAttribute('aria-label','移除 '+f.name)
+   row.append(label('span',f.name),label('small',Math.ceil(f.size/1024)+' KB'),remove)
+   staged.append(row)
+  }
+ })
+ const canDrop=e=>!talk.hidden&&$('scope').value==='private'&&
+  (!document.querySelector('dialog[open]')||$('fileDesk').open)&&e.dataTransfer?.types.includes('Files')
+ window.addEventListener('dragover',e=>{
+  if(!e.dataTransfer?.types.includes('Files'))return
+  e.preventDefault()
+  talk.classList.toggle('dragging',canDrop(e)&&talk.contains(e.target)&&!$('fileDesk').open)
+ })
+ window.addEventListener('dragleave',e=>{if(!e.relatedTarget)talk.classList.remove('dragging')})
+ window.addEventListener('drop',e=>{
+  talk.classList.remove('dragging')
+  if(!e.dataTransfer?.types.includes('Files'))return
+  if(!talk.contains(e.target))return
+  e.preventDefault()
+  if(!canDrop(e)||fileBusy)return
+  const incoming=Array.from(e.dataTransfer.files)
+  if(!incoming.length)return
+  const combined=[...files.files,...incoming]
+  if(combined.length>8||combined.some(f=>f.size>8388608)||combined.reduce((a,f)=>a+f.size,0)>9430000){
+   const message='最多 8 个文件，单个不超过 8 MB，合计不超过约 9 MB。'
+   if($('fileDesk').open)$('fileStatus').textContent=message
+   else err(Error(message))
+   return
+  }
+  setFiles(combined)
+  if(!$('fileDesk').open)$('openFiles').click()
+  $('fileQuestion').focus()
+ })
+ const panel=$('jump'),input=$('jumpQuery'),list=$('jumpRows'),favorites=$('favorites')
+ const glass=panel.querySelector('svg')
+ const icon=d=>{const svg=glass.cloneNode(false),path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);svg.append(path);return svg}
+ const star=()=>icon('M12 3l2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3-4.6-4.5 6.3-.9Z')
+ const chatIcon=()=>icon('M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3V6a2 2 0 0 1 2-2')
+ let chats=[],pos=0,choices=[],saving=false
+ const label=(tag,str)=>{const n=el(tag);n.textContent=str;return n}
+ async function go(id){
+  panel.close()
+  try{await chooseChat(id);if(chat===id)tabs()[0].click()}catch(e){err(e)}
+ }
+ function sync(rows){
+  chats=rows
+  favorites.replaceChildren()
+  const pinned=rows.filter(x=>x.pinned)
+  if(!pinned.length)return
+  const head=label('div','置顶会话');head.className='group';favorites.append(head)
+  for(const x of pinned.slice(0,4)){
+   const b=button('',()=>go(x.id));b.title=x.title
+   b.setAttribute('aria-current',String(chat===x.id))
+   b.append(star(),label('span',x.title));favorites.append(b)
+  }
+  if(pinned.length>4)favorites.append(button('查看全部置顶',open))
+ }
+ document.addEventListener('linze-chats',e=>sync(e.detail))
+ document.addEventListener('linze-scope',()=>{panel.close();sync([])})
+ function select(n){
+  pos=(n+choices.length)%choices.length
+  choices.forEach((b,i)=>b.parentNode.classList.toggle('chosen',i===pos))
+  choices[pos]?.scrollIntoView({block:'nearest'})
+ }
+ async function pin(x){
+  if(saving)return
+  saving=true
+  try{
+   await api('pin-chat',{chat:x.id,pinned:!x.pinned})
+   await refresh()
+   if(panel.open){render();input.focus()}
+  }catch(e){panel.close();err(e)}finally{saving=false}
+ }
+ function render(){
+  const query=input.value.trim(),q=query.toLowerCase()
+  choices=[];list.replaceChildren()
+  let group=''
+  function add(section,title,symbol,act,note='',item=null){
+   if(section!==group){list.append(label('h3',section));group=section}
+   const row=el('div'),b=button('',act)
+   b.className='jumpResult';b.append(symbol,label('span',title))
+   if(note)b.append(label('small',note))
+   row.append(b);choices.push(b)
+   if(item){
+    const toggle=button('',()=>pin(item))
+    toggle.className='pin';toggle.title=item.pinned?'取消置顶':'置顶会话'
+    toggle.setAttribute('aria-label',toggle.title+' '+title)
+    toggle.setAttribute('aria-pressed',String(!!item.pinned))
+    toggle.append(star());row.append(toggle)
+   }
+   list.append(row)
+  }
+  const match=t=>t.toLowerCase().includes(q)
+  if(!q)add('常用','新会话',icon('M5 12h14M12 5v14'),()=>{panel.close();$('newChat').click()})
+  if(!q)add('常用','今日简报与搜索',glass.cloneNode(true),()=>{panel.close();$('briefOpen').click()})
+  for(const x of [{id:'',title:'默认会话'},...chats].sort((a,b)=>(b.pinned||0)-(a.pinned||0))){
+   if(match(x.title))add(x.pinned?'置顶会话':'会话',x.title,x.pinned?star():chatIcon(),()=>go(x.id),x.id===chat?'当前':drafts.has(x.id)?'草稿':x.updated?new Date(x.updated).toLocaleDateString('zh-CN',{month:'numeric',day:'numeric'}):'',x.id?x:null)
+  }
+  for(const b of tabs()){
+   if(match(b.textContent))add('工作空间',b.textContent,b.querySelector('svg').cloneNode(true),()=>{panel.close();b.click()})
+  }
+  if(q)add('查找内容','搜索「'+query+'」',glass.cloneNode(true),()=>{panel.close();$('briefOpen').click();$('needle').value=query;$('lookup').requestSubmit()})
+  list.scrollTop=0;select(0)
+ }
+ function open(){
+  document.body.classList.remove('open')
+  input.value='';panel.showModal();render();input.focus()
+ }
+ $('jumpOpen').prepend(glass.cloneNode(true))
+ $('mobileJump').append(glass.cloneNode(true))
+ $('mobileJump').onclick=$('jumpOpen').onclick=open
+ $('jumpExit').onclick=()=>panel.close()
+ panel.onclose=()=>{input.value='';list.replaceChildren();choices=[]}
+ input.oninput=render
+ input.onkeydown=e=>{
+  if(e.isComposing||e.keyCode===229)return
+  if(e.key==='Enter'){e.preventDefault();choices[pos]?.click()}
+  if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();select(pos+(e.key==='ArrowDown'?1:-1))}
+ }
+ document.addEventListener('keydown',e=>{
+  if(!e.isComposing&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'&&!e.altKey){
+   if(document.querySelector('dialog[open]')&&!panel.open)return
+   e.preventDefault();if(panel.open)panel.close();else open()
+  }
+ })
+})()
+</script>

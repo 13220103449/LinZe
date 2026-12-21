@@ -151,6 +151,8 @@ class Devices:
                 frame,self.frame=self.frame,None
                 return {"image":frame[1] if frame and frame[0]>time.monotonic() else ""}
             if path == "/control":
+                if data["action"]=="pinChat":
+                    return conversations.pin(c,"private",data["chat"],data["pinned"])
                 if data["action"]=="chat":
                     return conversations.save(c,"private",data["title"],data.get("chat",""))
                 job,op=data["job"],data["action"]

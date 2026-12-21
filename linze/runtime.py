@@ -165,6 +165,18 @@ class Runtime:
                 (ident,),
             )
 
+    def pin_chat(self,scope,chat,pinned):
+        with self.db.db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            return conversations.pin(c,scope,chat,pinned)
+
+    def locate(self,scope,chat,ident):
+        with self.db.db() as c:
+            c.execute("BEGIN")
+            jobs,more = history_page(c,scope,ident,size=49,chat=chat)
+            target = c.execute("SELECT * FROM jobs WHERE id=? AND scope=?",(ident,scope)).fetchone()
+            return dict(jobs=[dict(target),*jobs],older=more)
+
     def older(self, scope, cursor, chat=""):
         with self.db.db() as c:
             jobs, more = history_page(c,scope,cursor,chat=chat)
