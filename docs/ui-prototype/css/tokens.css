@@ -1,0 +1,210 @@
+/* ==========================================================================
+   LinZe 林泽 — Design System Tokens v1.0
+   8px Base Grid | Light & Dark Themes | Cross-Platform Production Tokens
+   ========================================================================== */
+
+:root {
+  /* Color Palette — Light Theme (Default) */
+  --bg-page: #FAFAFB;
+  --bg-surface: #FFFFFF;
+  --bg-surface-elevated: #FFFFFF;
+  --bg-subtle: #F1F3F5;
+  --bg-hover: #EBEEF2;
+  --bg-active: #E3E7ED;
+
+  --text-primary: #17181C;
+  --text-secondary: #5B606A;
+  --text-tertiary: #737780;
+  --text-muted: #9AA0AA;
+  --text-inverse: #FFFFFF;
+
+  --brand-primary: #326BFF;
+  --brand-primary-hover: #2458E6;
+  --brand-primary-active: #1C49CC;
+  --brand-soft: #EAF1FF;
+  --brand-soft-hover: #DCE8FF;
+  --brand-border: rgba(50, 107, 255, 0.22);
+
+  /* Semantic Colors */
+  --success: #20A675;
+  --success-soft: #E8F7F1;
+  --warning: #F59E0B;
+  --warning-soft: #FEF5E6;
+  --danger: #E5484D;
+  --danger-soft: #FDECEC;
+  --info: #326BFF;
+  --info-soft: #EAF1FF;
+
+  /* Chat Bubbles */
+  --bubble-user-bg: #326BFF;
+  --bubble-user-text: #FFFFFF;
+  --bubble-ai-bg: #FFFFFF;
+  --bubble-ai-border: #E8EBF0;
+  --bubble-ai-text: #17181C;
+
+  /* Borders & Dividers */
+  --border-light: #ECEDF0;
+  --border-default: #E2E5EB;
+  --border-strong: #CDD2DC;
+
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(16, 17, 20, 0.04);
+  --shadow-sm: 0 2px 8px rgba(16, 17, 20, 0.05);
+  --shadow-md: 0 6px 20px rgba(16, 17, 20, 0.08);
+  --shadow-lg: 0 16px 40px rgba(16, 17, 20, 0.12);
+  --shadow-float: 0 12px 32px rgba(16, 17, 20, 0.14), 0 0 0 1px rgba(16, 17, 20, 0.04);
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "MiSans", "Noto Sans SC", "Inter", "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Fira Code", Menlo, Consolas, monospace;
+  --font-num: "Inter", "SF Pro Display", -apple-system, "PingFang SC", sans-serif;
+
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 14px;
+  --text-md: 15px;
+  --text-lg: 17px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --text-3xl: 28px;
+
+  /* 8px Spacing Grid */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+
+  /* Radii (12px–24px Flexible System) */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-full: 9999px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 140ms;
+  --duration-base: 220ms;
+  --duration-slow: 340ms;
+
+  /* Touch Target */
+  --touch-min: 44px;
+}
+
+/* Dark Theme */
+[data-theme="dark"] {
+  --bg-page: #101114;
+  --bg-surface: #191B20;
+  --bg-surface-elevated: #23262D;
+  --bg-subtle: #23262D;
+  --bg-hover: #2A2E37;
+  --bg-active: #323742;
+
+  --text-primary: #F5F5F7;
+  --text-secondary: #C4C7CE;
+  --text-tertiary: #A1A1AA;
+  --text-muted: #71747E;
+  --text-inverse: #101114;
+
+  --brand-primary: #7197FF;
+  --brand-primary-hover: #87A7FF;
+  --brand-primary-active: #5A84F7;
+  --brand-soft: rgba(113, 151, 255, 0.14);
+  --brand-soft-hover: rgba(113, 151, 255, 0.22);
+  --brand-border: rgba(113, 151, 255, 0.28);
+
+  --success: #34D399;
+  --success-soft: rgba(52, 211, 153, 0.14);
+  --warning: #FBBF24;
+  --warning-soft: rgba(251, 191, 36, 0.14);
+  --danger: #F87171;
+  --danger-soft: rgba(248, 113, 113, 0.15);
+  --info: #7197FF;
+  --info-soft: rgba(113, 151, 255, 0.14);
+
+  --bubble-user-bg: #326BFF;
+  --bubble-user-text: #FFFFFF;
+  --bubble-ai-bg: #1F2229;
+  --bubble-ai-border: #2C303A;
+  --bubble-ai-text: #F5F5F7;
+
+  --border-light: #22252C;
+  --border-default: #2B2F39;
+  --border-strong: #3B404E;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.6);
+  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+/* Reduced Motion Support */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--font-sans);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  overflow-x: hidden;
+}
+
+button, input, textarea, select {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+.tabular-nums {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
