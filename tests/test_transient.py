@@ -36,6 +36,20 @@ class Transient(unittest.TestCase):
             self.assertEqual(charges, api.call_count)
             return api.call_count, json.loads(job[0])
 
+    def test_response_cleanup_failure(self):
+        for code, name, expected in ((429, "test:free", 2), (502, "test:free", 2),
+                                     (401, "test:free", 1), (503, "paid", 1)):
+            with self.subTest(code=code, name=name):
+                error = http(code)
+                with patch.object(error, "close", side_effect=AttributeError("file")) as close:
+                    count, result = self.run_case([error], name)
+                    close.assert_called_once_with()
+                self.assertEqual(count, expected)
+                if expected == 2:
+                    self.assertEqual(result["answer"], "收到")
+                else:
+                    self.assertEqual(result["status"], "failed")
+
     def test_recover(self):
         for error in (http(429),http(503),response("bad"),io.BytesIO(b"invalid")):
             count, result = self.run_case([error])

@@ -125,7 +125,11 @@ class Meter:
         except (json.JSONDecodeError, HTTPError) as exc:
             delay = 1
             if isinstance(exc, HTTPError):
-                exc.close()
+                # A broken response stream must not replace the original HTTP error.
+                try:
+                    exc.close()
+                except Exception:
+                    pass
                 if exc.code != 429 and not 500 <= exc.code < 600:
                     raise
                 wait = (exc.headers or {}).get("Retry-After")

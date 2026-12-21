@@ -27,6 +27,16 @@ jobs:
         with:
           name: linze-portable
           path: linze.pyz
+  transient:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10.4"
+      - run: python -m unittest discover -s tests -p test_transient.py -v
   integrations:
     runs-on: ubuntu-latest
     steps:
