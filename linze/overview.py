@@ -37,7 +37,9 @@ def daily(rt,scope,ident):
         review = sum(counts[k] for k in ("failed","paused","interrupted","needs_review","held"))
         pending = sum(counts[k] for k in ("working","queued","waiting_node","dispatched"))
         active = c.execute("SELECT count(*) FROM plans WHERE scope=? AND stage NOT IN ('等待','归档')",(scope,)).fetchone()[0]
-    return (f"截至 {datetime.now():%m月%d日 %H:%M}，当前空间有 {pending} 项进行中，"
+    # Windows Python 3.10 may reject non-ASCII strftime patterns.
+    local = datetime.now()
+    return (f"截至 {local.month:02d}月{local.day:02d}日 {local.hour:02d}:{local.minute:02d}，当前空间有 {pending} 项进行中，"
             f"{review} 项需关注，{active} 个想法可以推进。打开网页「今日简报与搜索」查看详情。")
 
 

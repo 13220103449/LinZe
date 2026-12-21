@@ -65,6 +65,7 @@ class Overview(unittest.TestCase):
         self.rt.tick()
         row = self.rt.state("private")["jobs"][0]
         self.assertIn("需关注",json.loads(row["result"])["answer"])
+        self.assertRegex(json.loads(row["result"])["answer"],r"截至 [0-9]{2}月[0-9]{2}日 [0-9]{2}:[0-9]{2}")
 
     def test_handoff(self):
         chat = self.rt.conversation("private","设计")["id"]
