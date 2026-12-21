@@ -7,3 +7,4 @@ build.py text eol=lf
 *.png binary
 
 *.webp binary
+scripts/Start-LinZe.cmd text eol=crlf

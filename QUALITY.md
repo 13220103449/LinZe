@@ -1,5 +1,7 @@
 # 交付与验收
 
+[0.33.0a2](releases/v0.33.0a2/NOTES.md) 发布前在三平台检查、Ubuntu 22.04 重试专项、浏览器和集成测试通过后，逐字节核对服务端归档。Windows 便携包从相同提交构建，发行附件另附双包校验和。
+
 tests/team_browser.py 检查内嵌头像解码、三栏进度和移动导航。tests/workspace_browser.py 用隔离画面验证工作现场在独立页与侧栏之间切换。tests/test_build.py 比对 WebP 二进制资源与 Android 头像。Android 另需实测桌面快捷组件、通话、横屏和大字体。
 
 tests/team_browser.py 在 320、390、1440 像素宽度下验证林泽置顶、处理到验收、离线预演、会话隔离、草稿保留、转义显示、切换分区及黑白主题背景。使用本机任务队列和合成模型回调。
