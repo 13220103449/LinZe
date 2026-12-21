@@ -12,6 +12,10 @@
 <service android:name="cn.linze.pilot.Updates" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>
 <service android:name="cn.linze.pilot.Live" android:exported="false" android:foregroundServiceType="dataSync"/>
 <service android:name="cn.linze.pilot.Call" android:exported="false" android:foregroundServiceType="microphone|mediaPlayback"/>
+<receiver android:name="cn.linze.pilot.HomeWidget" android:exported="false" android:label="林泽快捷入口">
+<intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+<meta-data android:name="android.appwidget.provider" android:resource="@xml/linze_widget"/>
+</receiver>
 <activity android:launchMode="singleTop" android:name="cn.linze.pilot.Main" android:exported="true" android:windowSoftInputMode="adjustResize">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
 </activity></application></manifest>

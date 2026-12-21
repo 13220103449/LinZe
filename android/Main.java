@@ -146,7 +146,7 @@ public class Main extends Activity {
   TextView time=label(root,"林泽",16);time.setGravity(17);
   LinearLayout center=new LinearLayout(this);center.setOrientation(1);center.setGravity(17);
   root.addView(center,new LinearLayout.LayoutParams(-1,0,1));
-  Mark mark=new Mark();center.addView(mark,dp(90),dp(90));
+  center.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);center.setPadding(0,0,0,dp(22));
   TextView phase=label(center,"正在连接",22);phase.setGravity(17);phase.setTypeface(null,1);
   TextView sub=label(center,"",16);sub.setMaxLines(5);sub.setEllipsize(android.text.TextUtils.TruncateAt.END);sub.setGravity(17);
   TextView hint=label(root,"说「交给团队」安排任务 · 说「挂断」结束",13);hint.setTextColor(MUTED);hint.setGravity(17);
@@ -155,7 +155,12 @@ public class Main extends Activity {
   Button cut=pill(controls,"打断",v->{Call c=Call.active;if(c!=null)c.interrupt();});
   Button end=pill(controls,"挂断",v->{stopService(new android.content.Intent(this,Call.class));stopTalk();});
   style(end,0xffcc3045,-1);
-  d.setContentView(root);d.setOnCancelListener(v->stopTalk());d.show();
+  FrameLayout backdrop=new FrameLayout(this);
+  ImageView scene=new ImageView(this);scene.setImageResource(picture("call_scene"));
+  scene.setScaleType(ImageView.ScaleType.CENTER_CROP);backdrop.addView(scene,-1,-1);
+  root.setBackgroundColor(0x94000000);backdrop.addView(root,-1,-1);
+  for(TextView line:new TextView[]{time,phase,sub,hint})line.setTextColor(-1);
+  d.setContentView(backdrop);d.setOnCancelListener(v->stopTalk());d.show();
   long opened=SystemClock.elapsedRealtime();
   timer.post(new Runnable(){public void run(){
    if(!d.isShowing()||isDestroyed())return;
@@ -170,7 +175,7 @@ public class Main extends Activity {
     time.setText(String.format(java.util.Locale.ROOT,"林泽   %02d:%02d",seconds/60,seconds%60));
     phase.setText(c.state);sub.setText(c.caption);pause.setText(c.paused?"继续":"暂停");
     cut.setEnabled(!c.paused&&c.ready);cut.setAlpha(cut.isEnabled()?1f:.4f);
-    float scale=c.paused?1f:1f+.04f*(float)Math.sin(now/320.0);mark.setScaleX(scale);mark.setScaleY(scale);
+
    }
    timer.postDelayed(this,160);
   }});
@@ -301,7 +306,7 @@ public class Main extends Activity {
   dark=(getResources().getConfiguration().uiMode&0x30)==0x20;
   if(dark){
    setTheme(android.R.style.Theme_Material_NoActionBar);
-   INK=0xffeef8f3;IRIS=0xff65d9ab;SOFT=0xff203630;BG=0xff111d19;MUTED=0xffabc1b9;
+   INK=0xfff5f6fa;IRIS=0xff90adff;SOFT=0xff20242e;BG=0xff101114;MUTED=0xffb5bac7;
   }
   super.onCreate(b);
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
@@ -325,10 +330,22 @@ public class Main extends Activity {
   getWindow().getDecorView().setSystemUiVisibility(dark?0:8208);
   setContentView(page);screen();
   if(token!=null)recover(false);
+  if(b==null)openWidget(getIntent());
+ }
+ LinearLayout widgetTools,widgetSettings;
+ protected void onNewIntent(android.content.Intent intent){
+  super.onNewIntent(intent);openWidget(intent);
+ }
+ void openWidget(android.content.Intent intent){
+  if(token==null||intent==null||Call.active!=null||widgetTools==null)return;
+  String action=intent.getAction(),prefix=getPackageName()+".widget.";
+  if((prefix+"chat").equals(action))entry.requestFocus();
+  else if((prefix+"tools").equals(action))sheet("工作台",widgetTools);
+  else if((prefix+"profile").equals(action))profile(widgetSettings);
  }
  protected void onResume(){super.onResume();visible=true;timer.post(poll);if(Call.active!=null)showCall();}
  protected void onPause(){if(panel!=null)panel.dismiss();if(voice!=null)voice.stop();visible=false;timer.removeCallbacks(poll);super.onPause();}
- int INK=0xff172822,IRIS=0xff087259,SOFT=0xffedf5f1,BG=0xffffffff,MUTED=0xff546961;
+ int INK=0xff17181c,IRIS=0xff1e54e5,SOFT=0xffebeef4,BG=0xfffafafb,MUTED=0xff5a5e67;
  boolean dark;
  android.graphics.drawable.GradientDrawable shape(int color,int radius){
   android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
@@ -336,25 +353,46 @@ public class Main extends Activity {
  }
  void style(Button b,int bg,int fg){
   b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setAllCaps(false);b.setStateListAnimator(null);b.setTextSize(15);b.setTextColor(fg);
-  b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x332db889),shape(bg,24),null));
+  b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33326bff),shape(bg,24),null));
   b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(12),0,dp(12),0);
  }
  Button pill(LinearLayout row,String title,View.OnClickListener fn){
   Button b=new Button(this);style(b,SOFT,IRIS);b.setText(title);b.setOnClickListener(fn);
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));lp.setMargins(dp(3),dp(4),dp(3),dp(4));row.addView(b,lp);return b;
  }
- class Mark extends View {
-  Mark(){super(Main.this);}
-  protected void onDraw(android.graphics.Canvas c){
-   float u=getWidth()/100f;c.scale(u,u);
-   android.graphics.Paint p=new android.graphics.Paint(3);
-   p.setShader(new android.graphics.LinearGradient(24,9,71,92,new int[]{0xff48bd91,0xff138464,0xff075c49},null,android.graphics.Shader.TileMode.CLAMP));
-   c.drawCircle(50,50,44,p);
-   p.setShader(new android.graphics.RadialGradient(34,22,55,0xbaffffff,0x00ffffff,android.graphics.Shader.TileMode.CLAMP));
-   c.drawCircle(50,50,44,p);
-   p.setShader(null);p.setColor(0xffffffff);
-   c.drawRoundRect(34,38,42,59,4,4,p);c.drawRoundRect(58,38,66,59,4,4,p);
+ int picture(String name){
+  return getResources().getIdentifier(name,"drawable",getPackageName());
+ }
+ class Mark extends ImageView {
+  Mark(){
+   super(Main.this);setImageResource(picture("portrait"));
+   setScaleType(ScaleType.CENTER_CROP);
+   setBackground(shape(SOFT,100));setClipToOutline(true);
+   setContentDescription("林泽");
   }
+ }
+ void dockButton(LinearLayout row,String name,View.OnClickListener action){
+  Button b=new Button(this);style(b,0,name.equals("对话")?IRIS:MUTED);
+  b.setPadding(0,0,0,0);b.setTextSize(14);b.setText(name);b.setOnClickListener(action);
+  row.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));
+ }
+ void profile(LinearLayout settings){
+  android.app.Dialog d=new android.app.Dialog(this);
+  d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+  ScrollView scroll=new ScrollView(this);
+  LinearLayout content=new LinearLayout(this);content.setOrientation(1);
+  content.setBackgroundColor(BG);scroll.addView(content);
+  ImageView cover=new ImageView(this);cover.setImageResource(picture("campus"));
+  cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+  content.addView(cover,-1,dp(180));
+  label(content,"林泽  LinZe",22).setTypeface(null,1);
+  label(content,"当前会话 · "+chatTitle.getText(),15);
+  LinearLayout links=new LinearLayout(this);content.addView(links);
+  dockButton(links,"切换会话",v->{d.dismiss();selectChat();});
+  dockButton(links,"团队进度",v->{d.dismiss();sendText("团队进度");});
+  dockButton(links,"设置",v->{d.dismiss();sheet("设置",settings);});
+  d.setContentView(scroll);d.show();
+  d.getWindow().setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,dp(480)),-2);
  }
  class Icon extends Button {
   String kind;
@@ -374,7 +412,7 @@ public class Main extends Activity {
      p.setStyle(android.graphics.Paint.Style.STROKE);
      c.drawRoundRect(-4,-10,4,3,4,4,p);c.drawArc(-8,-8,8,7,0,180,false,p);c.drawLine(0,7,0,10,p);break;
     default:
-     c.drawCircle(0,0,20,p);p.setColor(-1);
+     p.setColor(0xff1e54e5);c.drawCircle(0,0,20,p);p.setColor(-1);
      if(kind.equals("send")){
       c.drawLine(0,8,0,-8,p);c.drawLine(-7,-1,0,-8,p);c.drawLine(7,-1,0,-8,p);
      }else if(Call.active!=null)c.drawRoundRect(-6,-6,6,6,2,2,p);
@@ -394,10 +432,10 @@ public class Main extends Activity {
   v.setTextIsSelectable(true);v.setPadding(dp(15),dp(11),dp(15),dp(11));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
   lp.gravity=mine?Gravity.END:Gravity.START;lp.setMargins(mine?dp(36):0,dp(8),mine?0:dp(12),dp(8));
-  if(mine){v.setBackground(shape(IRIS,16));v.setTextColor(BG);}
+  if(mine){v.setBackground(shape(0xff1e54e5,19));v.setTextColor(-1);}
   else{
-   LinearLayout id=new LinearLayout(this);id.setGravity(16);feed.addView(id);id.addView(new Mark(),dp(26),dp(26));
-   label(id,"林泽",14).setTypeface(null,1);v.setBackground(shape(SOFT,16));
+   LinearLayout id=new LinearLayout(this);id.setGravity(16);feed.addView(id);id.addView(new Mark(),dp(32),dp(32));
+   label(id,"林泽",14).setTypeface(null,1);v.setBackground(shape(dark?SOFT:0xffffffff,19));
   }
   feed.addView(v,lp);
  }
@@ -495,7 +533,7 @@ public class Main extends Activity {
   sheet("切换会话",list);
  }
  void screen(){
-  chat="";chats=null;
+  widgetTools=widgetSettings=null;chat="";chats=null;
   browsing=false;
   files=new JSONArray();loading=uploading=supports=online=false;uploadEvent="";page.removeAllViews();last="";
   if(token==null){
@@ -519,7 +557,10 @@ public class Main extends Activity {
    LinearLayout bar=new LinearLayout(this),audio=new LinearLayout(this),top=new LinearLayout(this);
    bar.setOrientation(1);audio.setOrientation(1);top.setGravity(16);page.addView(top);
    LinearLayout settings=new LinearLayout(this);settings.setOrientation(1);
+   widgetTools=bar;widgetSettings=settings;
    new Icon(top,"menu","工作台",v->sheet("工作台",bar));
+   Mark portrait=new Mark();top.addView(portrait,dp(48),dp(48));
+   portrait.setPadding(dp(5),dp(5),dp(5),dp(5));portrait.setOnClickListener(v->profile(settings));portrait.setContentDescription("林泽主页");
    TextView name=label(top,"林泽",17);name.setGravity(17);name.setTypeface(null,1);name.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
    chatTitle=name;name.setSingleLine();name.setEllipsize(android.text.TextUtils.TruncateAt.END);
    name.setOnClickListener(v->selectChat());
@@ -559,6 +600,11 @@ public class Main extends Activity {
     public void onTextChanged(CharSequence s,int a,int b,int c){}
     public void afterTextChanged(android.text.Editable e){refreshVoice();}
    });
+   LinearLayout dock=new LinearLayout(this);page.addView(dock,-1,-2);
+   dockButton(dock,"对话",v->scroll.fullScroll(View.FOCUS_DOWN));
+   dockButton(dock,"今天",v->sendText("今日简报"));
+   dockButton(dock,"工作台",v->sheet("工作台",bar));
+   dockButton(dock,"我的",v->profile(settings));
    action(bar,"语音与朗读",v->sheet("语音设置",audio));
    action(settings,"通话音色和语速",v->voiceOptions());
    action(settings,"查看未确认发送",v->recover(true));

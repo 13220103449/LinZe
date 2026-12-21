@@ -298,6 +298,7 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
  function paint(data){
   latest=data
   history=collect(data)
+  document.dispatchEvent(new CustomEvent("linze-activity",{detail:history}))
   for(const {id,b,badge,preview,hint} of rows){
    const item=history.find(x=>x.id===id&&x.active)||history.find(x=>x.id===id)
    const pinned=id==='linze'
@@ -362,6 +363,7 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
   target='';paint(null)
  })
  document.addEventListener('linze-team',e=>paint(e.detail))
+ document.addEventListener('linze-activity-request',()=>paint(latest))
  paint(state)
 })()
 </script>

@@ -1,0 +1,16 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_surface" android:gravity="center_vertical"
+    android:orientation="horizontal" android:padding="12dp">
+    <ImageView android:layout_width="48dp" android:layout_height="48dp"
+        android:src="@drawable/portrait" android:contentDescription="林泽"/>
+    <TextView android:id="@+id/chat" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:text="找林泽" android:textColor="#1E54E5"
+        android:textSize="16sp" android:textStyle="bold" android:gravity="center" />
+    <TextView android:id="@+id/tools" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:text="工作台" android:textColor="#17181C"
+        android:textSize="15sp" android:gravity="center" />
+    <TextView android:id="@+id/profile" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="match_parent" android:text="我的" android:textColor="#17181C"
+        android:textSize="15sp" android:gravity="center" />
+</LinearLayout>

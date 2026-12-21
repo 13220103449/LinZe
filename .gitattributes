@@ -5,3 +5,5 @@ build.py text eol=lf
 *.pyz binary
 *.apk binary
 *.png binary
+
+*.webp binary

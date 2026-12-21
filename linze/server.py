@@ -1,4 +1,5 @@
 import argparse
+import base64
 import json
 import os
 import secrets
@@ -71,7 +72,8 @@ def make_server(rt, desk, port=0):
             self.respond(
                 files("linze").joinpath("ui.html").read_text(encoding="utf8").replace(
                     "</html>", "".join(files("linze").joinpath(name).read_text(encoding="utf8")
-                                      for name in ("overview.html","client.html"))+"</html>"), True
+                                      for name in ("overview.html","client.html","design.html"))+"</html>").replace(
+                    "__LINZE_PORTRAIT__", base64.b64encode(files("linze").joinpath("avatar.webp").read_bytes()).decode("ascii")), True
             )
 
         def forbidden(self):

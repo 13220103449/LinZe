@@ -15,6 +15,9 @@ class Archive(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)/"linze"
             folder.mkdir()
+            avatar = (root/"linze/avatar.webp").read_bytes()
+            self.assertEqual(avatar,(root/"android/res/drawable-nodpi/portrait.webp").read_bytes())
+            (folder/"avatar.webp").write_bytes(avatar)
             builds = []
             for ending in (b"\n",b"\r\n"):
                 for name,body in files.items():
@@ -23,7 +26,8 @@ class Archive(unittest.TestCase):
                 archive = Path(tmp)/"linze.pyz"
                 with zipfile.ZipFile(archive) as bundle:
                     self.assertIsNone(bundle.testzip())
-                    self.assertEqual(set(bundle.namelist()),{"__main__.py"}|{"linze/"+n for n in files})
+                    self.assertEqual(set(bundle.namelist()),{"__main__.py","linze/avatar.webp"}|{"linze/"+n for n in files})
+                    self.assertEqual(bundle.read("linze/avatar.webp"),avatar)
                     for name,body in files.items():
                         self.assertEqual(bundle.read("linze/"+name),body,name)
                 builds.append(archive.read_bytes())

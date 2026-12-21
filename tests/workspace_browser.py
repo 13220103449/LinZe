@@ -91,6 +91,16 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 page.click("#items8 button")
                 assert page.input_value("#topic8")=="测试项目"
                 inspect("edit")
+                if width>=981:
+                    nav(0)
+                    page.click("#panelToggle")
+                    page.click("#panelWork")
+                    page.click("#panelBody #view")
+                    page.wait_for_selector("#panelBody #screen[src]")
+                    assert page.is_visible("#talk")
+                    inspect("split workbench")
+                    page.click("#closePanel")
+                    assert not page.is_visible("#screen")
                 nav(3)
                 page.click("#view")
                 page.wait_for_selector("#screen[src]")

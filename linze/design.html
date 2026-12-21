@@ -1,0 +1,267 @@
+<style>
+:root{--accent:#1e54e5;--on:#eaf1ff;--solid:#1e54e5;--canvas:#f7f7f7;--card:#fff;--ink:#17181c;--dim:#60636d}
+:root.dark{--accent:#90acff;--on:#1a2b5c;--solid:#2557d7;--canvas:#101010;--card:#1c1c1c;--ink:#f5f6fa;--dim:#b1b4bd}
+body{background:var(--canvas);color:var(--ink)}
+#rail,#rail .foot,#bots button:first-child{background:var(--bg)}
+#rail #jumpOpen,#rail .railAction,#rail #spaces summary{display:flex;align-items:center;gap:12px;text-align:left;min-height:43px;margin:0;width:100%;background:transparent;padding:8px 13px;font-size:14px;border:none;border-radius:12px;color:var(--ink);box-shadow:none}
+#rail .railAction:hover,#rail #jumpOpen:hover,#rail #spaces summary:hover{background:var(--chip)}
+#rail #composeNew{background:var(--on);color:var(--accent);margin-bottom:5px;font-weight:600}
+#rail .railAction svg,#rail summary svg,#jumpOpen svg{width:19px;height:19px;color:inherit}
+#rail .brand{height:72px}
+#rail .brand .mark,#feed .author .mark,.headPhoto,#bots [data-bot=linze] .botIcon{background:var(--photo) center/cover;border-radius:50%;height:36px;width:36px;flex:none}
+#rail .brand svg:not(button svg),#feed .mark svg,#bots [data-bot=linze] svg{display:none}
+#teamLabel{margin:19px 12px 6px;color:var(--muted);font-size:12px;font-weight:600}
+#bots button{padding:9px 11px;min-height:58px}
+#bots .botIcon{width:36px;height:36px;border-radius:12px}
+#bots button[aria-current=true] .botText,#bots button[aria-current=true] small,#bots button[aria-current=true] .botState{color:var(--accent)}
+.botText{font-size:14px}
+#rail #spaces{position:relative}
+#rail #spaces nav{bottom:auto;top:100%;max-height:min(430px,calc(100dvh - 250px));z-index:4}
+#rail .foot{display:flex;gap:0}
+#rail .foot button{font-size:14px;gap:9px}
+#rail .foot #prefs{flex:1}
+#rail .foot #theme{width:42px;flex:none;padding:8px;justify-content:center}
+header{background:var(--canvas);border:0;gap:10px}
+#scope{background:transparent;font-size:14px}
+#chatBar select,#chatBar button{border:none;background:transparent}
+#chatBar select{font-weight:600}
+#chatBar button{color:var(--dim)}
+#portrait{width:100px;height:100px;border-radius:50%;margin:0 auto 16px;display:block}
+#welcome h1{font-size:25px;font-weight:600}
+#feed article .mine{color:white;background:var(--solid);border-radius:19px 19px 5px 19px;padding:11px 17px;line-height:1.7}
+#feed .author{margin-bottom:4px;font-size:14px}
+#feed .author .mark{width:34px;height:34px}
+#feed article .reply,.dark #feed article .reply{margin-left:43px;padding:0 0 4px;background:transparent;color:var(--fg);line-height:1.75}
+#feed article .reply+button,#feed article details{margin-left:37px}
+#feed article button,#feed article summary{font-size:12px}
+#composer,.dark #composer{background:var(--card);border:1px solid var(--line);box-shadow:0 6px 24px #00000008;padding:13px 16px;border-radius:24px}
+#composer:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--on)}
+#goal{min-height:48px}
+#send,.dark #send,.dark .primary{color:white}
+.dark .mark{color:white}
+#strategy,#more{background:var(--rail);border:none}
+#panelToggle,#voiceTop{display:inline-flex;align-items:center;gap:7px;background:var(--card);border:0;padding:8px 12px;border-radius:24px;font-size:13px}
+#voiceTop{color:var(--accent);background:var(--on)}
+#workPanel{min-width:0;grid-area:1/3/4/4;padding:20px;background:var(--bg);overflow:auto}
+#workPanel #panelBody>section{padding:0;overflow:visible}
+#panelBody .heading{margin-top:12px;flex-wrap:wrap}
+#panelBody .studio .card{padding:12px}
+#panelBody .row input{flex-basis:130px}
+#panelBody .studio h2{font-size:19px}
+#panelBody .viewport{margin:10px 0}
+#workPanel .row strong{font-size:18px;margin-right:auto}
+#workPanel article{background:var(--canvas);border:none;box-shadow:none;white-space:pre-wrap}
+#workPanel p{margin:8px 0;line-height:1.7}
+#workPanel summary{color:var(--accent);font-size:14px}
+#workPanel .panelLink{width:100%;margin:6px 0;text-align:left;border:none;background:var(--on);color:var(--accent)}
+#dock{display:none}
+@media(min-width:801px){
+ body:not(.collapsed){grid-template-columns:clamp(248px,20vw,290px) minmax(0,1fr)}
+ body.panelOn:not(.collapsed){grid-template-columns:clamp(220px,19vw,270px) minmax(0,1fr) clamp(290px,29vw,510px)}
+ body.panelOn.collapsed{grid-template-columns:0 minmax(0,1fr) minmax(310px,32vw)}
+ body.panelOn #talk{padding-inline:max(16px,(100% - 760px)/2)}
+ body.panelOn header{padding-inline:12px}
+ body.panelOn #mode{font-size:0;gap:0}
+ body.panelOn #mode:before{content:"预演";font-size:12px;color:var(--accent);background:var(--on);padding:3px 7px;width:auto;height:auto;border-radius:8px}
+ body.panelOn #mode.live:before{content:"在线";background:var(--on)}
+ body.panelOn #panelToggle{display:none}
+ body.panelOn #chatBar button,body.panelOn #chatBar select{padding-inline:6px}
+ #talk:not(.empty) #composer{margin-top:10px}
+}
+@media(max-width:1130px){
+ #voiceTop span,#panelToggle span{display:none}
+ #voiceTop,#panelToggle{width:38px;height:38px;justify-content:center;padding:0}
+ header{gap:5px;padding-inline:10px}
+}
+@media(min-width:981px) and (max-width:1220px){
+ body.panelOn #voiceTop,body.panelOn .headPhoto,body.panelOn #headName{display:none}
+ body.panelOn #chatBar select{flex:1}
+ body.panelOn #chatBar{gap:2px}
+ body.panelOn header{gap:3px;padding-inline:6px}
+ body.panelOn #scope{max-width:98px;font-size:13px}
+ body.panelOn #composer{padding:10px}
+ body.panelOn .tools{gap:2px}
+ body.panelOn #strategy{max-width:78px}
+}
+@media(max-width:980px){
+ #panelToggle,#voiceTop,.headPhoto,#headName{display:none}
+}
+@media(max-width:800px){
+ #dock{display:flex;grid-area:4/2;align-items:center;padding:3px 6px max(4px,env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+ #dock button{display:grid;justify-items:center;align-content:center;gap:2px;flex:1;min-height:48px;font-size:11px;background:none;border:none;padding:0;color:var(--dim)}
+ #dock button[aria-current=true]{color:var(--accent);font-weight:600}
+ body{grid-template-rows:54px auto minmax(0,1fr) auto}
+ #rail{z-index:6}
+ #portrait{width:80px;height:80px}
+ #welcome h1{font-size:22px}
+ #talk{padding-bottom:10px}
+ #talk.empty{padding-bottom:14px}
+ #composer,.dark #composer{padding:9px 10px}
+ #goal{min-height:40px}
+ .tools{margin-top:0;gap:2px}
+ .tools .icon,#send{height:44px;width:44px}
+ #feed article .reply{margin-left:0}
+ #feed article .reply+button,#feed article details{margin-left:0}
+ #feed article .reply,.dark #feed article .reply{background:var(--card);padding:12px 15px;border-radius:5px 19px 19px 19px;margin-left:0}
+ #chatBar{padding:4px 0}
+ #chatBar button,#chatBar select{min-height:40px}
+ #talk:focus-within #goal{max-height:22dvh}
+}
+@media(min-width:380px) and (max-width:800px){
+ .headPhoto{display:block;width:29px;height:29px}
+ header{padding-inline:5px;gap:3px}
+}
+@media(max-height:580px){#dock,#portrait{display:none}}
+@media(max-width:365px){.tools .icon,#send{width:40px}#strategy{max-width:65px}}
+#personalHub{padding:0;overflow:auto}
+ #personalHub .profileTop{display:flex;gap:14px;align-items:center;padding:24px 22px;background:var(--canvas)}
+ #personalHub .headPhoto{display:block;height:68px;width:68px}
+ #personalHub h2{margin:0;font-size:21px}
+ #hubMode{display:block;text-wrap:balance}
+ #personalHub .profileTop button{align-self:flex-start;margin-left:auto}
+ #personalHub .personalLinks{padding:12px}
+ #personalHub .personalLinks button{display:flex;align-items:center;text-align:left;gap:14px;border:0;background:none;width:100%;min-height:56px;padding-inline:15px}
+ #personalHub .personalLinks button:hover{background:var(--canvas)}
+ #personalHub .personalLinks button:after{content:'›';margin-left:auto;color:var(--muted);font-size:21px}
+ #personalHub .glyph{color:var(--accent)}
+ #panelCards article:has(details[open]){overflow-wrap:anywhere}
+ @media(max-width:800px){
+  #personalHub{width:100%;max-width:none;margin:auto 0 0;border:0;border-radius:24px 24px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+ }
+</style>
+<dialog id="personalHub" aria-labelledby="hubTitle">
+ <div class="profileTop"><span class="headPhoto"></span><div><h2 id="hubTitle">林泽</h2><small id="hubMode"></small></div><button class="icon" aria-label="关闭个人主页" id="closeHub">×</button></div>
+ <div class="personalLinks" id="personalLinks"></div>
+</dialog>
+<div id="workPanel" hidden>
+ <div class="row"><strong>工作面板</strong><button id="closePanel" class="icon" aria-label="关闭工作面板">×</button></div>
+ <div id="panelTasks"><p><small>当前会话 · 最近 50 条消息</small></p>
+ <div id="panelCards"></div>
+ </div><button class="panelLink" id="panelWork">并排查看工作现场</button>
+ <div id="panelBody"></div>
+ <button class="panelLink" id="panelFiles">查看会话附件 ↗</button>
+</div>
+<div id="dock" role="navigation" aria-label="底部导航"></div>
+<script>
+;(()=>{
+ const rail=$('rail'),team=$('teamLabel'),spaces=$('spaces'),panel=$('workPanel')
+ const wide=matchMedia('(min-width:981px)')
+ const text=(tag,value)=>{const n=el(tag);n.textContent=value;return n}
+ const paths={
+  new:'M12 4v16M4 12h16',today:'M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 15h4',
+  chat:'M4 4h16v13H9l-5 4zM8 9h8m-8 4h5',tools:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  me:'M4 21a8 7 0 0 1 16 0M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0',files:'M3 5h7l2 2h9v13H3zM4 11h16',
+  panel:'M3 4h18v16H3zM14 4v16',voice:'M6 3l4 4-2 3q2 4 6 6l3-2 4 4-2 3C10 21 3 14 3 5z'
+ }
+ function action(id,title,icon,run){
+  const b=button('',run);b.id=id;b.className='railAction';b.setAttribute('aria-label',title);b.title=title
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('class','glyph')
+  const path=document.createElementNS(svg.namespaceURI,'path')
+  path.setAttribute('d',paths[icon]);svg.append(path);b.append(svg,text('span',title));return b
+ }
+ document.documentElement.style.setProperty('--photo','url("'+$('portrait').src+'")')
+ const goChat=()=>tabs()[0].click()
+ const files=()=>{goChat();$('openFiles').click()}
+ const today=()=>$('briefOpen').click()
+ const create=action('composeNew','新建对话','new',()=>{goChat();$('newChat').click()})
+ rail.insertBefore(create,$('jumpOpen'))
+ const brief=$('briefOpen')
+ const calendar=action('todayLink','今天','today',today)
+ brief.replaceChildren(...calendar.childNodes)
+ brief.className='railAction';brief.title='今日简报与搜索'
+ const folder=action('folderLink','会话附件','files',files)
+ team.before(brief,spaces,folder)
+ spaces.querySelector('summary').lastChild.textContent='智能工作台'
+ $('prefs').after($('theme'))
+ const heading=text('strong','林泽');heading.id='headName'
+ const photo=el('span');photo.className='headPhoto'
+ $('menu').after(photo,heading)
+ const toggle=action('panelToggle','工作面板','panel',()=>showPanel(true))
+ const voice=action('voiceTop','连续对话','voice',()=>{goChat();$('callVoice').click()})
+ $('haltAll').before(voice,toggle)
+ const bench=sections[3],anchor=document.createComment('workbench')
+ bench.before(anchor)
+ function splitDesk(split){
+  if(split){
+   $('panelBody').append(bench)
+   bench.hidden=false
+  }else if(bench.parentElement===$('panelBody')){
+   anchor.after(bench)
+   bench.hidden=!tabs()[3].classList.contains('on')
+  }
+  $('panelTasks').hidden=split
+  $('panelWork').textContent=split?'返回任务进度':'并排查看工作现场'
+  $('panelWork').setAttribute('aria-expanded',String(split))
+ }
+ function showPanel(open){
+  const on=open&&wide.matches&&!$('talk').hidden
+  panel.hidden=!on;document.body.classList.toggle('panelOn',on)
+  toggle.setAttribute('aria-expanded',String(on))
+  if(on){
+   document.dispatchEvent(new Event('linze-activity-request'))
+   $('closePanel').focus()
+  }else splitDesk(false)
+ }
+ $('closePanel').onclick=()=>{showPanel(false);toggle.focus()}
+ wide.addEventListener('change',()=>showPanel(false))
+ $('panelWork').onclick=()=>splitDesk(!$('panelTasks').hidden)
+ $('panelFiles').onclick=files
+ $('dock').append(action('dockChat','对话','chat',goChat),action('dockToday','今天','today',today),
+  action('dockTools','工作台','tools',e=>{
+   e.stopPropagation()
+   document.body.classList.add('open')
+   spaces.open=true;spaces.querySelector('summary').focus()
+   rail.scrollTop=0
+  }),action('dockMe','我的','me',openProfile))
+ const hub=$('personalHub')
+ function openProfile(){
+  $('hubMode').textContent=$('scope').selectedOptions[0].text+' · '+($('mode').classList.contains('live')?'外部模型':'本地预演')
+  hub.showModal()
+ }
+ $('closeHub').onclick=()=>hub.close()
+ for(const [id,title,icon,run] of [
+  ['hubMemory','长期记忆','chat',()=>tabs()[1].click()],
+  ['hubDevices','通讯与配对设备','panel',()=>tabs()[7].click()],
+  ['hubSettings','模型与更新','tools',()=>tabs()[9].click()],
+  ['hubVoice','用量与语音','voice',()=>$('prefs').click()],
+  ['hubTheme','切换明暗主题','today',()=>$('theme').click()]
+ ])$('personalLinks').append(action(id,title,icon,()=>{hub.close();run()}))
+ function sync(){
+  const talk=!$('talk').hidden
+  if(!talk)showPanel(false)
+  else if(bench.hidden&&bench.parentElement===$('panelBody'))splitDesk(false)
+  voice.hidden=toggle.hidden=!talk
+  heading.textContent=talk?'林泽':$('botView').hidden?Array.from(tabs()).find(b=>b.classList.contains('on'))?.textContent||'林泽':$('botView').querySelector('h2')?.textContent||'助手'
+  photo.hidden=!talk
+  $('dockChat').setAttribute('aria-current',String(talk))
+  $('dockTools').setAttribute('aria-current',String(!talk))
+  folder.hidden=$('panelFiles').hidden=$('scope').value!=='private'
+ }
+ $('scope').addEventListener('change',()=>{showPanel(false);sync()})
+ for(const b of [...tabs(),...document.querySelectorAll('#bots button')])b.addEventListener('click',sync)
+ document.addEventListener('linze-activity',e=>{
+  sync()
+  const area=$('panelCards')
+  if(panel.hidden){area.replaceChildren();return}
+  const expanded=new Set([...area.querySelectorAll('details[open]')].map(x=>x.dataset.key))
+  area.replaceChildren()
+  if(!e.detail.length)blank('panelCards','本会话还没有分工。发送「任务 」加上你的要求，进度会显示在这里。')
+  for(const item of e.detail){
+   const row=el('article'),agent=document.querySelector('#bots [data-bot="'+item.id+'"]')
+   row.append(text('strong',agent.querySelector('.botText').firstChild.textContent+' · '+item.status),text('p',item.brief||item.job.goal))
+   if(item.answer||item.reason){
+    const d=el('details');d.dataset.key=item.job.id+item.id;d.open=expanded.has(d.dataset.key)
+    d.append(text('summary','草稿与验收'),text('p',item.answer||''),text('small',item.reason||''))
+    row.append(d)
+   }
+   row.append(button('查看助手',()=>agent.click()))
+   area.append(row)
+  }
+ })
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&!panel.hidden&&!document.querySelector('dialog[open]'))showPanel(false)
+ })
+ sync()
+})()
+</script>

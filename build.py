@@ -7,7 +7,7 @@ def put(archive, name, content):
     info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
     info.create_system = 3
     info.external_attr = 0o100644 << 16
-    archive.writestr(info, content.replace(b"\r\n", b"\n"))
+    archive.writestr(info, content if name.endswith(".webp") else content.replace(b"\r\n", b"\n"))
 
 
 with ZipFile("linze.pyz", "w") as archive:
@@ -59,3 +59,5 @@ with ZipFile("linze.pyz", "w") as archive:
     put(archive, "linze/client.html", Path("linze/client.html").read_bytes())
     put(archive, "linze/overview.html", Path("linze/overview.html").read_bytes())
     put(archive, "linze/ui.html", Path("linze/ui.html").read_bytes())
+    for name in ("design.html", "avatar.webp"):
+        put(archive, "linze/" + name, (Path("linze") / name).read_bytes())

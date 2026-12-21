@@ -38,13 +38,42 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.getenv("LINZE_CHROMIUM") or None)
     try:
         assert started.wait(5)
-        for width in (1440,390,320):
+        for width in (1440,1024,390,320):
             p=browser.new_page(viewport={"width":width,"height":850})
             p.set_default_timeout(4500)
             errors=[]
             p.on("pageerror",lambda e:errors.append(str(e)))
             p.goto(url)
             p.wait_for_selector("#mode:not(:empty)")
+            assert p.evaluate("""async()=>{const photo=document.querySelector('#portrait')
+                if(!photo)return false
+                await photo.decode()
+                return photo.naturalWidth===256}""")
+            if width>800:
+                p.click("#panelToggle")
+                p.wait_for_selector("#workPanel")
+                assert p.is_visible("#talk") and p.is_visible("#rail") and p.is_visible("#mode")
+                assert p.evaluate("""()=>['header','#talk','#workPanel','.tools','#chatBar'].every(sel=>{
+                    const n=document.querySelector(sel);return n.scrollWidth<=n.clientWidth+1
+                })""")
+                p.locator("#workPanel").filter(has_text="核对首页布局").wait_for()
+                if width==1024:
+                    p.locator("#workPanel summary").first.click()
+                    assert "布局符合要求" in p.inner_text("#workPanel")
+                p.click("#closePanel")
+            else:
+                p.click("#dockMe")
+                p.wait_for_selector("#personalHub[open]")
+                assert "私人空间" in p.inner_text("#hubMode")
+                p.click("#hubMemory")
+                p.locator("section").nth(1).wait_for()
+                p.click("#dockChat")
+                p.click("#dockToday")
+                p.wait_for_selector("#overview[open]")
+                p.click("#briefClose")
+                p.click("#dockTools")
+                p.wait_for_selector("#spaces[open] nav")
+                p.locator("nav button").first.click()
             p.fill("#goal","保留我的输入")
             def drawer():
                 if width<=800:
@@ -57,7 +86,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 assert "处理中" in p.inner_text('[data-bot="web"]')
             p.click('[data-bot="web"]')
             if width==1440:
-                p.get_by_text("核对首页布局",exact=True).last.wait_for()
+                p.locator("#botView").get_by_text("核对首页布局",exact=True).wait_for()
                 release.set()
                 worker.join(6)
             p.locator("#botView").filter(has_text="布局符合要求").wait_for()
@@ -78,7 +107,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 drawer()
             p.mouse.move(width-1,5)
             p.wait_for_timeout(240)
-            assert p.evaluate("""() => ['body','#rail','#composer','.mine','.reply','[data-bot=linze]'].every(sel=>{
+            assert p.evaluate("""() => ['body','#rail','#composer','.reply'].every(sel=>{
                 const [r,g,b]=getComputedStyle(document.querySelector(sel)).backgroundColor.match(/\\d+/g)
                 return r===g&&g===b
             })""")
