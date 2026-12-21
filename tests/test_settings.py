@@ -53,6 +53,30 @@ class SettingsTest(unittest.TestCase):
         self.assertFalse(restored.model)
         self.assertFalse(restored.settings.call("private",op="remove",vendor="Test")["vendors"])
 
+    def test_role_models(self):
+        s = self.rt.settings.call
+        s("private",op="create",vendor="A",name="main",url="https://example.invalid",key="fixture",kind="openai")
+        s("private",op="create",vendor="B",name="small",url="https://example.invalid",key="fixture",kind="anthropic")
+        with self.assertRaises(ValueError):
+            s("private",op="route",vendor="B",name="small",role="fast")
+        s("private",op="use",vendor="A",name="main")
+        for role in ("fast","expert","vision"):
+            s("private",op="route",vendor="B",name="small",role=role)
+        restored = Runtime(Ledger(self.path))
+        self.assertEqual(restored.model.select("",{"question":"你好"},"balanced")[0].model_name,"small")
+        self.assertEqual(restored.model.select("",{"question":"代码"},"deep")[0].model_name,"small")
+        self.assertEqual(restored.model.vision.model_name,"small")
+        self.assertEqual(restored.model.primary.model_name,"main")
+        with self.assertRaises(ValueError):
+            s("private",op="remove",vendor="B")
+        with self.assertRaises(ValueError):
+            s("private",op="route",vendor="A",name="main",role="local")
+        s("private",op="unroute",role="fast")
+        self.assertIsNone(self.rt.model.fast)
+        s("private",op="reset")
+        s("private",op="remove",vendor="B")
+        self.assertFalse(s("private")["routes"])
+
     def test_missing_key_keeps_offline_core(self):
         self.rt.settings.call("private",op="create",kind="openai",vendor="one",
                               name="demo",url="https://example.invalid",key="fixture")
@@ -159,3 +183,9 @@ class SettingsTest(unittest.TestCase):
             updates.install(target,info)
         self.assertEqual(target.read_bytes(),raw)
         self.assertEqual(target.with_suffix(".pyz.bak").read_bytes(),b"old")
+        target.write_bytes(b"middle")
+        with patch("linze.updates.get",side_effect=[sums,raw]):
+            updates.install(target,info)
+        self.assertEqual(target.read_bytes(),raw)
+        self.assertEqual(target.with_suffix(".pyz.bak").read_bytes(),b"old")
+        self.assertEqual([p.read_bytes() for p in target.parent.glob("*.pyz.bak.*")],[b"middle"])

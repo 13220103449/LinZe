@@ -21,6 +21,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python build.py
       - run: python linze.pyz --json "store website"
+      - run: python tests/snapshot_smoke.py
       - uses: actions/upload-artifact@v4
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         with:
@@ -64,6 +65,7 @@ jobs:
       - run: PYTHONPATH=. python tests/settings_browser.py && PYTHONPATH=. python tests/remote_models.py
       - run: PYTHONPATH=. python tests/workspace_browser.py
       - run: PYTHONPATH=. python tests/daily_browser.py
+      - run: PYTHONPATH=. python tests/overview_browser.py
       - run: PYTHONPATH=. python tests/model_recovery.py
       - run: LINZE_XVFB_TEST=1 PYTHONPATH=. xvfb-run -a python tests/desktop_smoke.py
   release:
@@ -81,7 +83,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
   publish-preview:
     needs: [check, integrations, memory, screen]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish LinZe v0.24.1a1 preview'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Publish LinZe v0.33.0a1 preview'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -90,7 +92,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify and publish the tested server archive
-        working-directory: releases/v0.24.1a1
+        working-directory: releases/v0.33.0a1
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -99,4 +101,4 @@ jobs:
           (cd ../.. && python3 build.py)
           cmp ../../linze.pyz linze.pyz
           python linze.pyz --json "store website"
-          gh release create v0.24.1a1 --target "$GITHUB_SHA" --prerelease --title '林泽 LinZe v0.24.1a1' --notes-file NOTES.md linze.pyz SHA256SUMS
+          gh release create v0.33.0a1 --target "$GITHUB_SHA" --prerelease --title '林泽 LinZe v0.33.0a1' --notes-file NOTES.md linze.pyz SHA256SUMS

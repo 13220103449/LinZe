@@ -12,7 +12,7 @@
 
 林泽（LinZe）是一个可以部署在自己电脑或服务器上的开源个人助手。我希望平时只跟它说话。至于去哪里找资料、该用哪个模型、要请哪个专业助手来做，这些事，林泽能多接手一件，我就少操一份心。
 
-[下载 0.24.1a1 预览版](https://github.com/13220103449/LinZe/releases/download/v0.24.1a1/linze.pyz)　·　[安装指南](GUIDE.md)　·　[这一版改了什么](releases/v0.24.1a1/NOTES.md)
+[下载 0.33.0a1 预览版](https://github.com/13220103449/LinZe/releases/download/v0.33.0a1/linze.pyz)　·　[安装指南](GUIDE.md)　·　[这一版改了什么](releases/v0.33.0a1/NOTES.md)
 
 ## 比如，我只有五分钟
 
@@ -85,7 +85,7 @@
 
 ## 在自己的电脑上试试
 
-准备 Python 3.10 或更高版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/releases/download/v0.24.1a1/linze.pyz)，在下载目录运行下面的命令。
+准备 Python 3.10 或更高版本，下载 [linze.pyz](https://github.com/13220103449/LinZe/releases/download/v0.33.0a1/linze.pyz)，在下载目录运行下面的命令。
 
 ```sh
 python linze.pyz serve --data ./trial

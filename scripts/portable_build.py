@@ -6,5 +6,6 @@ from pathlib import Path
 subprocess.run([sys.executable,"-m","PyInstaller","--onefile","--noconfirm",
                 "--name","LinZe","--specpath","build","--add-data",
                 str(Path("linze/ui.html").resolve())+":linze",
+                "--add-data",str(Path("linze/overview.html").resolve())+":linze",
                 "--exclude-module","playwright","--exclude-module","PIL",
                 "--exclude-module","numpy","portable.py"],check=True)

@@ -61,12 +61,19 @@ class Settings:
     def resolve(self, cfg):
         if not cfg["active"]:
             return self.default
-        vendor, name = cfg["active"]
-        v = cfg["vendors"][vendor]
-        primary = endpoint(v["url"], v["key"], name, v["kind"])
-        base = self.default
-        return Router(primary, **{k:getattr(base,k,None) for k in
-                                  ("fast","expert","specialists","vision","local")})
+        def selected(pair):
+            vendor, name = pair
+            v = cfg["vendors"][vendor]
+            if name not in v["models"]:
+                raise ValueError()
+            return endpoint(v["url"],v["key"],name,v["kind"])
+        options = {k:getattr(self.default,k,None) for k in
+                   ("fast","expert","specialists","vision","local")}
+        for role,pair in cfg.get("routes",{}).items():
+            if role not in ("fast","expert","vision"):
+                raise ValueError()
+            options[role] = selected(pair)
+        return Router(selected(cfg["active"]), **options)
 
     def apply(self, model):
         self.rt.model = model
@@ -74,7 +81,7 @@ class Settings:
         if hasattr(self.rt, "devices"):
             self.rt.devices.live = bool(model)
 
-    def call(self, scope, op="list", vendor="", name="", url="", kind="", key=""):
+    def call(self, scope, op="list", vendor="", name="", url="", kind="", key="", role=""):
         if scope != "private":
             raise PermissionError()
         with self.lock:
@@ -82,10 +89,11 @@ class Settings:
                 raise RuntimeError("Model settings locked")
             cfg = json.loads(json.dumps(self.config))
             vendors = cfg["vendors"]
+            routes = cfg.setdefault("routes",{})
             if op != "list":
-                if op != "reset":
+                if op not in ("reset","unroute"):
                     vendor = field(vendor, 60)
-                if op in ("create","add","use"):
+                if op in ("create","add","use","route"):
                     name = field(name)
                 if op == "create":
                     if vendor in vendors or len(vendors) >= 64:
@@ -102,9 +110,20 @@ class Settings:
                         raise ValueError()
                 elif op == "use" and name in vendors[vendor]["models"]:
                     cfg["active"] = [vendor,name]
+                elif op in ("route","unroute"):
+                    if not cfg["active"] or role not in ("fast","expert","vision"):
+                        raise ValueError()
+                    if op=="unroute":
+                        routes.pop(role,None)
+                    elif name in vendors[vendor]["models"]:
+                        routes[role] = [vendor,name]
+                    else:
+                        raise ValueError()
                 elif op == "reset":
                     cfg["active"] = None
-                elif op == "remove" and (not cfg["active"] or cfg["active"][0] != vendor):
+                    routes.clear()
+                elif (op == "remove" and (not cfg["active"] or cfg["active"][0] != vendor)
+                      and all(pair[0]!=vendor for pair in routes.values())):
                     del vendors[vendor]
                 else:
                     raise ValueError()
@@ -114,7 +133,7 @@ class Settings:
                     c.execute("INSERT OR REPLACE INTO model_config VALUES(1,?)",(payload,))
                 self.config = cfg
                 self.apply(model)
-            return dict(active=cfg["active"], vendors=[
+            return dict(active=cfg["active"], routes=routes, vendors=[
                 dict(vendor=k,url=v["url"],kind=v["kind"],models=v["models"])
                 for k,v in vendors.items()])
 

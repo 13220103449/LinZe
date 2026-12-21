@@ -1,0 +1,109 @@
+<dialog id="overview" aria-labelledby="briefTitle">
+<style>
+#overview{width:min(720px,95vw);padding:0;max-height:90dvh}
+#overview .top{position:sticky;top:0;background:var(--bg);padding:18px 20px 12px;border-bottom:1px solid var(--line)}
+#overview h2{font-size:21px;flex:1;margin:0}
+#overview form{display:flex;gap:8px;margin-top:12px}
+#overview input{width:0}
+#overview .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:18px}
+#overview .stats div{background:var(--rail);border-radius:12px;padding:10px;color:var(--muted);font-size:13px}
+#overview strong{display:block;color:var(--accent);font-size:25px}
+#briefBody{padding:16px 20px;overflow-wrap:anywhere}
+#briefBody article{padding:14px 0;margin:0;border:0;border-bottom:1px solid var(--line);box-shadow:none;border-radius:0}
+#briefBody p{margin:6px 0;white-space:pre-wrap}
+#briefBody article button{color:var(--accent);padding:5px 10px;margin:6px 0 0}
+#briefBody details{background:var(--rail);padding:12px 14px;border-radius:12px;margin:12px 0}
+#briefBody h3{font-size:16px;margin:18px 0 0}
+</style>
+<div class="top">
+<div class="inline"><h2 id="briefTitle">今日简报</h2><button id="briefReset">刷新简报</button>
+<button class="icon" id="briefClose" aria-label="关闭简报">×</button></div>
+<form id="lookup"><input id="needle" maxlength="128" autocomplete="off" aria-label="搜索当前空间" placeholder="搜索会话、记忆、资料…"><button class="primary">搜索</button></form>
+</div>
+<div id="briefBody" aria-live="polite"></div>
+</dialog>
+<script>
+;(()=>{
+ const panel=$('overview'),body=$('briefBody'),field=$('needle')
+ const states={paused:'已暂停',failed:'未完成',interrupted:'已中断',needs_review:'待复核',held:'已暂缓',working:'处理中',queued:'排队中',waiting_node:'等待设备',dispatched:'已派发',cancelled:'已取消',planned:'已规划',completed:'已完成',recalled:'已回复',remembered:'已记录'}
+ let run=0
+ function add(parent,tag,text){
+  const node=el(tag);node.textContent=text;parent.append(node);return node
+ }
+ async function show(query=''){
+  const ticket=++run
+  body.textContent='正在读取当前空间…'
+  $('briefTitle').textContent=query?'搜索结果':'今日简报'
+  panel.scrollTop=0
+  try{
+   const data=await api('overview',{query})
+   if(ticket!==run||!panel.open)return
+   body.replaceChildren()
+   if(!query){
+    const stats=add(body,'div','');stats.className='stats'
+    for(const [key,label] of Object.entries({today:'今日新增',pending:'进行中',review:'需关注'}))
+     add(add(stats,'div',label),'strong',data.counts[key])
+    const h=data.health
+    if(h){
+     const info=add(body,'details','')
+     add(info,'summary',h.halted?'全局已暂停':h.locked?'模型库已锁定':h.live?'已配置模型 · 查看自检':'本地预演 · 查看自检')
+     add(info,'p','磁盘可用 '+(h.free/1073741824).toFixed(1)+' GiB · 未结算记录 '+h.reserved+' 条')
+     add(info,'small','仅检查本机状态，不请求厂商。预留用量不代表实际扣费。')
+    }
+    if(data.models.length){
+     const usage=add(body,'details','')
+     add(usage,'summary','模型用量 · 最近 100 条有结果的任务')
+     for(const m of data.models){
+      add(usage,'p',m.name+' · '+m.calls+' 次记录 · '+(m.estimated?'约 ':'')+m.tokens+' Token · '+m.retries+' 次触发重试')
+      if(m.measured)add(usage,'small','有计时的请求中正常返回 '+m.returned+'/'+m.measured+' · 平均 '+(m.ms/m.measured/1000).toFixed(2)+' 秒')
+     }
+    }
+    add(body,'small',data.date+' · 按服务器日期统计，优先显示需关注的任务。')
+   }else add(body,'small','仅搜索当前空间。会话最多 30 条，想法 12 条，其他类别各 20 条。')
+   const groups={job:'会话与任务',plan:'想法与下一步',memory:'当前记忆',file:'附件名称',life:'已授权资料'}
+   if(!data.items.length)add(body,'p',query?'没有找到匹配内容，试试更短的关键词。':'还没有任务或想法。')
+   for(const [kind,label] of Object.entries(groups)){
+    const rows=data.items.filter(r=>r.kind===kind)
+    if(!rows.length)continue
+    add(body,'h3',label)
+    for(const item of rows){
+     const a=add(body,'article','')
+     add(a,'small',[item.title,states[item.state],stamp(item.at)].filter(Boolean).join(' · '))
+     add(a,'p',item.text)
+     if(kind==='job'){
+      const history=add(a,'details','')
+      add(history,'summary','任务时间线 · 最近 100 次状态变化')
+      history.ontoggle=async()=>{
+       if(!history.open||history.childElementCount>1)return
+       const events=add(history,'div','读取中…')
+       try{
+        const rows=await api('timeline',{ident:item.id})
+        events.replaceChildren()
+        for(const row of rows)add(events,'p',(row.at?stamp(row.at):'当前')+' · '+(states[row.state]||'状态已更新'))
+       }catch(e){events.textContent=e.message}
+      }
+     }
+     if(kind==='job'||kind==='file')a.append(button(kind==='file'?'查看附件':'打开会话',async()=>{
+      panel.close()
+      try{
+       await chooseChat(item.chat)
+       if(chat!==item.chat)return
+       if(sections[0].hidden)tabs()[0].click()
+       if(kind==='file')return $('openFiles').click()
+       const target=$('msg'+item.id)
+       if(target){target.scrollIntoView({block:'center'});target.classList.add('highlight')}
+       else $('tip').textContent='已进入会话，点击「查看更早消息」可继续往前查找。'
+      }catch(e){err(e)}
+     }))
+    }
+   }
+  }catch(e){if(ticket===run)body.textContent=e.message}
+ }
+ $('briefOpen').onclick=()=>{document.body.classList.remove('open');panel.showModal();show()}
+ $('briefClose').onclick=()=>panel.close()
+ $('briefReset').onclick=()=>{field.value='';show()}
+ $('lookup').onsubmit=e=>{e.preventDefault();show(field.value.trim())}
+ panel.onclose=()=>{run++;body.replaceChildren();field.value=''}
+ $('scope').addEventListener('change',()=>panel.close())
+})()
+</script>

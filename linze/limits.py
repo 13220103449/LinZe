@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import time
 from datetime import datetime
 
 from .budget import Pause, estimate
@@ -92,7 +93,15 @@ class Accounts:
                 ident=c.execute("INSERT INTO charges VALUES(NULL,?,?,?,?,'reserved')",
                                 (day,role,n,n*self.rate)).lastrowid
             # Retain the reservation on transport failure; billing may have occurred.
-            obj=model(system,data,cap,row) if getattr(model,"metered",False) is True else model(system,data)
+            started = time.monotonic()
+            try:
+                obj=model(system,data,cap,row) if getattr(model,"metered",False) is True else model(system,data)
+                row["returned"] = True
+            except Exception:
+                row["returned"] = False
+                raise
+            finally:
+                row["duration_ms"] = round((time.monotonic()-started)*1000)
             used=row.get("total")
             if type(used) is not int or used<=0:
                 used=row["estimated_input"]+estimate(json.dumps(obj,ensure_ascii=False))

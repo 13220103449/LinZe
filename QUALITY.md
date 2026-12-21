@@ -1,5 +1,7 @@
 # 交付与验收
 
+[0.33.0a1](releases/v0.33.0a1/NOTES.md) 新增 tests/test_overview.py、test_snapshot.py、test_settings.py 的分工与连续升级测试，以及 tests/overview_browser.py、tests/snapshot_smoke.py。归档测试使用打包程序启动两个临时服务，验证恢复后暂停、资料库和会话检索。禁止在真实数据目录演练。
+
 [反馈 #4–#7 验收步骤和对照截图](docs/feedback/README.md) · 复测时使用临时数据库和合成内容，HTTP 失败与无效 JSON 由测试替身提供。
 
 回归 [#2](https://github.com/13220103449/LinZe/issues/2) 用 tests/model_recovery.py 在原端口重启服务，覆盖旧页拒绝、同标签新链接、网络中断、登录页、无加密依赖与恢复保存。回归 [#3](https://github.com/13220103449/LinZe/issues/3) 用 tests/test_build.py 在两种行尾的临时副本中构建并比较整个包与逐文件源码。发布前另核对标签源码和包摘要。

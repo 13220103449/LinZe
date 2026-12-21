@@ -64,12 +64,15 @@ def install(target, info, guard=None):
         with guard() if guard else nullcontext():
             new.chmod(target.stat().st_mode)
             backup = target.with_suffix(".pyz.bak")
+            if backup.exists() or backup.is_symlink():
+                import uuid
+                backup = backup.with_name(backup.name+"."+uuid.uuid4().hex[:12])
             with backup.open("xb") as out:
                 out.write(target.read_bytes())
                 out.flush()
                 os.fsync(out.fileno())
             os.replace(new,target)
-    return "校验完成，已替换程序并保留 .pyz.bak。请重启服务生效。"
+    return f"校验完成，已替换程序并保留 {backup.name}。请重启服务生效。"
 
 
 def update(scope, op="check", sha="", latest="", guard=None):

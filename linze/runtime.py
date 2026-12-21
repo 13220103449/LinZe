@@ -376,6 +376,9 @@ class Runtime:
                 r"(记住|更正|以后记住)[：: ]*([^=：:]{1,96})[=：:](.+)", goal, re.S
             )
             local_answer=learning.command(self.db,scope,ident,goal)
+            if goal.removeprefix("语音聊天 ") == "今日简报":
+                from .overview import daily
+                local_answer = daily(self,scope,ident)
             if scope=="private" and goal.removeprefix("语音聊天 ") in ("检查更新","更新林泽","更新自己","去更新自己"):
                 from .updates import check as check_release
                 try:

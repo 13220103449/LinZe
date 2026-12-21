@@ -42,6 +42,8 @@ class Transient(unittest.TestCase):
             self.assertEqual(count,2)
             self.assertEqual(result["answer"],"收到")
             self.assertEqual(len(result["usage"]["calls"]),2)
+            self.assertEqual([c["returned"] for c in result["usage"]["calls"]],[False,True])
+            self.assertTrue(all(c["duration_ms"]>=0 for c in result["usage"]["calls"]))
 
     def test_stop(self):
         for failures, name in (([http(401)],"test:free"),([http(503)],"paid"),

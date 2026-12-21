@@ -13,6 +13,7 @@ from pathlib import Path
 from .updates import update
 from .memory import Ledger
 from .life import Life
+from .overview import overview, timeline
 from .plugins import inspect_package
 from .provider import from_env
 from .runtime import SCOPES, Runtime
@@ -68,7 +69,8 @@ def make_server(rt, desk, port=0):
             if self.path != "/" or self.headers.get("Host") != address:
                 return self.send_error(404)
             self.respond(
-                files("linze").joinpath("ui.html").read_text(encoding="utf8"), True
+                files("linze").joinpath("ui.html").read_text(encoding="utf8").replace(
+                    "</html>", files("linze").joinpath("overview.html").read_text(encoding="utf8")+"</html>"), True
             )
 
         def forbidden(self):
@@ -140,6 +142,8 @@ def make_server(rt, desk, port=0):
                 else:
                     actions = {
                         "life": life.call,
+                        "timeline": lambda scope,ident: timeline(rt,scope,ident),
+                        "overview": lambda scope,query="": overview(rt,life,scope,query),
                         "state": rt.state,
                         "conversation": rt.conversation,
                         "files": rt.files,

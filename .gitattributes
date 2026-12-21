@@ -1,6 +1,6 @@
 # Keep source archives consistent with Git blobs and the portable zipapp.
 linze/*.py text eol=lf
-linze/ui.html text eol=lf
+linze/*.html text eol=lf
 build.py text eol=lf
 *.pyz binary
 *.apk binary

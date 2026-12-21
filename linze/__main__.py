@@ -11,6 +11,10 @@ def main():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    if sys.argv[1:2] == ["snapshot"]:
+        from linze.snapshot import main as snapshot
+        del sys.argv[1]
+        return snapshot()
     if sys.argv[1:2] == ["vault"]:
         from linze.vault import main as vault
         del sys.argv[1]

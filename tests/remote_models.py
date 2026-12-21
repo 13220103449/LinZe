@@ -110,6 +110,15 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.locator("#vendorList").filter(has_text="one").wait_for()
         assert rt.settings.call("private")["vendors"][0]["models"]==["one"]
         assert page.input_value("#vendorForm [name=key]")==""
+        page.on("dialog",lambda dialog:dialog.accept())
+        page.get_by_role("button",name="设为主模型").click()
+        select = page.get_by_label("one 的模型分工")
+        select.select_option("fast")
+        page.locator("#vendorList b").filter(has_text="快速").wait_for()
+        assert rt.model.fast.model_name=="one"
+        select.select_option("-fast")
+        page.locator("#vendorList b").filter(has_text="快速").wait_for(state="detached")
+        assert rt.model.fast is None
         page.click("#exit")
         page.wait_for_selector("#auth")
         page.fill("#code",code)
