@@ -3,6 +3,7 @@
 #overview{width:min(720px,95vw);padding:0;max-height:90dvh}
 #overview .top{position:sticky;top:0;background:var(--bg);padding:18px 20px 12px;border-bottom:1px solid var(--line)}
 #overview h2{font-size:21px;flex:1;margin:0}
+#overview #briefClose{color:var(--fg)}#overview #briefReset,#briefBody article button{background:var(--bg);color:var(--accent)}
 #overview form{display:flex;gap:8px;margin-top:12px}
 #overview input{width:0}
 #overview .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:18px}
@@ -24,6 +25,24 @@
 </dialog>
 <script>
 ;(()=>{
+ async function setup(info,h){
+  if(h.halted)add(info,'p','任务已暂停。核对在途任务后可在顶部解除全局暂停。')
+  if(h.locked)add(info,'p','模型库无法解锁。请检查原密钥文件和加密依赖，保留原文件。')
+  else if(!h.live)add(info,'p','尚未启用模型。可继续本地预演，或到「模型与更新」设置主模型。')
+  if(h.reserved)add(info,'p','有请求尚未结算，请先核对厂商记录，避免重复发送。')
+  if(!window.isSecureContext){
+   add(info,'p','语音需要安全环境，请使用本机地址或 HTTPS。')
+   return
+  }
+  if(!window.SpeechRecognition&&!window.webkitSpeechRecognition)
+   add(info,'p','浏览器未提供语音识别，可改用系统听写。')
+  if(!window.speechSynthesis)add(info,'p','浏览器未提供朗读功能。')
+  const line=add(info,'p','正在查询麦克风权限…')
+  try{
+   const permission=await navigator.permissions.query({name:'microphone'})
+   line.textContent=({denied:'麦克风已被阻止。请在浏览器的网站权限中允许麦克风，再检查系统隐私设置。',granted:'浏览器已允许使用麦克风，尚未检测设备和录音。',prompt:'尚未授权麦克风。开始语音时可按提示授权。'})[permission.state]||'无法确定麦克风权限。'
+  }catch{line.textContent='无法读取麦克风权限，请从浏览器的网站设置查看。'}
+ }
  const panel=$('overview'),body=$('briefBody'),field=$('needle')
  const states={paused:'已暂停',failed:'未完成',interrupted:'已中断',needs_review:'待复核',held:'已暂缓',working:'处理中',queued:'排队中',waiting_node:'等待设备',dispatched:'已派发',cancelled:'已取消',planned:'已规划',completed:'已完成',recalled:'已回复',remembered:'已记录'}
  let run=0
@@ -48,6 +67,7 @@
      const info=add(body,'details','')
      add(info,'summary',h.halted?'全局已暂停':h.locked?'模型库已锁定':h.live?'已配置模型 · 查看自检':'本地预演 · 查看自检')
      add(info,'p','磁盘可用 '+(h.free/1073741824).toFixed(1)+' GiB · 未结算记录 '+h.reserved+' 条')
+     info.ontoggle=()=>{if(info.open){info.ontoggle=null;setup(info,h)}}
      add(info,'small','仅检查本机状态，不请求厂商。预留用量不代表实际扣费。')
     }
     if(data.models.length){

@@ -600,6 +600,10 @@ $('latest').onclick=()=>{before=null;refresh()}
 $('install').onclick=async()=>{let id=await api('register',{phrases:$('triggers').value.split(/[,，]/),body:$('method').value});$('method').value=$('triggers').value='';before=null;$('hit').textContent='已保存 #'+id;refresh()}
 $('preview').onclick=async()=>{let m=await api('preview',{goal:$('probe').value});$('hit').textContent=m.id?'唤醒 #'+m.id+' · '+m.trigger:m.conflict?'候选 '+m.conflict.join('、'):'保持静默'}
 async function refresh(){
+ const turn=epoch
+ try{await refreshCurrent()}catch(e){if(turn===epoch)throw e}
+}
+async function refreshCurrent(){
  const id=++refreshId
  const next=await api('state',{catalog:!sections[2].hidden,before})
  if(id!==refreshId)return
