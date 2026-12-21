@@ -23,6 +23,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             def nav(n):
                 if width <= 800:
                     page.click("#menu")
+                page.click("#spaces summary")
                 page.locator("nav button").nth(n).click()
             for theme in ("light","dark"):
                 page.evaluate("dark=>document.documentElement.classList.toggle('dark',dark)",theme=="dark")

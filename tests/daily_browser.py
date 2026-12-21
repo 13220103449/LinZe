@@ -88,6 +88,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         with desk.expect_response("**/v1/submit"):
             desk.click("#send")
         assert len(rt.state("private")["jobs"])==1
+        desk.click("#spaces summary")
         desk.locator("nav button").nth(1).click()
         with desk.expect_response("**/v1/life"):
             desk.click("#lifeDesk > summary")

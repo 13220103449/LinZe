@@ -45,6 +45,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert page.evaluate("window.spoken.length") == 1
                 if width < 801:
                     page.click("#menu")
+                page.click("#spaces summary")
                 page.click("nav button:nth-child(2)")
                 page.click("#mem button:first-of-type")
                 page.locator("#history").filter(has_text="记住 称呼=小林").wait_for()
@@ -54,6 +55,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert "小林" not in page.locator("body").inner_text()
                 if width < 801:
                     page.click("#menu")
+                page.click("#spaces summary")
                 page.click("nav button:nth-child(3)")
                 page.fill("#triggers", "部署网站" + str(width))
                 page.fill("#method", "先做预演")
@@ -67,6 +69,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.locator("#hit").filter(has_text="保持静默").wait_for()
                 if width < 801:
                     page.click("#menu")
+                page.click("#spaces summary")
                 page.click("nav button:nth-child(5)")
                 for sel, value in [
                     ("who", "咖啡店经理"),
@@ -94,6 +97,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 ).first.wait_for()
                 if width < 801:
                     page.click("#menu")
+                page.click("#spaces summary")
                 page.click("nav button:nth-child(6)")
                 page.set_input_files(
                     "#package", "examples/event-assistant/skills/coffee-break/SKILL.md"
@@ -114,6 +118,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 ).wait_for()
                 if width < 801:
                     page.click("#menu")
+                page.click("#spaces summary")
                 page.click("nav button:first-child")
                 # Only private had a message so far. Create a scoped fixture.
                 original = f"网页素材测试-{width}"

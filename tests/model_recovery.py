@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         else:
             page.goto(url)
             page.locator("#talk").wait_for(state="visible")
+        page.click("#spaces summary")
         page.locator("nav button").nth(9).click()
         page.locator("#vendorList").filter(has_text="还没有").wait_for()
         page.click("#createVendor summary")

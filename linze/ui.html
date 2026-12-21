@@ -25,7 +25,7 @@ article button,#quick button{font-size:13px;padding:6px 10px;margin:5px 6px 0 0}
 #goal::placeholder{color:var(--muted)}.tools{margin-top:6px}.tools .icon{border-radius:50%}#send{width:39px;height:39px}#more{background:var(--rail);border:1px solid var(--line)}#strategy{border:none;font-size:14px;background:var(--rail);border-radius:30px;max-width:128px}
 .shortcut{justify-content:center;flex-wrap:wrap;margin-top:23px}.shortcut button{background:none;border-radius:22px;font-size:14px;display:flex;align-items:center;gap:8px;padding:8px 15px}.shortcut button:hover{background:var(--rail)}.shortcut svg{color:var(--accent)}.shortcut button:nth-child(2) svg{color:#188c85}.shortcut button:nth-child(3) svg{color:#d48931}
 #feed{flex:1;overflow:auto;scrollbar-width:thin;min-height:0}#feed article{border:none;padding:10px 0 18px;line-height:1.85;margin:0;font-size:16px}#feed article button,#feed summary{border:none;background:none;color:var(--muted)}#feed article button:hover{background:var(--chip)}#feed article:target{background:var(--rail)}
-.mine{width:fit-content;max-width:85%;padding:10px 17px;border-radius:20px 20px 5px 20px;background:var(--solid);color:white;margin:0 0 16px auto}.author{font-weight:600;margin-bottom:9px;display:flex;align-items:center;gap:9px;font-size:14px}.author small{font-weight:400;font-size:12px}.author .mark{width:26px;height:26px;border-radius:9px}.reply{margin:0 0 8px;width:fit-content;max-width:94%;padding:10px 16px;border-radius:4px 16px 16px;background:var(--rail)}#talk:not(.empty) :is(#welcome,.shortcut),.empty #feed{display:none}
+.mine{width:fit-content;max-width:85%;padding:10px 17px;border-radius:20px 20px 5px 20px;background:var(--on);color:var(--fg);margin:0 0 16px auto}.author{font-weight:600;margin-bottom:9px;display:flex;align-items:center;gap:9px;font-size:14px}.author small{font-weight:400;font-size:12px}.author .mark{width:26px;height:26px;border-radius:9px}.reply{margin:0 0 8px;width:fit-content;max-width:94%;padding:10px 16px;border-radius:4px 16px 16px;background:var(--rail)}#talk:not(.empty) :is(#welcome,.shortcut),.empty #feed{display:none}
 dialog{width:min(430px,94vw);color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:22px;padding:22px;max-height:85dvh;box-shadow:var(--shadow)}dialog::backdrop,#mask{background:#14123055}dialog h3{margin:12px 0}dialog .inline h3{margin:0 auto 0 0}#desk small,#desk label,#desk select{display:block;margin:12px 0}#meter{font-size:22px;color:var(--accent)}#calls,#monthly{white-space:pre-line;overflow-wrap:anywhere}#quick{margin-top:12px}#when{margin-bottom:10px;font-size:14px}#due{width:220px;flex:0 1 auto}#inbox{align-self:center}#menu,#mask{display:none}
 @media(max-width:800px){
 body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0,1fr)}#rail{display:none;position:fixed;inset:0 auto 0 0;width:min(286px,88vw);z-index:5}body.open #rail{display:flex}body.open #mask{display:block;position:fixed;inset:0;z-index:4}#menu{display:grid}header{padding:0 10px;gap:2px}#mode{font-size:0}#mode:before{content:'预演';font-size:11px}#mode.live:before{content:'在线'}#scope{font-size:14px;max-width:105px}#haltAll{font-size:12px;padding:5px}#talk{padding:0 12px max(12px,env(safe-area-inset-bottom))}#talk.empty{padding-bottom:8vh}#art{width:176px}#welcome{margin-bottom:23px}.shortcut{gap:6px;margin-top:18px}.shortcut button{font-size:13px;padding:7px 10px;gap:4px}#composer{padding:12px 10px 10px;border-radius:21px}#strategy{max-width:88px}#feed article{font-size:15px}.row input{flex-basis:145px}}
@@ -54,31 +54,33 @@ body{grid-template-columns:0 minmax(0,1fr);grid-template-rows:57px auto minmax(0
 .vendor{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}.vendor .row{margin-top:10px}.vendor small{display:block}.vendor b{color:var(--accent)}
 #olderJobs{display:block;margin:10px auto;font-size:13px}
 @media(max-width:620px){.studio{padding:14px 15px 60px}.studio .fields{grid-template-columns:1fr;gap:13px}.studio .card,.studio article{padding:17px}.studio .heading{margin-bottom:18px}.studio .endrow small{width:100%}.studio .row h3{flex-basis:100%}.studio .row input{width:100%}.emblem{width:42px;height:42px}.studio button{padding:8px 11px}}
-:root{--bg:#fff;--rail:#f3f7f6;--fg:#182f31;--muted:#56706f;--line:#dce7e4;--chip:#e6efec;--accent:#086c60;--on:#d8eee7;--solid:#0c7566;--shadow:0 5px 20px #163e3410,0 1px 2px #163e3407}
-:root.dark{--bg:#162323;--rail:#101c1d;--fg:#eaf5f1;--muted:#a1bab5;--line:#304847;--chip:#223a38;--on:#1c423c;--accent:#81d8c3;--solid:#126d60;--shadow:0 4px 18px #0001}
+:root{--bg:#fff;--rail:#f7f7f7;--fg:#171717;--muted:#606060;--line:#e5e5e5;--chip:#eee;--accent:#242424;--on:#e6e6e6;--solid:#191919;--shadow:0 5px 20px #0000000a,0 1px 2px #00000006}
+:root.dark{--bg:#080808;--rail:#121212;--fg:#f5f5f5;--muted:#aaa;--line:#303030;--chip:#222;--on:#303030;--accent:#f5f5f5;--solid:#fafafa;--shadow:0 4px 18px #0001}
 body{font-family:"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;grid-template-rows:64px auto minmax(0,1fr)}
 button,input,select,textarea{border-radius:10px}button{font-size:14px;font-weight:500;transition:background .15s,border-color .15s,color .15s}button:disabled{opacity:.55;cursor:default}
 input::placeholder,textarea::placeholder{color:var(--muted);opacity:.88}
 input:not([type=checkbox],[type=range]),textarea,select{background:var(--rail);padding:11px 13px}
 .check input[type=checkbox],#desk input[type=checkbox],#review input[type=checkbox]{flex:none;width:17px;height:17px;accent-color:var(--accent);margin:0 7px 0 0;vertical-align:middle}
-select{cursor:pointer}.primary,#send{background:var(--solid)}.primary:hover,#send:hover{background:#095b51}
+select{cursor:pointer}.primary,#send{background:var(--solid)}.primary:hover,#send:hover{background:color-mix(in srgb,var(--solid) 85%,var(--bg))}
 header{border-bottom:1px solid var(--line);gap:12px;padding:0 24px}
 #mode{display:flex;align-items:center;gap:7px;font-size:12px}
-#mode:before{content:"";background:#88a39e;width:7px;height:7px;border-radius:50%}
-#mode.live:before{background:#2da980;content:""}
+#mode:before{content:"";background:#929292;width:7px;height:7px;border-radius:50%}
+#mode.live:before{background:var(--fg);content:""}
 #haltAll{color:#b44742;background:color-mix(in srgb,#c95c56 7%,var(--bg));padding:5px 10px;border:1px solid transparent}
 .dark #haltAll,.dark .stop{color:#ffa196}
 #tip:not(:empty){padding:9px 16px;background:var(--rail);color:var(--fg);font-size:14px}
-.brand{height:68px;gap:9px}.brand small{font-size:12px;letter-spacing:.04em}.mark{background:var(--solid)}
+.brand{height:68px;gap:9px}.brand small{font-size:12px;letter-spacing:.04em}.mark{background:var(--solid);color:var(--bg)}
+.dark .primary,.dark #send{color:#111}.dark .rhythm input:checked:before{background:#161616}
+.dark #composer{background:#1c1c1c;border-color:#303030}.dark #feed .reply{background:#242424}
 nav button{position:relative;padding:10px 14px;margin:3px 0}nav button.on:after{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:auto}
 nav button:nth-child(5),nav button:nth-child(8){margin-top:22px}
 nav button:nth-child(5):before,nav button:nth-child(8):before{position:absolute;top:-12px;left:12px;right:12px;height:1px;content:"";background:var(--line)}
 #recent button{color:var(--muted)}#rail{scrollbar-width:thin}
 #talk.empty{padding-bottom:clamp(24px,9vh,108px)}
-#art{width:min(100%,466px);margin-bottom:10px;color:var(--accent)}
+#art{filter:grayscale(1);width:min(100%,466px);margin-bottom:10px;color:var(--accent)}
 #welcome{margin-bottom:29px}#welcome p{margin:8px 0 0;color:var(--muted);font-size:14px}
 h1{font-weight:650;letter-spacing:-.035em;font-size:clamp(26px,3vw,34px)}
-#composer{border:1px solid color-mix(in srgb,var(--accent) 16%,var(--line));box-shadow:0 9px 34px #103d3610,0 2px 5px #103d3609;border-radius:22px;padding:16px}
+#composer{border:1px solid color-mix(in srgb,var(--accent) 16%,var(--line));box-shadow:0 9px 34px #00000010,0 2px 5px #00000009;border-radius:22px;padding:16px}
 #goal{padding:4px 6px;background:transparent;min-height:64px}
 #composer:focus-within{box-shadow:0 0 0 3px var(--on),var(--shadow);border-color:var(--accent)}
 .tools{gap:6px}.tools button,#strategy{height:38px}#strategy{padding:6px 10px}
@@ -115,8 +117,8 @@ h1{font-weight:650;letter-spacing:-.035em;font-size:clamp(26px,3vw,34px)}
 #quick{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #quick button{margin:0;padding:11px;font-size:14px;text-align:left;display:flex;align-items:center;justify-content:space-between}
 #quick button:after{content:"↗";color:var(--muted)}
-dialog{width:min(480px,94vw);padding:24px;box-shadow:0 20px 90px #071e2440}
-dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
+dialog{width:min(480px,94vw);padding:24px;box-shadow:0 20px 90px #00000040}
+dialog::backdrop,#mask{background:#0000005e;backdrop-filter:blur(4px)}
 #monthly:not(:empty),#calls{border-radius:12px;background:var(--rail);padding:12px 14px;line-height:1.8}
 #monthly:empty{display:none}#meter{font-size:26px;font-weight:600;margin-bottom:10px}
 #desk .inline{margin-bottom:16px}#desk hr{border-color:var(--line)!important}
@@ -174,11 +176,12 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 #vendorForm button:disabled{cursor:wait;opacity:.7}
 </style>
 <div id=mask></div><aside id=rail><div class=brand><span class=mark><svg width=21 height=21 viewBox="0 0 24 24" stroke=currentColor stroke-width="2.6" stroke-linecap=round><path d="M3 10v4m4.5-8v12M12 2v20m4.5-16v12m4.5-8v4"/></svg></span>林泽 <small>LinZe</small><span class=grow></span><button id=theme class=icon aria-label="切换明暗主题" title="切换明暗主题"><svg class=glyph viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z"/></svg></button></div>
-<button id=jumpOpen>快速前往<span class=grow></span><kbd>Ctrl K</kbd></button><div id=favorites></div>
-<nav aria-label="工作空间"></nav><div id=recentTitle class=caption hidden>最近消息</div><div id=recent></div>
-<div class=foot><button id=briefOpen><svg class=glyph viewBox="0 0 24 24"><circle cx=10 cy=10 r=6></circle><path d="m15 15 6 6"/></svg>今日简报与搜索</button><button id=prefs><svg class=glyph viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>用量与语音</button></div></aside>
+<button id=jumpOpen>快速前往<span class=grow></span><kbd>Ctrl K</kbd></button><div id=bots aria-label="助手列表"></div><div id=favorites></div>
+<div id=recentTitle class=caption hidden>最近消息</div><div id=recent></div>
+<div class=foot><details id=spaces><summary><svg class=glyph viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>工作空间</summary><nav aria-label="工作空间"></nav></details><button id=briefOpen><svg class=glyph viewBox="0 0 24 24"><circle cx=10 cy=10 r=6></circle><path d="m15 15 6 6"/></svg>今日简报与搜索</button><button id=prefs><svg class=glyph viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>用量与语音</button></div></aside>
 <header><button id=menu class=icon aria-label="切换侧栏" title="切换侧栏"><svg class=glyph viewBox="0 0 24 24"><path d="M4 7h16M4 16h11"/></svg></button><select id=scope aria-label="记忆分区"><option value=private>私人空间</option><option value=operations>门店运营</option><option value=web>网站管理</option><option value=reading>阅读助手</option><option value=general>综合助理</option></select><span id=mode></span><span class=grow></span><button id=mobileJump class=icon aria-label="快速前往"></button><button id=haltAll title="停止所有任务">全局急停</button><button id=settings class=icon aria-label="用量与语音设置" title="用量与语音设置"><svg class=glyph viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 17a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg></button></header>
 <div id=tip role=alert></div>
+<div id=botView hidden tabindex="-1"></div>
 <section id=talk class=empty><div id=chatBar>
 <select id=chatSelect aria-label="切换会话"><option value="">默认会话</option></select>
 <button id=newChat>＋ 新会话</button><button id=renameChat hidden>改名</button>
@@ -226,7 +229,7 @@ dialog::backdrop,#mask{background:#071e245e;backdrop-filter:blur(4px)}
 <dialog id=commands><div class=inline><h3>快捷指令</h3><button data-close class=icon aria-label="关闭" title="关闭"><svg class=glyph viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><input type=text id=quickSearch aria-label="查找指令" placeholder="查找快捷指令"><div id=quick><button data-goal="我的画像">我的画像</button><button data-goal="待确认记忆">待确认记忆</button><button data-goal="每日成本">每日成本</button><button data-goal="用量报告">用量报告</button><button data-goal="主动复盘">主动复盘</button><button data-goal="今日日程">今日日程</button><button data-goal="我的设备">我的设备</button><button data-goal="计划列表">计划列表</button><button data-goal="执行台账">执行台账</button><button data-goal="渠道健康">渠道健康</button><button data-goal="到期清单">到期清单</button><button data-goal="团队进度">团队进度</button><button data-goal="任务 给门店做一个销量网站">拆解任务</button><button data-goal="记住 称呼=">记住称呼</button><button data-goal="回忆 称呼">本地回忆</button><button data-goal="成长档案">成长档案</button><button data-goal="模型用量">模型用量</button></div></dialog>
 <dialog id=desk><div class=inline><h3>用量与语音</h3><button data-close class=icon aria-label="关闭" title="关闭"><svg class=glyph viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div id=monthly style="white-space:pre-line;font-size:13px"></div><h3>本次执行</h3><div id=meter>0 Token</div><div id=calls>尚无请求</div>
 <small>当前策略</small>
-<small id=policyInfo></small><hr style="border:0;border-top:1px solid #e7eded;margin:20px 0"><h3>语音回复</h3>
+<small id=policyInfo></small><hr style="border:0;border-top:1px solid var(--line);margin:20px 0"><h3>语音回复</h3>
 <label><input id=autoRead type=checkbox> 自动朗读新回复</label>
 <select id=voiceName aria-label="声音"><option value="">系统中文声音</option></select>
 <small>语速 <span id=speedLabel></span></small><input type=range aria-label="语速" id=rate min=".7" max="1.5" step=".1" value=1><div class=row><button id=demo>试听</button><button id=quiet>停止朗读</button></div>
@@ -682,6 +685,7 @@ async function refreshCurrent(){
  }
  if(!$('desk').open)showUsage(JSON.parse(state.jobs[0]?.result||'null'))
  if(last)f.scrollTop=f.scrollHeight
+ document.dispatchEvent(new CustomEvent('linze-team',{detail:state}))
  const memories=$('query').value?await api('search',{q:$('query').value}):state.memories
  if(id!==refreshId)return
  renderMem(memories)
@@ -1080,6 +1084,7 @@ function resetFiles(){
  $('fileDesk').close()
 }
 function clearSession(){
+ document.dispatchEvent(new Event("linze-reset-team"))
  clearUndo();stopVoice();archive=[];waiting.clear();resetFiles()
  $('goal').value=$('due').value='';$('goal').style.height=''
  $('when').hidden=true

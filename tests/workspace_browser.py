@@ -33,6 +33,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             def nav(index):
                 if width<=800:
                     page.click("#menu")
+                page.click("#spaces summary")
                 page.locator("nav button").nth(index).click()
                 page.locator("section").nth(index).wait_for()
 

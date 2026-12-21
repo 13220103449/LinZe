@@ -1,7 +1,7 @@
 <style>
 #rail{padding-inline:12px;background:var(--rail)}
 #rail>.brand{height:62px}
-#rail #jumpOpen{display:flex;gap:9px;align-items:center;padding:10px 12px;color:var(--muted);background:var(--bg);text-align:left;min-height:42px;box-shadow:0 2px 4px #132c2405}
+#rail #jumpOpen{display:flex;gap:9px;align-items:center;padding:10px 12px;color:var(--muted);background:var(--bg);text-align:left;min-height:42px;box-shadow:0 2px 4px #00000005}
 kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2px 6px;color:var(--muted);background:var(--rail)}
 #rail nav button{min-height:38px;padding:7px 13px;margin:2px 0}
 #rail nav button:nth-child(5):before,#rail nav button:nth-child(8):before{display:none}
@@ -15,7 +15,7 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
 #rail #favorites button:hover,#rail #favorites button[aria-current=true]{background:var(--on)}
 #rail .foot{display:grid;gap:1px;padding-top:7px}#rail .foot button{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #mobileJump{display:none}
-#jump{width:min(610px,94vw);padding:0;overflow:hidden;border-radius:20px;box-shadow:0 20px 100px #071e2633}
+#jump{width:min(610px,94vw);padding:0;overflow:hidden;border-radius:20px;box-shadow:0 20px 100px #00000033}
 #jump .searchLine{display:flex;align-items:center;gap:8px;padding:12px 18px;border-bottom:1px solid var(--line);color:var(--accent)}
 #jump #jumpQuery{flex:1;width:0;background:none;color:var(--fg);padding:9px 0;border:none;outline:none;font-size:16px}
 #jumpRows{height:min(474px,57dvh);padding:2px 10px 14px;overflow:auto;overscroll-behavior:contain}
@@ -38,7 +38,7 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
 #feed article.highlight{background:var(--rail)}
 #feed article.highlight .reply{background:var(--bg)}
 .studio .heading{padding-bottom:17px;border-bottom:1px solid var(--line);margin-bottom:20px}
-.studio .card{border-color:var(--line);box-shadow:0 3px 12px #102c2707}
+.studio .card{border-color:var(--line);box-shadow:0 3px 12px #00000007}
 .studio button:not(:disabled):active,#rail button:active{transform:translateY(1px)}
 .studio .heading .emblem{border-radius:14px}
 @media(max-width:800px){
@@ -206,5 +206,162 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
    e.preventDefault();if(panel.open)panel.close();else open()
   }
  })
+})()
+</script>
+<style>
+@media(min-width:801px){body:not(.collapsed){grid-template-columns:clamp(268px,21vw,314px) minmax(0,1fr)}}
+#rail{position:relative;gap:0}
+@media(max-width:800px){#rail{position:fixed}}
+#rail>*{flex:none}
+#rail .brand{font-size:17px}
+#rail .brand .mark{width:28px;height:28px;border-radius:9px}
+#rail #jumpOpen{border:none;box-shadow:none;min-height:38px;font-size:14px}
+#bots button,.botTitle{display:flex;align-items:center;gap:12px;width:100%;padding:12px 10px;border:none;background:transparent;text-align:left;border-radius:14px}
+#bots button:hover,#spaces summary:hover{background:var(--chip)}
+#bots button[aria-current=true]{background:var(--on)}
+#bots button:first-child{position:sticky;top:0;z-index:1;background-color:var(--rail)}
+#bots button:first-child[aria-current=true]{background-color:var(--on)}
+#bots button:first-child:hover{background-color:var(--chip)}
+#bots{display:contents}
+#rail #jumpOpen{background:var(--chip);margin-bottom:15px}
+.botIcon{flex:none;width:40px;height:40px;display:grid;place-items:center;background:var(--botColor);border-radius:14px;color:white}
+[data-bot=linze] .botIcon{color:var(--bg)}
+.botIcon svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.65}
+.botText{display:grid;grid-template-columns:1fr auto;align-items:center;min-width:0;flex:1;font-size:15px;font-weight:600}
+.botText small{grid-column:1/-1;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+.botState{font-size:11px;color:var(--muted);font-weight:400}
+.botState.busy{color:var(--accent);font-weight:600}
+#rail .foot{position:sticky;bottom:-14px;background:var(--rail);padding-block:6px;z-index:2}
+#spaces summary{list-style:none;border-radius:11px;padding:10px 13px;display:flex;align-items:center;gap:13px;font-size:14px}
+#spaces summary::-webkit-details-marker{display:none}
+#spaces summary:after{content:"⌃";margin-left:auto;color:var(--muted)}
+#spaces[open] summary:after{content:"⌄"}
+#rail #spaces nav{position:absolute;bottom:100%;left:0;right:0;padding:7px;max-height:calc(100dvh - 175px);overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 24px #00000420}
+#rail #spaces nav:before{display:none}
+#rail #spaces nav button{margin:1px 0;min-height:40px}
+#botView{grid-area:3/2;overflow:auto;outline:none;min-width:0;padding:14px max(18px,(100% - 760px)/2) 56px}
+.botTitle{padding:8px 0 18px;border-bottom:1px solid var(--line)}
+.botTitle h2{margin:0;font-size:19px}
+.botTitle button{margin-left:auto;font-size:13px}
+#botView article{box-shadow:none;padding:20px;background:var(--rail);border:0}
+#botView article p{margin:5px 0 15px;line-height:1.8}
+#botView article strong{display:block;margin-bottom:15px;font-size:17px}
+#botView article button{background:var(--bg);color:var(--accent)}
+#botView .blank{padding:54px 5px;text-align:center}
+@media(max-width:420px){.botTitle{flex-wrap:wrap}.botTitle button{margin:0}#botView article{padding:15px}}
+</style>
+<script>
+;(()=>{
+ const roles=[
+  ['linze','林泽','总协调 · 和我对话','var(--solid)','M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4'],
+  ['operations','门店运营','销量、客流与运营计划','#bb6138','M4 11v10h16V11M2 9l3-6h14l3 6Q20 14 15 10Q12 14 9 10Q4 14 2 9M9 21v-6h6v6'],
+  ['web','网站管理员','网页开发与维护','#476ac0','m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16'],
+  ['reading','阅读助手','书籍、摘录与引用','#8460b6','M12 6Q8 3 2 5v14q5-2 10 1 5-3 10-1V5q-6-2-10 1v14'],
+  ['general','综合助理','整理需求与下一步行动','#576175','M8 5H4v16h16V5h-4M8 3h8v5H8zM8 12h8m-8 4h5']
+ ]
+ const view=$('botView'), menu=$('spaces')
+ let selected='',history=[],latest=null,target=''
+ function add(parent,tag,text,cls=''){
+  const node=el(tag);node.className=cls;node.textContent=text;parent.append(node);return node
+ }
+ const rows=roles.map(([id,name,hint,color,path])=>{
+  const b=button('',()=>openBot(id));b.dataset.bot=id
+  const icon=add(b,'span','','botIcon')
+  icon.style.setProperty('--botColor',color)
+  icon.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>'
+  const title=add(b,'span',name,'botText')
+  const badge=add(title,'span','','botState'),preview=add(title,'small',hint)
+  $('bots').append(b)
+  return {id,name,hint,b,icon,badge,preview}
+ })
+ function collect(data){
+  const jobs=data?.jobs||[], items=[]
+  for(const job of jobs){
+   const result=JSON.parse(job.result)||{}
+   const events=data.events.filter(e=>e.payload.job===job.id).map(e=>e.payload)
+   for(const {id} of rows.slice(1)){
+    const task=result.tasks?.find(t=>t.role===id)
+    const trail=events.filter(e=>e.role===id)
+    if(!task&&!trail.length)continue
+    const last=trail.at(-1),review=trail.reverse().find(e=>e.stage==='reviewed')
+    const brief=task?.brief||trail.find(e=>e.brief)?.brief
+    const active=job.status==='working'&&last?.stage!=='reviewed'
+    const status=job.status==='planned'?'仅预演':
+     task?.status==='accepted'||review?.ok&&!active?'已验收':
+     active?'处理中':({failed:'失败',cancelled:'已取消',paused:'已暂停',interrupted:'已中断',held:'已暂缓'})[job.status]||
+     (task?.status==='needs_review'||review?'待复核':'已分配')
+    items.push({id,job,brief,status,active,answer:task?.answer||review?.draft,reason:review?.reason})
+   }
+  }
+  return items
+ }
+ function paint(data){
+  latest=data
+  history=collect(data)
+  for(const {id,b,badge,preview,hint} of rows){
+   const item=history.find(x=>x.id===id&&x.active)||history.find(x=>x.id===id)
+   const pinned=id==='linze'
+   b.setAttribute('aria-current',String(id===selected||(!selected&&pinned&&!$('talk').hidden)))
+   badge.textContent=pinned?'置顶':item?.status||''
+   badge.classList.toggle('busy',!!item?.active)
+   preview.textContent=pinned?data?.jobs[0]?.goal||hint:item?.brief||hint
+  }
+  if(selected)showActivity()
+  if(target&&!$('talk').hidden){
+   const msg=$('msg'+target)
+   target=''
+   if(!msg)return err(Error('原消息已移至历史，请使用搜索定位。'))
+   msg.scrollIntoView({block:'center'});msg.classList.add('highlight')
+  }
+ }
+ function showActivity(){
+  const {icon,name}=rows.find(x=>x.id===selected)
+  const top=view.scrollTop
+  view.replaceChildren()
+  const heading=add(view,'div','','botTitle')
+  heading.append(icon.cloneNode(true))
+  const head=add(heading,'div','')
+  add(head,'h2',name)
+  add(head,'small','当前会话 · 最近 50 条消息')
+  heading.append(button('回到林泽',()=>openBot('linze')))
+  const items=history.filter(x=>x.id===selected)
+  if(!items.length)add(view,'div','最近没有分工记录。回到林泽，发送「任务 」加上你的要求。','blank')
+  for(const {job,status,brief,answer,reason} of items){
+   const card=add(view,'article','')
+   add(card,'small',status+'  ·  '+stamp(job.ts))
+   add(card,'strong',job.goal)
+   for(const [label,value] of [['分工',brief],['助手草稿',answer],['林泽验收',reason]]){
+    if(value){add(card,'small',label);add(card,'p',value)}
+   }
+   card.append(button('查看原消息',()=>{
+    archive=[]
+    openBot('linze')
+    target=job.id
+   }))
+  }
+  view.scrollTop=top
+ }
+ function openBot(id){
+  if(id==='linze')return tabs()[0].click()
+  stopVoice()
+  target='';selected=id
+  menu.open=false
+  document.body.classList.remove('open')
+  sections.forEach(s=>s.hidden=true)
+  tabs().forEach(b=>{b.classList.remove('on');b.setAttribute('aria-current','false')})
+  view.hidden=false;paint(latest);view.scrollTop=0;view.focus()
+  refresh().catch(err)
+ }
+ tabs().forEach(b=>b.addEventListener('click',()=>{
+  target='';menu.open=false;selected='';view.hidden=true;view.replaceChildren();paint(latest)
+ }))
+ document.addEventListener('click',e=>{if(!menu.contains(e.target))menu.open=false})
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&menu.open){menu.open=false;menu.querySelector('summary').focus()}})
+ document.addEventListener('linze-reset-team',()=>{
+  if(selected){selected='';view.hidden=true;view.replaceChildren();$('talk').hidden=false;tabs()[0].className='on';tabs()[0].setAttribute('aria-current','page')}
+  target='';paint(null)
+ })
+ document.addEventListener('linze-team',e=>paint(e.detail))
+ paint(state)
 })()
 </script>
