@@ -16,6 +16,7 @@ with ZipFile("linze.pyz", "w") as archive:
         "__init__",
         "__main__",
         "core",
+        "bots",
         "conversations",
         "budget",
         "personal",

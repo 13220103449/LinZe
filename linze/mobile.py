@@ -220,6 +220,9 @@ class Devices:
                 c.execute("INSERT INTO jobs VALUES(?,?,?,'queued',NULL,?,?)",(job,"private",goal,now(),now()))
                 c.execute("INSERT INTO policy VALUES(?,'balanced')",(job,))
                 conversations.attach(c,"private",chat,job)
+                if not attachment:
+                    from . import bots
+                    bots.bind(c,"private",job,goal)
                 answer=None if attachment else uploads.reference(c,device[0],job,goal)
                 if answer is not None:
                     from .nodes import finish

@@ -8,6 +8,8 @@ from .vault import protect
 
 
 def init(db):
+    from . import bots
+    bots.init(db)
     with db.db() as c:
         c.executescript("""
         CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,scope TEXT,title TEXT,updated TEXT);

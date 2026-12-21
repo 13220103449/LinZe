@@ -250,8 +250,83 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
 #botView .blank{padding:54px 5px;text-align:center}
 @media(max-width:420px){.botTitle{flex-wrap:wrap}.botTitle button{margin:0}#botView article{padding:15px}}
 </style>
+<style>
+#teamLabel{display:flex;align-items:center;justify-content:space-between;margin:10px 4px 2px 12px}
+#addBot{border:0;background:transparent;color:var(--accent);font-size:21px;width:42px;height:40px;padding:0}
+#addBot:hover{background:var(--on)}
+#botForm{display:grid;gap:14px}
+@media(max-width:480px){
+ #botEditor{max-height:96dvh;padding:16px}
+ #botForm{gap:9px}
+ #botForm small{font-size:12px}
+ #botForm label{gap:3px}
+ #botDuty{height:76px}
+}
+#botForm label{display:grid;gap:6px;font-size:14px;font-weight:600}
+#botForm input,#botForm textarea,#botForm select{width:100%;font-size:16px;font-weight:400;background:var(--rail)}
+#botForm h2{font-size:20px;margin:0}
+#botForm output{color:var(--fg);font-size:14px}
+#botForm output:empty{display:none}
+#botForm .primary{width:100%;min-height:46px}
+#botView .botConfig button{min-height:42px;padding-inline:13px}
+#botView .botConfig button:first-of-type{color:white;background:var(--solid)}
+#bots .botText{grid-template-columns:minmax(0,1fr) auto;overflow-wrap:anywhere}
+.botTitle{overflow-wrap:anywhere}
+</style>
+<dialog id="botEditor" aria-labelledby="botFormTitle">
+ <form id="botForm">
+  <div class="inline"><h2 id="botFormTitle" class="grow">创建 Bot</h2><button type="button" class="icon" id="botClose" aria-label="关闭助手设置">×</button></div>
+  <small id="botBoundary"></small>
+  <label>助手名称<input id="botName" placeholder="例如，周报编辑" maxlength="24" required></label>
+  <label>职责<textarea id="botDuty" rows="3" maxlength="500" placeholder="把本周记录整理成完成事项、风险和下周计划" required></textarea></label>
+  <label>自动派单关键词（选填）<input id="botKeyword" minlength="2" maxlength="24" placeholder="例如，整理周报"></label>
+  <small>普通消息含这个词时，林泽会把整条文字交给助手。留空时请用 @助手名 指派。</small>
+  <label>单次任务预算上限<select id="botLimit"><option value="eco">省量 · 12,000 Token</option><option value="balanced">自动 · 36,000 Token</option><option value="deep">深度 · 120,000 Token</option></select></label>
+  <small>取本次对话策略和助手上限中较低的一档。使用已配置的路由，可能产生模型费用。暂停会阻止后续派单。</small>
+  <output id="botNotice" role="alert"></output>
+  <button id="botSave" class="primary">创建助手</button>
+ </form>
+</dialog>
 <script>
 ;(()=>{
+ const editor=$('botEditor')
+ let editing=null
+ function editBot(bot){
+  editing=bot
+  $('botFormTitle').textContent=bot?'编辑 Bot':'创建 Bot'
+  $('botBoundary').textContent=$('scope').selectedOptions[0].text+' · 只处理派给它的文字，无法主动读取记忆、文件或操作设备。'
+  $('botName').value=bot?.name||''
+  $('botDuty').value=bot?.duty||''
+  $('botKeyword').value=bot?.keyword||''
+  $('botLimit').value=bot?.budget||'balanced'
+  $('botNotice').textContent=''
+  $('botSave').textContent=bot?'保存修改':'创建助手'
+  editor.showModal()
+  $('botName').focus()
+ }
+ $('addBot').onclick=()=>editBot(null)
+ $('botClose').onclick=()=>editor.close()
+ document.addEventListener('linze-reset-team',()=>editor.close())
+ $('botForm').onsubmit=async event=>{
+  event.preventDefault()
+  if($('botSave').disabled)return
+  $('botSave').disabled=true
+  const turn=epoch
+  let saved=false
+  try{
+   const data={...editing,name:$('botName').value.trim(),duty:$('botDuty').value.trim(),
+               keyword:$('botKeyword').value.trim(),budget:$('botLimit').value}
+   const result=await api('save-bot',data)
+   saved=true
+   await refresh()
+   if(turn!==epoch||!editor.open)return
+   editor.close()
+   if(rows.some(x=>x.id===result.id))openBot(result.id)
+  }catch(e){
+   $('botNotice').textContent=saved||e.network?'请刷新后核对是否已保存，再决定是否重试。':
+      '未保存。名称限中文、英文、数字、空格、短横线和下划线，不可重名。每个分区最多 32 个。若已在别处修改，请刷新。'
+  }finally{$('botSave').disabled=false}
+ }
  const roles=[
   ['linze','林泽','总协调 · 和我对话','var(--solid)','M3 10v4m4-8v12m5-16v20m5-16v12m4-8v4'],
   ['operations','门店运营','销量、客流与运营计划','#bb6138','M4 11v10h16V11M2 9l3-6h14l3 6Q20 14 15 10Q12 14 9 10Q4 14 2 9M9 21v-6h6v6'],
@@ -264,7 +339,7 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
  function add(parent,tag,text,cls=''){
   const node=el(tag);node.className=cls;node.textContent=text;parent.append(node);return node
  }
- const rows=roles.map(([id,name,hint,color,path])=>{
+ function makeRow([id,name,hint,color,path],config){
   const b=button('',()=>openBot(id));b.dataset.bot=id
   const icon=add(b,'span','','botIcon')
   icon.style.setProperty('--botColor',color)
@@ -272,8 +347,22 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
   const title=add(b,'span',name,'botText')
   const badge=add(title,'span','','botState'),preview=add(title,'small',hint)
   $('bots').append(b)
-  return {id,name,hint,b,icon,badge,preview}
- })
+  return {id,name,hint,b,icon,badge,preview,config}
+ }
+ const rows=roles.map(role=>makeRow(role))
+ let signature=''
+ function syncBots(bots){
+  const version=JSON.stringify(bots.map(b=>[b.id,b.revision]))
+  if(version===signature)return
+  signature=version
+  for(const row of rows.splice(roles.length))row.b.remove()
+  for(const bot of bots){
+   const row=makeRow([bot.id,bot.name,bot.duty,'#355cb9','M12 3l8 4v10l-8 4-8-4V7zM4 7l8 4 8-4m-8 4v10'],bot)
+   rows.push(row)
+   $('bots').insertBefore(row.b,rows[1].b)
+  }
+ }
+
  function collect(data){
   const jobs=data?.jobs||[], items=[]
   for(const job of jobs){
@@ -297,13 +386,14 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
  }
  function paint(data){
   latest=data
+  syncBots(data?.bots||[])
   history=collect(data)
   document.dispatchEvent(new CustomEvent("linze-activity",{detail:history}))
-  for(const {id,b,badge,preview,hint} of rows){
+  for(const {id,b,badge,preview,hint,config} of rows){
    const item=history.find(x=>x.id===id&&x.active)||history.find(x=>x.id===id)
    const pinned=id==='linze'
    b.setAttribute('aria-current',String(id===selected||(!selected&&pinned&&!$('talk').hidden)))
-   badge.textContent=pinned?'置顶':item?.status||''
+   badge.textContent=pinned?'置顶':config&&!config.enabled?'已暂停':item?.status||(config?'已启用':'')
    badge.classList.toggle('busy',!!item?.active)
    preview.textContent=pinned?data?.jobs[0]?.goal||hint:item?.brief||hint
   }
@@ -316,7 +406,7 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
   }
  }
  function showActivity(){
-  const {icon,name}=rows.find(x=>x.id===selected)
+  const {icon,name,config}=rows.find(x=>x.id===selected)
   const top=view.scrollTop
   view.replaceChildren()
   const heading=add(view,'div','','botTitle')
@@ -325,8 +415,27 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
   add(head,'h2',name)
   add(head,'small','当前会话 · 最近 50 条消息')
   heading.append(button('回到林泽',()=>openBot('linze')))
+  if(config){
+   const settings=add(view,'article','','botConfig')
+   add(settings,'small',(config.enabled?'已启用':'已暂停')+' · 仅文字 · 预算上限 '+({eco:'省量',balanced:'自动',deep:'深度'})[config.budget])
+   add(settings,'p',config.duty)
+   if(config.keyword)add(settings,'p','自动匹配「'+config.keyword+'」')
+   const assign=button('交给它处理',()=>{
+    openBot('linze')
+    const input=$('goal')
+    const prefix='@'+config.name+' '
+    if(!input.value.startsWith(prefix))input.value=prefix+input.value
+    input.dispatchEvent(new Event('input'));input.focus()
+   })
+   assign.disabled=!config.enabled
+   settings.append(assign,button('编辑设置',()=>editBot(config)),button(config.enabled?'暂停':'启用',async e=>{
+    const b=e.currentTarget;b.disabled=true
+    try{await api('save-bot',{...config,enabled:!config.enabled});await refresh()}
+    catch(error){err(error);b.disabled=false}
+   }))
+  }
   const items=history.filter(x=>x.id===selected)
-  if(!items.length)add(view,'div','最近没有分工记录。回到林泽，发送「任务 」加上你的要求。','blank')
+  if(!items.length)add(view,'div',config?'当前会话还没有这位助手的分工记录。':'最近没有分工记录。回到林泽，发送「任务 」加上你的要求。','blank')
   for(const {job,status,brief,answer,reason} of items){
    const card=add(view,'article','')
    add(card,'small',status+'  ·  '+stamp(job.ts))

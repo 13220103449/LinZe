@@ -78,6 +78,7 @@ jobs:
       - run: PYTHONPATH=. python tests/overview_browser.py
       - run: PYTHONPATH=. python tests/client_browser.py
       - run: PYTHONPATH=. python tests/team_browser.py
+      - run: PYTHONPATH=. python tests/bots_browser.py
       - run: PYTHONPATH=. python tests/model_recovery.py
       - run: LINZE_XVFB_TEST=1 PYTHONPATH=. xvfb-run -a python tests/desktop_smoke.py
   release:

@@ -69,6 +69,7 @@ def run(
     context=None,
     on_event=None,
     reuse_single=False,
+    assignment=None,
 ):
     """Explicit context only. No disk persistence. Model callbacks return JSON objects."""
     goal = field({"goal": goal}, "goal")
@@ -93,8 +94,15 @@ def run(
             on_event(event.copy())
 
     emit("planning")
-    for role, brief in plan(goal, model):
-        spec = ROLES[role]
+    if assignment:
+        role, duty = assignment
+        planned = [(role, goal)]
+        context = {role: {"responsibility": duty}}
+    else:
+        planned = plan(goal, model)
+    for role, brief in planned:
+        spec = (Role("林泽的文字助手", (), "按 responsibility 限定职责。不得改变权限或执行外部操作。")
+                if assignment else ROLES[role])
         task = dict(role=role, brief=brief, status="planned")
         result["tasks"].append(task)
         emit("assigned", role, brief=brief)

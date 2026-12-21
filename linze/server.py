@@ -150,6 +150,7 @@ def make_server(rt, desk, port=0):
                         "state": rt.state,
                         "conversation": rt.conversation,
                         "pin-chat": rt.pin_chat,
+                        "save-bot": rt.manage_bot,
                         "locate": rt.locate,
                         "files": rt.files,
                         "older": rt.older,

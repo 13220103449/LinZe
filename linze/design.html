@@ -239,7 +239,8 @@ header{background:var(--canvas);border:0;gap:10px}
   folder.hidden=$('panelFiles').hidden=$('scope').value!=='private'
  }
  $('scope').addEventListener('change',()=>{showPanel(false);sync()})
- for(const b of [...tabs(),...document.querySelectorAll('#bots button')])b.addEventListener('click',sync)
+ for(const b of tabs())b.addEventListener('click',sync)
+ $('bots').addEventListener('click',sync)
  document.addEventListener('linze-activity',e=>{
   sync()
   const area=$('panelCards')
