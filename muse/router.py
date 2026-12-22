@@ -1,0 +1,140 @@
+"""0-token local intent rules, lazy tool wakeup, and daily call budget guard."""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+
+# Always exposed to Supervisor so it can manage memory & delegate effortlessly
+CORE_TOOLS = {
+    "remember", "search_memory", "get_current_time",
+    "list_bots", "create_bot", "delegate_to_bot",
+}
+
+TOOL_GROUPS = {
+    "web": ({"web_search", "fetch_url"}, r"搜|查一下|网上|新闻|官网|链接|http|天气|价格|最新"),
+    "files": ({"list_files", "read_file", "write_file", "delete_file", "run_shell"},
+              r"文件|目录|代码|读取|写入|保存|删除|工作区|报表|csv|xlsx|脚本|上传|uploads"),
+    "memory_adv": ({"update_memory", "forget_memory", "search_history"},
+                   r"改一下记忆|更新记忆|忘掉|删掉记忆|之前说过|历史记录|搜记录"),
+    "schedule": ({"set_reminder", "list_reminders", "cancel_reminder", "configure_companion"},
+                 r"提醒|闹钟|点喊我|分钟后|小时后|明天.*点|主动消息|陪伴"),
+    "bots_adv": ({"update_bot"}, r"暂停.*bot|恢复.*bot|改.*bot|修改.*机器人|启用.*bot"),
+    "sites": ({"create_site", "list_sites", "publish_site"},
+              r"站点|网站|网页|看板|上线|部署|发布|html|页面|回滚"),
+    "skills": ({"save_skill", "list_skills", "load_skill"},
+               r"技能|skill|流程|sop|沉淀|模板"),
+    "life": ({"log_life", "life_summary", "add_next_step", "pick_next_step"},
+             r"练|健身|跑步|游泳|睡|小时|花了|块|元|开销|体重|kg|状态|下一步|5\s*分钟|碎片时间"),
+    "journal": ({"capture_note", "list_notes", "nightly_reflect"},
+                r"日记|灵感|想法|书稿|记录|手记|决策|复盘|回忆|反思"),
+    "assets": ({"add_asset", "list_assets", "audit_assets"},
+               r"服务器|域名|ssl|证书|会员|订阅|续费|资产|到期|vps"),
+    "echo": ({"add_book", "log_reading", "book_recap", "list_books"},
+             r"书|阅读|回响|echo|读到|章节|剧透|高亮|划线|书架|poke"),
+    "roundtable": ({"roundtable", "list_external_ais"},
+                   r"圆桌|多模型|对比一下|codex|claude|opencode|gemini|外部\s*ai"),
+}
+
+
+def select_tool_names(text: str, available: set[str]) -> set[str]:
+    """Lazy wakeup: only send core + intent-relevant tool schemas to the LLM."""
+    selected = set(CORE_TOOLS) & available
+    raw = (text or "").lower()
+    # Explicit @bot or task-heavy messages keep full matched groups
+    for tools, pat in TOOL_GROUPS.values():
+        if re.search(pat, raw, re.I):
+            selected |= (tools & available)
+    # If nothing specialized matched and message is very long/complex, unlock life + journal + web
+    if len(selected) <= len(CORE_TOOLS) and len(raw) > 80:
+        selected |= ({"web_search", "capture_note", "log_life"} & available)
+    return selected
+
+
+def local_reply(text: str, store, cfg: dict) -> dict | None:
+    """Handle simple deterministic queries locally with 0 LLM tokens."""
+    t = (text or "").strip().rstrip("？?！!。.")
+    low = t.lower()
+
+    # Time & date
+    if re.fullmatch(r"(?:现在)?(?:几点|几点了|时间|日期|今天几号|今天星期几)", t):
+        n = datetime.now()
+        wd = "一二三四五六日"[n.weekday()]
+        return {"reply": f"现在 {n:%Y-%m-%d %H:%M}，星期{wd}。", "tier": "local-0token"}
+
+    # Quick remember key=value
+    m = re.fullmatch(r"记住\s+([^=＝]+)[=＝](.+)", t)
+    if m:
+        k, v = m.group(1).strip(), m.group(2).strip()
+        mid = store.add_memory("fact", f"{k}：{v}", 4)
+        return {"reply": f"记下了（#{mid}）：{k} = {v}", "tier": "local-0token"}
+
+    # Quick recall
+    m = re.fullmatch(r"回忆\s+(.+)", t)
+    if m:
+        q = m.group(1).strip()
+        hits = store.search_memories(q, limit=5)
+        if not hits:
+            return {"reply": f"长期记忆里暂时没搜到「{q}」。", "tier": "local-0token"}
+        return {"reply": "\n".join(f"- #{h['id']} {h['content']}" for h in hits), "tier": "local-0token"}
+
+    # Daily briefing
+    if re.fullmatch(r"(?:今日简报|今天简报|早报|晚报)", t):
+        today = datetime.now().strftime("%Y-%m-%d")
+        rems = [r for r in store.list_reminders() if r["due_at"].startswith(today)]
+        life = store.life_summary(7)
+        sleeps = store.list_life_logs(kind="sleep", limit=1)
+        five = store.list_next_steps(max_minutes=5)
+        lines = [f"今日简报（{today}）："]
+        lines.append(f"- 今日提醒：{len(rems)} 条" + ("（" + "、".join(r["text"] for r in rems[:3]) + "）" if rems else ""))
+        lines.append(f"- 最近睡眠：{sleeps[0]['value']}{sleeps[0]['unit'] or 'h'}" if sleeps else "- 最近睡眠：未记录")
+        lines.append(f"- 近 7 天运动：{life['workout_count']} 次（{life['workout_minutes']:g} 分钟）")
+        lines.append(f"- 近 7 天开销：¥{life['expense_total']:g}（{life['expense_count']} 笔）")
+        if five:
+            lines.append(f"- 5 分钟下一步：「{five[0]['text']}」")
+        return {"reply": "\n".join(lines), "tier": "local-0token"}
+
+    # 5-minute next step pick
+    m = re.fullmatch(r"(?:我(?:现在)?有\s*(\d+)\s*分钟|(\d+)\s*分钟能干嘛|5\s*分钟下一步)", t)
+    if m:
+        mins = int(m.group(1) or m.group(2) or 5)
+        items = store.list_next_steps(max_minutes=mins)
+        if not items:
+            return {"reply": f"暂时没有 {mins} 分钟内能做完的下一步，去「目标」留一条吧。", "tier": "local-0token"}
+        return {"reply": f"{mins} 分钟内能做这些：\n" + "\n".join(
+            f"- [{it['est_minutes']}分钟] {it['text']}" for it in items[:5]), "tier": "local-0token"}
+
+    # Quick bot list / site list / reminder list
+    if low in ("我的bot", "我的机器人", "bot列表", "机器人列表"):
+        bots = store.list_bots()
+        if not bots:
+            return {"reply": "目前还没有员工 Bot。", "tier": "local-0token"}
+        return {"reply": "员工 Bot：\n" + "\n".join(
+            f"- {b['name']} [{'启用' if b['enabled'] else '暂停'}]：{b['duty']}" for b in bots),
+            "tier": "local-0token"}
+
+    if low in ("我的站点", "站点列表"):
+        sites = store.list_sites()
+        if not sites:
+            return {"reply": "还没有创建站点。", "tier": "local-0token"}
+        return {"reply": "你的站点：\n" + "\n".join(
+            f"- {s['title']}：/sites/{s['slug']}/ [{s['status']}]" for s in sites), "tier": "local-0token"}
+
+    if low in ("我的提醒", "待办提醒"):
+        rs = store.list_reminders()
+        if not rs:
+            return {"reply": "没有待办提醒。", "tier": "local-0token"}
+        return {"reply": "\n".join(f"- #{r['id']} {r['due_at'].replace('T', ' ')} {r['text']}" for r in rs),
+                "tier": "local-0token"}
+
+    return None
+
+
+def check_daily_budget(store, cfg: dict) -> tuple[bool, str]:
+    """Optional circuit breaker for daily LLM calls (0 = unlimited)."""
+    limit = int((cfg.get("routing") or {}).get("max_calls_per_day") or 0)
+    if limit <= 0:
+        return True, ""
+    used = store.usage_summary(1)["total_calls"]
+    if used >= limit:
+        return False, f"今天已达到模型调用预算上限（{used}/{limit} 次），你可以在「设置 → 通用与外观」里调高或设为 0（不限）。"
+    return True, ""

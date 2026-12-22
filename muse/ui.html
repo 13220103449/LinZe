@@ -618,6 +618,10 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
         </div>
 
         <div class="top-right">
+          <button class="pill-btn desktop-label" id="btnCall" title="实时语音通话">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+            <span>通话</span>
+          </button>
           <button class="pill-btn desktop-label" id="btnQuickMem" title="记忆">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 0-4 4v1a3 3 0 0 0-3 3 3 3 0 0 0 1 2.2A3 3 0 0 0 5 14.5a3 3 0 0 0 3 3h1v2a2 2 0 0 0 4 0v-2h1a3 3 0 0 0 3-3 3 3 0 0 0-1-2.3A3 3 0 0 0 17 10a3 3 0 0 0-3-3V6a4 4 0 0 0-2-4Z"/></svg>
             <span>记忆</span>
@@ -652,8 +656,16 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
 
     <section class="view" id="view-feed">
       <div class="page-scroll"><div class="page-inner">
-        <div class="page-head"><div><h1>动态</h1><p>今日简报与工具/提醒/主动问候时间线</p></div><button class="btn" id="refreshFeed">刷新</button></div>
-        <div id="briefingCard" style="margin-bottom:16px"></div>
+        <div class="page-head">
+          <div><h1>动态</h1><p>今日简报、林泽的手记（夜间复盘）与时间线</p></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn" id="btnReflectNow">生成夜间复盘</button>
+            <button class="btn" id="btnPingTest">试发主动问候</button>
+            <button class="btn" id="refreshFeed">刷新</button>
+          </div>
+        </div>
+        <div id="briefingCard" style="margin-bottom:14px"></div>
+        <div id="momentsList" style="margin-bottom:14px"></div>
         <div id="feedList"></div>
       </div></div>
     </section>
@@ -717,13 +729,14 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
     <section class="view" id="view-life">
       <div class="page-scroll"><div class="page-inner">
         <div class="page-head">
-          <div><h1>生活</h1><p>全存本地 SQLite 的运动、睡眠与开销记录（直接对林泽说也能自动记）</p></div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <div><h1>生活</h1><p>本地 SQLite 终身数据：运动/睡眠/开销 · 自然记录 · 数字资产 · 回响书架</p></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap" id="lifeActions">
             <button class="btn" id="btnImportCsv">导入账单 CSV</button>
             <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none">
             <button class="btn primary" id="btnAddLife">+ 记一笔</button>
           </div>
         </div>
+        <div id="lifeSubTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px"></div>
         <div id="lifeStats" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px"></div>
         <div id="lifeFilter" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px"></div>
         <div id="lifeList"></div>
@@ -800,6 +813,21 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
       <span>更多</span>
     </button>
   </nav>
+</div>
+
+<!-- Live Voice Call Overlay -->
+<div class="mask" id="callMask" style="background:rgba(12,14,18,.92);color:#fff;flex-direction:column;gap:18px;backdrop-filter:blur(18px)">
+  <div style="width:112px;height:112px;border-radius:50%;background:linear-gradient(145deg,#1d4ed8,#38bdf8);display:grid;place-items:center;font-size:48px;box-shadow:0 12px 40px rgba(29,78,216,.45)">🏀</div>
+  <div style="text-align:center">
+    <div style="font-size:22px;font-weight:700" id="callName">林泽</div>
+    <div style="font-size:13.5px;color:rgba(255,255,255,.72);margin-top:4px" id="callState">正在听你说…</div>
+  </div>
+  <div id="callCaption" style="max-width:480px;padding:0 24px;text-align:center;font-size:14px;color:rgba(255,255,255,.86);min-height:42px;line-height:1.5"></div>
+  <div style="display:flex;gap:14px;margin-top:8px">
+    <button class="btn" id="callInterrupt" style="background:rgba(255,255,255,.16);color:#fff;padding:12px 20px">打断 / 重说</button>
+    <button class="btn" id="callHangup" style="background:#dc2626;color:#fff;padding:12px 24px">挂断</button>
+  </div>
+  <div style="font-size:12px;color:rgba(255,255,255,.5)">支持蓝牙耳机免提；通话中派单会在后台照常执行</div>
 </div>
 
 <!-- Bot Contact Context Menu -->
@@ -1479,6 +1507,14 @@ async function loadFeed(){
       <div class="hint">5 分钟下一步：${five}</div>
     </div>`;
   } catch(e){}
+  try {
+    const ms = (await api('/api/moments')).moments || [];
+    $('#momentsList').innerHTML = ms.length ? ms.slice(0, 6).map(m => `
+      <div class="feed-card" style="border-left:3px solid var(--accent)">
+        <div class="feed-top"><div class="fi">📓</div><div><b>${esc(m.title)}</b><small>${esc(m.kind==='journal'?'林泽的手记':'动态')} · ${fmtTime(m.created_at)}</small></div></div>
+        <div class="feed-body">${esc(m.content)}</div>
+      </div>`).join('') : '';
+  } catch(e){}
   const list = $('#feedList');
   const acts = overview.activity || [];
   if (!acts.length){ list.innerHTML = '<div class="feed-card"><p class="hint" style="margin:0">还没有动态记录，和他说几句话或让他帮你查点东西吧。</p></div>'; return; }
@@ -1492,6 +1528,73 @@ async function loadFeed(){
     </div>`).join('');
 }
 $('#refreshFeed').onclick = loadFeed;
+$('#btnReflectNow').onclick = async () => {
+  await api('/api/moments/reflect', {}); loadFeed();
+};
+$('#btnPingTest').onclick = async () => {
+  $('#btnPingTest').disabled = true;
+  const r = await api('/api/companion/test', {});
+  $('#btnPingTest').disabled = false;
+  if (r.ok){ switchView('chat'); await poll(); }
+  else alert(r.error || '试发失败');
+};
+
+/* ===== Fullscreen Live Voice Call (with interrupt) ===== */
+let callActive = false, callRec = null;
+function startCallTurn(){
+  if (!callActive) return;
+  const SR2 = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR2){ $('#callState').textContent = '当前浏览器不支持语音识别，可改用系统语音输入'; return; }
+  $('#callState').textContent = '正在听你说…';
+  callRec = new SR2(); callRec.lang = 'zh-CN'; callRec.interimResults = false;
+  callRec.onresult = async e => {
+    const heard = e.results[0][0].transcript;
+    $('#callCaption').textContent = '你：' + heard;
+    $('#callState').textContent = '林泽正在思考…';
+    const res = await api('/api/chat', { text: heard, conversation_id: currentCid });
+    const reply = res.reply || res.error || '……';
+    $('#callCaption').textContent = reply;
+    if (!callActive) return;
+    $('#callState').textContent = '林泽正在说话…';
+    try {
+      const r = await fetch('/api/tts', { method:'POST', headers:{'Content-Type':'application/json','X-Muse-Token':TOKEN}, body:JSON.stringify({text:reply}) });
+      if (!r.ok) throw new Error('fb');
+      const a = new Audio(URL.createObjectURL(await r.blob()));
+      activeAudio = a;
+      a.onended = a.onerror = () => { if (callActive) startCallTurn(); };
+      await a.play();
+    } catch(err){
+      if ('speechSynthesis' in window){
+        const u = new SpeechSynthesisUtterance(reply.replace(/[*_`#]/g,'')); u.lang = 'zh-CN';
+        u.onend = () => { if (callActive) startCallTurn(); };
+        speechSynthesis.speak(u);
+      } else if (callActive) setTimeout(startCallTurn, 1200);
+    }
+  };
+  callRec.onerror = () => { if (callActive) $('#callState').textContent = '没听清，点「打断 / 重说」再试一次'; };
+  callRec.start();
+}
+$('#btnCall').onclick = () => {
+  callActive = true;
+  $('#callName').textContent = state.bot_name || '林泽';
+  $('#callCaption').textContent = '';
+  $('#callMask').classList.add('open');
+  startCallTurn();
+};
+$('#callInterrupt').onclick = () => {
+  if (activeAudio){ activeAudio.pause(); activeAudio = null; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (callRec) try { callRec.stop(); } catch(e){}
+  startCallTurn();
+};
+$('#callHangup').onclick = () => {
+  callActive = false;
+  if (activeAudio){ activeAudio.pause(); activeAudio = null; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (callRec) try { callRec.stop(); } catch(e){}
+  $('#callMask').classList.remove('open');
+  poll();
+};
 
 function renderIdeas(){
   $('#ideasList').innerHTML = IDEAS.map(g => `
@@ -1784,10 +1887,83 @@ function openSkillEditor(existing=null){
 }
 $('#btnAddSkill').onclick = () => openSkillEditor(null);
 
-/* ===== Life Data View (workout / sleep / expense + filter + CSV import) ===== */
+/* ===== Life Data View (workout/sleep/expense + Natural Notes + Assets + Echo Shelf) ===== */
 const LIFE_LABELS = { workout:'运动', sleep:'睡眠', expense:'开销', weight:'体重', mood:'状态' };
-let lifeFilterKind = '';
+let lifeFilterKind = '', lifeSubTab = 'logs';
 async function loadLife(){
+  const tabs = [['logs','日常记录'],['notes','自然记录'],['assets','数字资产'],['echo','回响书架']];
+  $('#lifeSubTabs').innerHTML = tabs.map(([k, lbl]) =>
+    `<button class="btn ${lifeSubTab===k?'primary':''}" data-lstab="${k}" style="padding:5px 14px;font-size:13px">${lbl}</button>`
+  ).join('');
+  $('#lifeSubTabs').querySelectorAll('[data-lstab]').forEach(b => b.onclick = () => { lifeSubTab = b.dataset.lstab; loadLife(); });
+
+  if (lifeSubTab === 'notes'){
+    $('#lifeStats').innerHTML = ''; $('#lifeFilter').innerHTML = '';
+    const r = await api('/api/notes');
+    const items = r.notes || [];
+    const kmap = { diary:'日记', idea:'灵感', book_draft:'书稿', decision:'决策' };
+    $('#lifeList').innerHTML = items.length ? items.map(n => `<div class="feed-card" style="padding:14px 16px">
+      <div style="display:flex;justify-content:space-between;gap:8px">
+        <div><b>${esc(n.title)}</b> <span class="bt-badge">${kmap[n.kind]||n.kind}</span></div>
+        <button class="btn" data-ndel="${n.id}" style="padding:2px 8px;font-size:11.5px;color:var(--danger)">删</button>
+      </div>
+      <div class="hint" style="margin-top:6px;white-space:pre-wrap">原文：${esc(n.raw_text)}</div>
+      <div class="hint" style="margin-top:4px;color:var(--muted)">${esc(n.created_at.replace('T',' '))}</div>
+    </div>`).join('') : '<div class="feed-card"><p class="hint" style="margin:0">暂无自然记录。随时保存日记、灵感、书稿片段与决策原话（20 年不丢原文）。</p></div>';
+    $('#lifeList').querySelectorAll('[data-ndel]').forEach(b => b.onclick = async () => {
+      await api('/api/notes/delete', { id: +b.dataset.ndel }); loadLife();
+    });
+    return;
+  }
+
+  if (lifeSubTab === 'assets'){
+    $('#lifeFilter').innerHTML = '';
+    const r = await api('/api/assets');
+    const a = r.audit || {};
+    $('#lifeStats').innerHTML = `
+      <div class="set-card" style="margin:0"><h4>有效资产</h4><b style="font-size:20px">${a.total_count||0} 项</b></div>
+      <div class="set-card" style="margin:0"><h4>月均开销</h4><b style="font-size:20px">¥${a.monthly_total||0}</b><div class="hint">年均 ¥${a.yearly_total||0}</div></div>
+      <div class="set-card" style="margin:0"><h4>30天内续费</h4><b style="font-size:20px;color:${(a.expiring_soon||[]).length?'var(--warn)':'inherit'}">${(a.expiring_soon||[]).length} 项</b></div>`;
+    const items = r.assets || [];
+    $('#lifeList').innerHTML = items.length ? items.map(x => `<div class="goal-item" style="align-items:center">
+      <div style="flex:1"><b>${esc(x.name)}</b> <span class="bt-badge">${esc(x.kind)}</span>
+        <div class="hint">${esc(x.provider||'')} ${x.renews_at?'· 到期 '+esc(x.renews_at):''}</div></div>
+      <b>¥${x.cost_monthly||0}/月</b>
+      <button class="btn" data-adel="${x.id}" style="padding:3px 9px;font-size:12px;color:var(--danger)">删</button>
+    </div>`).join('') : '<div class="feed-card"><p class="hint" style="margin:0">暂无数字资产。跟林泽说「登记我的海外服务器，月费 35 元」就能开始追踪续费和重叠订阅。</p></div>';
+    $('#lifeList').querySelectorAll('[data-adel]').forEach(b => b.onclick = async () => {
+      await api('/api/assets/delete', { id: +b.dataset.adel }); loadLife();
+    });
+    return;
+  }
+
+  if (lifeSubTab === 'echo'){
+    $('#lifeStats').innerHTML = ''; $('#lifeFilter').innerHTML = '';
+    const r = await api('/api/echo/books');
+    const items = r.books || [];
+    $('#lifeList').innerHTML = items.length ? items.map(b => `<div class="feed-card" style="padding:14px 16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div><b>《${esc(b.title)}》</b> <span class="hint">${esc(b.author||'')}</span>
+          <div class="hint">进度 ${b.progress}% · 高亮 ${b.highlight_count||0} 条</div></div>
+        <div style="display:flex;gap:6px">
+          <button class="btn" data-brecap="${b.id}" style="font-size:12px">防剧透回顾</button>
+          <button class="btn" data-bdel="${b.id}" style="font-size:12px;color:var(--danger)">删</button>
+        </div>
+      </div>
+    </div>`).join('') : '<div class="feed-card"><p class="hint" style="margin:0">回响书架还是空的。跟林泽说「把《三体》加入书架，我现在读到 40%」即可开始防剧透伴读。</p></div>';
+    $('#lifeList').querySelectorAll('[data-brecap]').forEach(b => b.onclick = async () => {
+      const rec = await api('/api/echo/recap?book_id=' + b.dataset.brecap);
+      openModal(`防剧透回顾 · 《${rec.book.title}》`, root => {
+        root.innerHTML = `<p class="hint">${esc(rec.anti_spoiler_rule)}</p>` +
+          ((rec.highlights||[]).length ? rec.highlights.map(h => `<div class="mem-row"><div class="mc">[${h.progress}%] ${esc(h.quote)}<div class="hint">${esc(h.note||'')}</div></div></div>`).join('') : '<p class="hint">当前进度前还没有划线高亮。</p>');
+      }, false);
+    });
+    $('#lifeList').querySelectorAll('[data-bdel]').forEach(b => b.onclick = async () => {
+      await api('/api/echo/books/delete', { id: +b.dataset.bdel }); loadLife();
+    });
+    return;
+  }
+
   const qs = lifeFilterKind ? `&kind=${encodeURIComponent(lifeFilterKind)}` : '';
   const r = await api('/api/life?days=7' + qs);
   const s = r.summary || {};
@@ -1984,6 +2160,7 @@ function openSettingsModal(tab='general'){
         <button data-st="companion" class="${tab==='companion'?'active':''}">⏰ 主动陪伴</button>
         <button data-st="memory" class="${tab==='memory'?'active':''}">🧠 记忆与人设</button>
         <button data-st="data" class="${tab==='data'?'active':''}">💾 数据与快照</button>
+        <button data-st="nodes" class="${tab==='nodes'?'active':''}">🌐 节点 CDN</button>
         <button data-st="about" class="${tab==='about'?'active':''}">ℹ️ 关于与手机端</button>
       </div>
       <div class="set-pane" id="setPane"></div>
@@ -1997,6 +2174,8 @@ function openSettingsModal(tab='general'){
         const lm = await api('/api/llm');
         const usage = await api('/api/usage?days=7');
         const tts = await api('/api/tts/config');
+        const rt = await api('/api/routing');
+        const ext = await api('/api/external_ais');
         const presets = lm.presets || {};
         const presetNames = {
           mmx: '本机 mmx 登录（免 Key）',
@@ -2050,6 +2229,15 @@ function openSettingsModal(tab='general'){
               <button class="btn" id="ttsTest">试听</button>
               <span class="hint" id="ttsMsg"></span>
             </div>
+          </div>
+          <div class="set-card"><h4>省 Token 路由与预算熔断</h4>
+            <div class="field"><span>0 Token 本地规则（时间/简报/回忆/5分钟）</span><label class="switch"><input type="checkbox" id="rtLocal" ${rt.local_zero_token?'checked':''}><span></span></label></div>
+            <div class="field"><span>工具按需唤醒（Lazy Wakeup）</span><label class="switch"><input type="checkbox" id="rtLazy" ${rt.lazy_tools?'checked':''}><span></span></label></div>
+            <div class="field"><span>每日调用上限（0=不限）</span><input type="number" id="rtMax" min="0" value="${rt.max_calls_per_day||0}" style="width:86px"></div>
+            <button class="btn primary" id="rtSave" style="margin-top:6px">保存路由策略</button> <span class="hint" id="rtMsg"></span>
+          </div>
+          <div class="set-card"><h4>本机外部 AI CLI 探测</h4>
+            ${(ext.clis||[]).map(c => `<div class="hint" style="padding:2px 0">· <b>${esc(c.name)}</b>：${c.installed?'<span style="color:var(--ok)">已安装</span>':'未安装'}（${esc(c.desc)}）</div>`).join('')}
           </div>
           <div class="set-card"><h4>外观</h4>
             <div class="field"><span>模式</span>
@@ -2110,6 +2298,13 @@ function openSettingsModal(tab='general'){
         $('#ttsTest').onclick = async () => {
           await api('/api/tts/config', { voice: $('#ttsVoice').value, speed: +$('#ttsSpeed').value || 1.0 });
           playTTS('哥，今天训练刚结束，你干嘛呢？', $('#ttsTest'));
+        };
+        $('#rtSave').onclick = async () => {
+          const r = await api('/api/routing', {
+            local_zero_token: $('#rtLocal').checked, lazy_tools: $('#rtLazy').checked,
+            max_calls_per_day: +$('#rtMax').value || 0
+          });
+          $('#rtMsg').textContent = r.ok ? '已保存' : '失败';
         };
       } else if (t === 'companion'){
         const c = await api('/api/companion');
@@ -2192,6 +2387,70 @@ function openSettingsModal(tab='general'){
           if (!confirm(`确定从快照 ${b.dataset.srest} 恢复数据库和技能吗？`)) return;
           const res = await api('/api/snapshots/restore', { file: b.dataset.srest });
           if (res.ok){ alert('已恢复，页面即将刷新。'); location.reload(); }
+        });
+      } else if (t === 'nodes'){
+        const nr = await api('/api/nodes');
+        const nodes = nr.nodes || [];
+        const bestId = (nr.best && nr.best.best) ? nr.best.best.id : null;
+        const rmap = { local:'本机', lan:'局域网', tailscale:'Tailscale', china:'国内服务器', overseas:'海外服务器' };
+        pane.innerHTML = `<div class="set-card"><h4>节点 CDN（方案 A：单主库 + 最优节点路由）</h4>
+          <p class="hint" style="margin-top:0">把你的 Mac mini、Windows 台式机、国内/海外服务器都加进来。实时测延迟并按能力优先调度（本机/局域网 → Tailscale → 国内 → 海外），主节点异常自动故障转移。</p>
+          <div style="display:flex;gap:8px;margin-bottom:10px">
+            <button class="btn primary" id="ndProbeBtn">全部测速</button>
+            <button class="btn" id="ndAddToggle">+ 添加节点</button>
+            <span class="hint" id="ndMsg" style="align-self:center"></span>
+          </div>
+          <div id="ndAddBox" style="display:none;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px">
+            <input class="input-box" id="ndName" placeholder="节点名，如：海外 cache01 / Windows GPU" style="margin-bottom:6px">
+            <input class="input-box" id="ndUrl" placeholder="地址，如：http://100.x.x.x:8765" style="margin-bottom:6px">
+            <div style="display:flex;gap:6px;margin-bottom:6px">
+              <select id="ndRegion" style="border:1px solid var(--line-strong);border-radius:10px;padding:6px 8px;background:var(--panel);color:var(--text)">
+                <option value="lan">局域网</option>
+                <option value="tailscale">Tailscale</option>
+                <option value="china">国内服务器</option>
+                <option value="overseas">海外服务器</option>
+                <option value="local">本机</option>
+              </select>
+              <input class="input-box" id="ndCaps" placeholder="能力标签（逗号分隔：chat,ollama,gpu,tts,overseas）" style="flex:1">
+            </div>
+            <button class="btn primary" id="ndSaveBtn">保存节点</button>
+          </div>
+          ${nodes.map(n => `<div class="mem-row" style="align-items:center">
+            <div class="mc">
+              <b>${n.online?'🟢':'🔴'} ${esc(n.name)}</b>
+              ${n.id===bestId?' <span class="bt-badge done">★ 当前最优</span>':''}
+              ${n.is_primary?' <span class="bt-badge">主节点</span>':''}
+              <div class="hint" style="font-family:ui-monospace,Menlo,monospace">${esc(n.url)} · ${rmap[n.region]||n.region}${n.latency_ms!=null?' · '+n.latency_ms+'ms':''}</div>
+              <div class="hint">能力：${esc((n.capabilities||[]).join(', ')||'chat')}${!n.online && n.last_error?' · '+esc(n.last_error):''}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px">
+              ${!n.is_primary?`<button class="btn" data-npri="${n.id}" style="padding:3px 8px;font-size:11px">设主</button>`:''}
+              ${nodes.length>1?`<button class="btn" data-ndel="${n.id}" style="padding:3px 8px;font-size:11px;color:var(--danger)">删</button>`:''}
+            </div>
+          </div>`).join('')}
+        </div>`;
+        $('#ndAddToggle').onclick = () => { const b = $('#ndAddBox'); b.style.display = b.style.display==='none'?'block':'none'; };
+        $('#ndProbeBtn').onclick = async () => {
+          $('#ndMsg').textContent = '测速中…';
+          await api('/api/nodes/probe', {});
+          show('nodes');
+        };
+        $('#ndSaveBtn').onclick = async () => {
+          const name = $('#ndName').value.trim(), url = $('#ndUrl').value.trim();
+          if (!name || !url){ $('#ndMsg').textContent = '请填写名称和地址'; return; }
+          const r = await api('/api/nodes/add', {
+            name, url, region: $('#ndRegion').value,
+            capabilities: $('#ndCaps').value.trim() || 'chat'
+          });
+          if (r.error){ $('#ndMsg').textContent = r.error; return; }
+          await api('/api/nodes/probe', { id: r.id });
+          show('nodes');
+        };
+        pane.querySelectorAll('[data-npri]').forEach(b => b.onclick = async () => {
+          await api('/api/nodes/update', { id: +b.dataset.npri, is_primary: true }); show('nodes');
+        });
+        pane.querySelectorAll('[data-ndel]').forEach(b => b.onclick = async () => {
+          await api('/api/nodes/delete', { id: +b.dataset.ndel }); show('nodes');
         });
       } else {
         pane.innerHTML = `<div class="set-card"><h4>手机 / 安卓 App 连接</h4>

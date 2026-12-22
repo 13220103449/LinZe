@@ -55,6 +55,14 @@ class Agent:
                   "context": {"type": "string", "description": "补充背景或约束（可选）"}}, ["bot_name", "task"]),
             delegate_to_bot))
 
+        def roundtable(topic: str) -> str:
+            from .ext_tools import run_roundtable
+            res = run_roundtable(self, topic)
+            return "\n\n".join(f"**{p['perspective']}**\n{p['view']}" for p in res["perspectives"])
+
+        self.tools.add(Tool("roundtable", "多视角圆桌讨论（理性分析 / 直觉创意 / 长期主义三方对照）。",
+                            _obj({"topic": {"type": "string"}}, ["topic"]), roundtable))
+
     def _skill_catalog_lines(self) -> list[str]:
         root = self.tools.workspace / "skills"
         if not root.is_dir():
@@ -260,9 +268,18 @@ class Agent:
              tool_whitelist: set[str] | None = None, max_steps: int | None = None,
              llm_override=None, caller: str = "linze") -> tuple[str, list[dict]]:
         import time as _time
+        from .router import select_tool_names
         used: list[dict] = []
         max_steps = int(self.cfg.get("max_tool_steps", 8) if max_steps is None else max_steps)
-        tools = self.tools.schemas(tool_whitelist) if allow_tools else None
+        if allow_tools:
+            if tool_whitelist is None and (self.cfg.get("routing") or {}).get("lazy_tools", True) and query:
+                avail = set(self.tools.tools.keys())
+                wl = select_tool_names(query, avail)
+                tools = self.tools.schemas(wl)
+            else:
+                tools = self.tools.schemas(tool_whitelist)
+        else:
+            tools = None
         active_llm = llm_override or self.llm
         prov = getattr(active_llm, "model", "") and (self.cfg.get("llm", {}).get("provider", ""))
         model = getattr(active_llm, "model", "") or self.cfg.get("llm", {}).get("model", "")
@@ -314,6 +331,22 @@ class Agent:
                                  "ok": wr["ok"], "pending_id": None, "result": reply[:500]}]
                         mid = self.store.add_message("assistant", reply, meta={"tools": used}, conversation_id=cid)
                         return {"reply": reply, "message_id": mid, "user_message_id": uid, "tools": used, "pending": []}
+            # 0-token local intent rules (time, quick remember/recall, briefing, 5-min next step, lists)
+            from .router import check_daily_budget, local_reply
+            if (self.cfg.get("routing") or {}).get("local_zero_token", True):
+                lr = local_reply(text, self.store, self.cfg)
+                if lr is not None:
+                    uid = self.store.add_message("user", text, conversation_id=cid)
+                    self.store.log_llm_usage("local-0token", "local", "rule", 0, True)
+                    mid = self.store.add_message("assistant", lr["reply"], meta={"tier": "local-0token"}, conversation_id=cid)
+                    return {"reply": lr["reply"], "message_id": mid, "user_message_id": uid,
+                            "tools": [], "pending": [], "tier": "local-0token"}
+            # Daily budget circuit breaker
+            ok_budget, budget_msg = check_daily_budget(self.store, self.cfg)
+            if not ok_budget:
+                uid = self.store.add_message("user", text, conversation_id=cid)
+                mid = self.store.add_message("assistant", budget_msg, conversation_id=cid)
+                return {"reply": budget_msg, "message_id": mid, "user_message_id": uid, "tools": [], "pending": []}
             uid = self.store.add_message("user", text, conversation_id=cid)
             messages = [{"role": "system", "content": self.build_system(text)}] + self.history_messages(cid)
             try:

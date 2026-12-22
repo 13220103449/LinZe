@@ -636,6 +636,124 @@ class Toolbox:
                       _obj({"max_minutes": {"type": "integer", "minimum": 1, "maximum": 240}}),
                       pick_next_step))
 
+        # ---- natural recording & nightly reflection (20-year raw text preservation)
+        def capture_note(kind: str, title: str, raw_text: str, summary: str = "", tags: str = "") -> str:
+            from .journal import add_note
+            nid = add_note(self.store, kind, title, raw_text, summary, tags)
+            return f"已永久保留原文并记入自然记录 #{nid} [{kind}]：{title}"
+
+        self.add(Tool("capture_note", (
+            "自然记录（永久保留原文，绝不因摘要丢弃原话）：日记 diary、灵感 idea、书稿片段 book_draft、决策日记 decision。"),
+            _obj({"kind": {"type": "string", "enum": ["diary", "idea", "book_draft", "decision"]},
+                  "title": {"type": "string"}, "raw_text": {"type": "string", "description": "哥的原话/原文"},
+                  "summary": {"type": "string"}, "tags": {"type": "string"}},
+                 ["kind", "title", "raw_text"]), capture_note))
+
+        def list_notes(kind: str | None = None, limit: int = 20) -> str:
+            from .journal import list_notes as _ln
+            rows = _ln(self.store, kind, int(limit))
+            return "\n".join(f"- #{r['id']} [{r['kind']}] {r['title']} ({r['created_at'][:10]})" for r in rows) or "暂无自然记录。"
+
+        self.add(Tool("list_notes", "列出已沉淀的自然记录（日记/灵感/书稿/决策）。",
+                      _obj({"kind": {"type": "string"}, "limit": {"type": "integer"}}), list_notes))
+
+        def nightly_reflect(date: str = "") -> str:
+            from .journal import generate_nightly_reflection
+            r = generate_nightly_reflection(self.store, date or None)
+            return f"已写入「林泽的手记」：\n{r['content']}"
+
+        self.add(Tool("nightly_reflect", "生成今天（或指定日期）的夜间复盘，写入「林泽的手记」。",
+                      _obj({"date": {"type": "string", "description": "YYYY-MM-DD，留空今天"}}), nightly_reflect))
+
+        # ---- digital asset steward
+        def add_asset(kind: str, name: str, provider: str = "", cost_monthly: float = 0,
+                      renews_at: str = "", note: str = "") -> str:
+            from .assets import add_asset as _aa
+            aid = _aa(self.store, kind, name, provider, cost_monthly, renews_at, note)
+            return f"已登记数字资产 #{aid} [{kind}] {name}（月费 ¥{cost_monthly:g}）"
+
+        self.add(Tool("add_asset", "登记数字资产（服务器/域名/SSL/AI会员/订阅/API）。",
+                      _obj({"kind": {"type": "string", "enum": ["server", "domain", "ssl", "subscription", "api", "device"]},
+                            "name": {"type": "string"}, "provider": {"type": "string"},
+                            "cost_monthly": {"type": "number"}, "renews_at": {"type": "string", "description": "YYYY-MM-DD"},
+                            "note": {"type": "string"}}, ["kind", "name"]), add_asset))
+
+        def list_assets() -> str:
+            from .assets import list_assets as _la
+            rows = _la(self.store)
+            return "\n".join(
+                f"- #{r['id']} [{r['kind']}] {r['name']} ¥{r['cost_monthly']:g}/月"
+                + (f" 到期 {r['renews_at']}" if r["renews_at"] else "")
+                for r in rows) or "暂无数字资产记录。"
+
+        self.add(Tool("list_assets", "查看全部有效数字资产与续费日期。", _obj({}), list_assets))
+
+        def audit_assets() -> str:
+            from .assets import audit_assets as _aud
+            a = _aud(self.store)
+            lines = [f"有效资产：{a['total_count']} 项，月均 ¥{a['monthly_total']}（年均 ¥{a['yearly_total']}）"]
+            if a["expiring_soon"]:
+                lines.append("30天内到期/续费：" + "；".join(f"{e['name']}({e['renews_at']},{e['days_left']}天)" for e in a["expiring_soon"]))
+            if a["overlaps"]:
+                lines.append("可能重叠的订阅：" + "；".join(f"{o['kind']}×{o['count']}({','.join(o['names'])})" for o in a["overlaps"]))
+            return "\n".join(lines)
+
+        self.add(Tool("audit_assets", "审计数字资产：汇总月/年开销、30天内续费提醒、重复订阅浪费。", _obj({}), audit_assets))
+
+        # ---- Echo (回响) reading archive & anti-spoiler recap
+        def add_book(title: str, author: str = "", status: str = "reading", progress: int = 0) -> str:
+            from .echo_api import add_book as _ab
+            bid = _ab(self.store, title, author, status, progress)
+            return f"已加入回响书架 #{bid}：《{title}》（当前进度 {progress}%）"
+
+        self.add(Tool("add_book", "把书加入「回响」书架（支持已读历史书导入）。",
+                      _obj({"title": {"type": "string"}, "author": {"type": "string"},
+                            "status": {"type": "string", "enum": ["reading", "done", "want"]},
+                            "progress": {"type": "integer", "minimum": 0, "maximum": 100}}, ["title"]), add_book))
+
+        def list_books() -> str:
+            from .echo_api import list_books as _lb
+            rows = _lb(self.store)
+            return "\n".join(f"- #{r['id']} 《{r['title']}》 {r['author']} [{r['status']} {r['progress']}%]（高亮 {r['highlight_count']}）"
+                             for r in rows) or "书架还是空的。"
+
+        self.add(Tool("list_books", "查看「回响」书架和当前阅读进度。", _obj({}), list_books))
+
+        def log_reading(book_id: int, progress: int, quote: str = "", note: str = "") -> str:
+            from .echo_api import update_book_progress, add_highlight
+            ok = update_book_progress(self.store, int(book_id), int(progress))
+            if not ok:
+                return f"没找到书籍 #{book_id}"
+            if quote:
+                add_highlight(self.store, int(book_id), quote, note, int(progress))
+            return f"已更新书籍 #{book_id} 进度为 {progress}%" + ("，并保存划线高亮。" if quote else "。")
+
+        self.add(Tool("log_reading", "更新阅读进度，并可选保存划线高亮与感想。",
+                      _obj({"book_id": {"type": "integer"}, "progress": {"type": "integer"},
+                            "quote": {"type": "string"}, "note": {"type": "string"}}, ["book_id", "progress"]), log_reading))
+
+        def book_recap(book_id: int) -> str:
+            from .echo_api import anti_spoiler_recap
+            rec = anti_spoiler_recap(self.store, int(book_id))
+            if not rec:
+                return f"没找到书籍 #{book_id}"
+            lines = [f"《{rec['book']['title']}》防剧透回顾（只到 {rec['safe_progress']}%）", rec["anti_spoiler_rule"]]
+            for h in rec["highlights"][-10:]:
+                lines.append(f"- [{h['progress']}%] 「{h['quote']}」" + (f" — {h['note']}" if h["note"] else ""))
+            return "\n".join(lines)
+
+        self.add(Tool("book_recap", "严格按当前阅读进度生成防剧透回顾（绝不剧透后面情节）。",
+                      _obj({"book_id": {"type": "integer"}}, ["book_id"]), book_recap))
+
+        # ---- external AI CLI discovery
+        def list_external_ais() -> str:
+            from .ext_tools import detect_external_ais
+            return "\n".join(f"- {x['name']}: {'已安装 ' + x['path'] if x['installed'] else '未安装'}（{x['desc']}）"
+                             for x in detect_external_ais())
+
+        self.add(Tool("list_external_ais", "探测本机已安装的外部 AI CLI（OpenCode / Codex / Claude / Gemini / Ollama / mmx）。",
+                      _obj({}), list_external_ais))
+
     # ------------------------------------------------------------ search
     def _web_search(self, query: str, n: int) -> str:
         key = self.cfg.get("search", {}).get("tavily_api_key")

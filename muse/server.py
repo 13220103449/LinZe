@@ -199,6 +199,8 @@ def make_handler(agent, cfg):
                     return self._send(200, target.read_bytes(), ctype)
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
+            if path == "/api/ping":
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽")})
             if not path.startswith("/api/"):
                 return self._send(404, {"error": "not found"})
             if not self._authed():
@@ -399,6 +401,44 @@ def make_handler(agent, cfg):
                     "mmx_ready": _sh.which("mmx") is not None,
                     "voices": voices,
                 })
+            if path == "/api/notes":
+                from .journal import list_notes
+                return self._send(200, {"notes": list_notes(store, (q.get("kind") or [""])[0] or None)})
+            if path == "/api/moments":
+                from .journal import list_moments
+                return self._send(200, {"moments": list_moments(store, (q.get("kind") or [""])[0] or None)})
+            if path == "/api/assets":
+                from .assets import audit_assets, list_assets
+                return self._send(200, {"assets": list_assets(store), "audit": audit_assets(store)})
+            if path == "/api/echo/books":
+                from .echo_api import list_books
+                return self._send(200, {"books": list_books(store)})
+            if path == "/api/echo/recap":
+                from .echo_api import anti_spoiler_recap
+                rec = anti_spoiler_recap(store, int((q.get("book_id") or ["0"])[0]))
+                return self._send(200 if rec else 404, rec or {"error": "书籍不存在"})
+            if path == "/api/external_ais":
+                from .ext_tools import detect_external_ais
+                return self._send(200, {"clis": detect_external_ais()})
+            if path == "/api/routing":
+                r = cfg.get("routing", {}) or {}
+                return self._send(200, {
+                    "local_zero_token": bool(r.get("local_zero_token", True)),
+                    "lazy_tools": bool(r.get("lazy_tools", True)),
+                    "max_calls_per_day": int(r.get("max_calls_per_day") or 0),
+                })
+            if path == "/api/nodes":
+                from .nodes import list_nodes, pick_best_node
+                port = int(cfg["server"].get("port") or 8765)
+                return self._send(200, {
+                    "nodes": list_nodes(store, port),
+                    "best": pick_best_node(store, default_port=port),
+                })
+            if path == "/api/nodes/best":
+                from .nodes import pick_best_node
+                port = int(cfg["server"].get("port") or 8765)
+                cap = (q.get("cap") or [""])[0].strip() or None
+                return self._send(200, pick_best_node(store, required_cap=cap, default_port=port))
             if path == "/api/memories":
                 return self._send(200, {"memories": store.list_memories(include_deleted="all" in q),
                                         "categories": CATEGORIES})
@@ -565,6 +605,114 @@ def make_handler(agent, cfg):
                         if r.returncode != 0 or not mp3.is_file():
                             return self._send(502, {"error": "TTS 合成失败: " + (r.stderr or r.stdout)[:200]})
                     return self._send(200, mp3.read_bytes(), "audio/mpeg")
+                if path == "/api/notes/add":
+                    from .journal import add_note, list_notes
+                    nid = add_note(store, str(body.get("kind") or "idea"), str(body.get("title") or ""),
+                                   str(body.get("raw_text") or body.get("content") or ""),
+                                   str(body.get("summary") or ""), str(body.get("tags") or ""))
+                    return self._send(200, {"ok": True, "id": nid, "notes": list_notes(store)})
+                if path == "/api/notes/delete":
+                    from .journal import delete_note, list_notes
+                    delete_note(store, int(body["id"]))
+                    return self._send(200, {"ok": True, "notes": list_notes(store)})
+                if path == "/api/moments/reflect":
+                    from .journal import generate_nightly_reflection, list_moments
+                    r = generate_nightly_reflection(store, body.get("date"))
+                    return self._send(200, {"ok": True, "created": r, "moments": list_moments(store)})
+                if path == "/api/assets/add":
+                    from .assets import add_asset, audit_assets, list_assets
+                    aid = add_asset(store, str(body.get("kind") or "subscription"), str(body.get("name") or ""),
+                                    str(body.get("provider") or ""), float(body.get("cost_monthly") or 0),
+                                    str(body.get("renews_at") or ""), str(body.get("note") or ""))
+                    return self._send(200, {"ok": True, "id": aid, "assets": list_assets(store), "audit": audit_assets(store)})
+                if path == "/api/assets/delete":
+                    from .assets import audit_assets, delete_asset, list_assets
+                    delete_asset(store, int(body["id"]))
+                    return self._send(200, {"ok": True, "assets": list_assets(store), "audit": audit_assets(store)})
+                if path == "/api/echo/books/add":
+                    from .echo_api import add_book, list_books
+                    bid = add_book(store, str(body.get("title") or ""), str(body.get("author") or ""),
+                                   str(body.get("status") or "reading"), int(body.get("progress") or 0),
+                                   int(body.get("total_pages") or 0), str(body.get("source") or "manual"))
+                    return self._send(200, {"ok": True, "id": bid, "books": list_books(store)})
+                if path == "/api/echo/books/progress":
+                    from .echo_api import list_books, update_book_progress
+                    update_book_progress(store, int(body["id"]), int(body["progress"]), body.get("status"))
+                    return self._send(200, {"ok": True, "books": list_books(store)})
+                if path == "/api/echo/highlight":
+                    from .echo_api import add_highlight
+                    hid = add_highlight(store, int(body["book_id"]), str(body["quote"]),
+                                        str(body.get("note") or ""), body.get("progress"), str(body.get("chapter") or ""))
+                    return self._send(200, {"ok": True, "id": hid})
+                if path == "/api/echo/books/delete":
+                    from .echo_api import delete_book, list_books
+                    delete_book(store, int(body["id"]))
+                    return self._send(200, {"ok": True, "books": list_books(store)})
+                if path == "/api/roundtable":
+                    from .ext_tools import run_roundtable
+                    topic = str(body.get("topic") or "").strip()
+                    if not topic:
+                        return self._send(400, {"error": "请填写讨论话题"})
+                    return self._send(200, {"ok": True, **run_roundtable(agent, topic)})
+                if path == "/api/routing":
+                    rc = cfg.setdefault("routing", {})
+                    if "local_zero_token" in body:
+                        rc["local_zero_token"] = bool(body["local_zero_token"])
+                    if "lazy_tools" in body:
+                        rc["lazy_tools"] = bool(body["lazy_tools"])
+                    if "max_calls_per_day" in body:
+                        rc["max_calls_per_day"] = max(0, int(body["max_calls_per_day"] or 0))
+                    cpath = Path(cfg.get("_config_path") or (Path(__file__).resolve().parent.parent / "config.json"))
+                    disk = json.loads(cpath.read_text(encoding="utf-8")) if cpath.exists() else {}
+                    disk["routing"] = dict(rc)
+                    cpath.write_text(json.dumps(disk, ensure_ascii=False, indent=2), encoding="utf-8")
+                    try:
+                        cpath.chmod(0o600)
+                    except OSError:
+                        pass
+                    return self._send(200, {"ok": True, **rc})
+                if path == "/api/companion/test":
+                    from datetime import datetime as _dt
+                    from .proactive import COMPANION_INSTRUCTION
+                    res = agent.proactive("companion", COMPANION_INSTRUCTION.format(
+                        now=_dt.now().strftime("%m-%d %H:%M"), gap="刚刚（测试试发一条）"))
+                    if not res:
+                        return self._send(200, {"ok": False, "error": "试发被跳过或模型调用失败"})
+                    return self._send(200, {"ok": True, **res})
+                if path == "/api/nodes/add":
+                    from .nodes import add_node, list_nodes, pick_best_node
+                    name = str(body.get("name") or "").strip()
+                    url = str(body.get("url") or "").strip()
+                    if not name or not url:
+                        return self._send(400, {"error": "节点名称和地址不能为空"})
+                    raw_caps = body.get("capabilities")
+                    if isinstance(raw_caps, str):
+                        caps = [c.strip() for c in raw_caps.replace("，", ",").split(",") if c.strip()]
+                    elif isinstance(raw_caps, list):
+                        caps = raw_caps
+                    else:
+                        caps = ["chat"]
+                    nid = add_node(store, name, url, str(body.get("region") or "lan"), caps,
+                                   int(body.get("priority") or 10), bool(body.get("is_primary", False)))
+                    return self._send(200, {"ok": True, "id": nid, "nodes": list_nodes(store),
+                                            "best": pick_best_node(store)})
+                if path == "/api/nodes/update":
+                    from .nodes import list_nodes, pick_best_node, update_node
+                    fields = {k: body[k] for k in ("name", "url", "region", "capabilities", "priority", "is_primary", "enabled") if k in body}
+                    update_node(store, int(body["id"]), **fields)
+                    return self._send(200, {"ok": True, "nodes": list_nodes(store), "best": pick_best_node(store)})
+                if path == "/api/nodes/delete":
+                    from .nodes import delete_node, list_nodes, pick_best_node
+                    delete_node(store, int(body["id"]))
+                    return self._send(200, {"ok": True, "nodes": list_nodes(store), "best": pick_best_node(store)})
+                if path == "/api/nodes/probe":
+                    from .nodes import list_nodes, pick_best_node, probe_all_nodes, probe_node
+                    if body.get("id"):
+                        probe_node(store, int(body["id"]))
+                        nodes = list_nodes(store)
+                    else:
+                        nodes = probe_all_nodes(store)
+                    return self._send(200, {"ok": True, "nodes": nodes, "best": pick_best_node(store)})
                 if path == "/api/pending/resolve":
                     return self._send(200, agent.resolve_pending(int(body["id"]), bool(body.get("approve"))))
                 if path == "/api/memories/add":

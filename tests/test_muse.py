@@ -101,7 +101,7 @@ class ChatTests(unittest.TestCase):
     def test_tool_loop_limit(self):
         agent, llm = make(lambda m, t: {"content": "", "tool_calls": [tool_call("get_current_time", {})]} if t
                           else {"content": "好了", "tool_calls": []}, max_tool_steps=3)
-        r = agent.chat("几点")
+        r = agent.chat("帮我连续查三次")
         self.assertEqual(r["reply"], "好了")
         self.assertEqual(len(llm.calls), 4)
 

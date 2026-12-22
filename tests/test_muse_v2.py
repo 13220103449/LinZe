@@ -1,0 +1,157 @@
+import json
+import tempfile
+import unittest
+import urllib.request
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from muse.agent import Agent
+from muse.assets import add_asset, audit_assets
+from muse.config import load_config
+from muse.echo_api import add_book, add_highlight, anti_spoiler_recap, update_book_progress
+from muse.ext_tools import detect_external_ais, run_roundtable
+from muse.journal import add_note, generate_nightly_reflection, list_notes
+from muse.llm import ScriptedLLM
+from muse.router import check_daily_budget, local_reply, select_tool_names
+from muse.server import serve_in_thread
+from muse.store import Store
+
+
+def make_agent(script=None):
+    tmp = tempfile.mkdtemp()
+    cfg = load_config(Path(tmp) / "none.json")
+    cfg["data_dir"] = tmp + "/data"
+    cfg["workspace_dir"] = tmp + "/ws"
+    return Agent(cfg, Store(cfg["data_dir"]), ScriptedLLM(script))
+
+
+class RouterTests(unittest.TestCase):
+    def test_zero_token_rules(self):
+        ag = make_agent(["should NOT be called"])
+        r1 = ag.chat("现在几点了")
+        self.assertEqual(r1.get("tier"), "local-0token")
+        self.assertEqual(len(ag.llm.calls), 0)
+        r2 = ag.chat("记住 冰美式=每天一杯")
+        self.assertIn("记下了", r2["reply"])
+        r3 = ag.chat("回忆 冰美式")
+        self.assertIn("每天一杯", r3["reply"])
+        self.assertEqual(len(ag.llm.calls), 0)
+        self.assertIn("今日简报", ag.chat("今日简报")["reply"])
+
+    def test_lazy_tool_wakeup(self):
+        avail = {"remember", "search_memory", "get_current_time", "list_bots", "create_bot",
+                 "delegate_to_bot", "web_search", "add_asset", "audit_assets", "book_recap", "create_site"}
+        small = select_tool_names("哥今天好累", avail)
+        self.assertNotIn("audit_assets", small)
+        self.assertNotIn("book_recap", small)
+        assets_sel = select_tool_names("看看我的服务器和域名什么时候续费", avail)
+        self.assertIn("audit_assets", assets_sel)
+        echo_sel = select_tool_names("帮我回顾这本书，别剧透", avail)
+        self.assertIn("book_recap", echo_sel)
+
+    def test_daily_budget_circuit_breaker(self):
+        ag = make_agent(["hi"])
+        ag.cfg["routing"]["max_calls_per_day"] = 1
+        ag.store.log_llm_usage("linze", "mmx", "MiniMax-M2.7", 100, True)
+        ok, msg = check_daily_budget(ag.store, ag.cfg)
+        self.assertFalse(ok)
+        self.assertIn("预算上限", msg)
+        r = ag.chat("聊个复杂的长话题吧")
+        self.assertIn("预算上限", r["reply"])
+        self.assertEqual(len(ag.llm.calls), 0)
+
+
+class JournalAssetsEchoTests(unittest.TestCase):
+    def test_natural_notes_preserve_raw_and_reflection(self):
+        ag = make_agent()
+        nid = add_note(ag.store, "idea", "书稿灵感", "原话一字不差留着 2046 年再看", summary="摘要")
+        self.assertEqual(list_notes(ag.store)[0]["id"], nid)
+        self.assertIn("一字不差", list_notes(ag.store)[0]["raw_text"])
+        ag.store.add_message("user", "今天忙完了")
+        ref = generate_nightly_reflection(ag.store)
+        self.assertIn("夜间复盘", ref["title"])
+        self.assertIn("今天一共聊了 1 轮", ref["content"])
+
+    def test_assets_audit_cost_expiring_overlap(self):
+        ag = make_agent()
+        soon = (datetime.now() + timedelta(days=10)).strftime("%Y-%m-%d")
+        add_asset(ag.store, "server", "海外机 cache01", cost_monthly=35, renews_at=soon)
+        add_asset(ag.store, "subscription", "AI 会员 A", cost_monthly=140)
+        add_asset(ag.store, "subscription", "AI 会员 B", cost_monthly=140)
+        aud = audit_assets(ag.store)
+        self.assertEqual(aud["monthly_total"], 315.0)
+        self.assertEqual(aud["yearly_total"], 3780.0)
+        self.assertEqual(len(aud["expiring_soon"]), 1)
+        self.assertEqual(len(aud["overlaps"]), 1)
+
+    def test_echo_anti_spoiler_recap(self):
+        ag = make_agent()
+        bid = add_book(ag.store, "三体", "刘慈欣", progress=40)
+        add_highlight(ag.store, bid, "给岁月以文明", progress=25, note="震撼")
+        add_highlight(ag.store, bid, "后期剧透句子", progress=85)
+        rec = anti_spoiler_recap(ag.store, bid)
+        self.assertEqual(len(rec["highlights"]), 1)
+        self.assertEqual(rec["highlights"][0]["quote"], "给岁月以文明")
+        update_book_progress(ag.store, bid, 100)
+        self.assertEqual(len(anti_spoiler_recap(ag.store, bid)["highlights"]), 2)
+
+    def test_external_clis_and_roundtable(self):
+        clis = detect_external_ais()
+        self.assertTrue(any(c["name"] == "mmx" for c in clis))
+        ag = make_agent(["观点一", "观点二", "观点三"])
+        rt = run_roundtable(ag, "要不要换服务器")
+        self.assertEqual(len(rt["perspectives"]), 3)
+
+
+class V2EndpointsTests(unittest.TestCase):
+    def test_all_new_endpoints(self):
+        ag = make_agent(["试发消息来了", "观点A", "观点B", "观点C"])
+        ag._force_ready = True
+        ag.cfg["server"]["port"] = 0
+        ag.cfg["server"]["access_token"] = "tok"
+        httpd = serve_in_thread(ag, ag.cfg)
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+
+        def req(path, body=None):
+            r = urllib.request.Request(base + path, data=json.dumps(body).encode() if body is not None else None,
+                                       headers={"X-Muse-Token": "tok", "Content-Type": "application/json"})
+            with urllib.request.urlopen(r) as resp:
+                return json.loads(resp.read().decode())
+        try:
+            self.assertTrue(req("/api/notes/add", {"kind": "idea", "title": "测试", "raw_text": "原话"})["ok"])
+            self.assertEqual(len(req("/api/notes")["notes"]), 1)
+            self.assertTrue(req("/api/moments/reflect", {})["ok"])
+            self.assertEqual(len(req("/api/moments")["moments"]), 1)
+            self.assertTrue(req("/api/assets/add", {"kind": "domain", "name": "dhmip.cn", "cost_monthly": 10})["ok"])
+            self.assertEqual(req("/api/assets")["audit"]["monthly_total"], 10.0)
+            b = req("/api/echo/books/add", {"title": "百年孤独", "progress": 30})
+            self.assertTrue(b["ok"])
+            req("/api/echo/highlight", {"book_id": b["id"], "quote": "多年以后", "progress": 10})
+            self.assertEqual(len(req(f"/api/echo/recap?book_id={b['id']}")["highlights"]), 1)
+            self.assertTrue(req("/api/routing", {"max_calls_per_day": 50})["ok"])
+            self.assertEqual(req("/api/routing")["max_calls_per_day"], 50)
+            self.assertIn("clis", req("/api/external_ais"))
+            self.assertTrue(req("/api/companion/test", {})["ok"])
+            self.assertEqual(len(req("/api/roundtable", {"topic": "测试圆桌"})["perspectives"]), 3)
+            # CDN Node Mesh: /api/ping + live probe + capability routing + failover
+            with urllib.request.urlopen(base + "/api/ping") as resp:
+                self.assertTrue(json.loads(resp.read().decode())["ok"])
+            self.assertEqual(len(req("/api/nodes")["nodes"]), 1)
+            gpu = req("/api/nodes/add", {"name": "Windows GPU", "url": base, "region": "lan",
+                                         "capabilities": "chat,gpu,ollama"})
+            dead = req("/api/nodes/add", {"name": "Offline Overseas", "url": "http://127.0.0.1:1",
+                                          "region": "overseas", "capabilities": "overseas"})
+            req("/api/nodes/probe", {"id": gpu["id"]})
+            req("/api/nodes/probe", {"id": dead["id"]})
+            best_gpu = req("/api/nodes/best?cap=gpu")
+            self.assertTrue(best_gpu["matched_capability"])
+            self.assertEqual(best_gpu["best"]["id"], gpu["id"])
+            best_ov = req("/api/nodes/best?cap=overseas")
+            self.assertFalse(best_ov["matched_capability"])  # offline -> graceful fallback
+            self.assertTrue(req("/api/nodes/delete", {"id": dead["id"]})["ok"])
+        finally:
+            httpd.shutdown()
+
+
+if __name__ == "__main__":
+    unittest.main()

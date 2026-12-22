@@ -44,6 +44,11 @@ DEFAULTS = {
     "workspace_dir": str(Path.home() / "MuseWorkspace"),
     "allow_shell": False,
     "search": {"tavily_api_key": "", "provider": "auto"},
+    "routing": {
+        "local_zero_token": True,
+        "lazy_tools": True,
+        "max_calls_per_day": 0,   # 0 = unlimited
+    },
     "tts": {
         "enabled": True,
         "provider": "mmx",
