@@ -458,5 +458,38 @@ class LLMPoolTests(unittest.TestCase):
         self.assertEqual(infer_model_tier("glm-4-flash", "Zhipu"), "free")
 
 
+class GroupChatTests(unittest.TestCase):
+    def test_group_self_invite_and_leave(self):
+        from muse.groups import create_group, delete_group, get_group, parse_group_actions, send_group_message
+        clean, inv, lv = parse_group_actions("我先看报表。\n[INVITE: 程序员 | 需要写接口]\n[LEAVE: 跑错群了]")
+        self.assertEqual(clean, "我先看报表。")
+        self.assertEqual(inv, [("程序员", "需要写接口")])
+        self.assertEqual(lv, ["跑错群了"])
+
+        ag = make_agent([
+            "业务流程我熟，技术要拉程序员来。\n[INVITE: 程序员 | 小程序开发]",
+            "这群是做小程序的，我先撤了。\n[LEAVE: 不对口]",
+            "收到，我来设计后端和小程序页面！",
+        ])
+        st = ag.store
+        sbux = next(b for b in st.list_bots() if b["name"] == "星巴克")
+        dev_id = st.add_bot("程序员", "负责写代码和小程序开发", keywords="代码,小程序")
+        hr_id = st.add_bot("人事专员", "负责招聘", keywords="招聘")
+        cg = create_group(st, "星巴克小程序开发", [sbux["id"], hr_id], "内部工具")
+        self.assertTrue(cg["ok"])
+        res = send_group_message(ag, cg["id"], "一起讨论怎么开发星巴克小程序")
+        self.assertTrue(res["ok"])
+        member_ids = res["group"]["member_ids"]
+        self.assertIn(dev_id, member_ids)        # autonomously invited!
+        self.assertNotIn(hr_id, member_ids)      # autonomously left!
+        self.assertIn(sbux["id"], member_ids)
+        texts = "\n".join(m["content"] for m in res["messages"])
+        self.assertIn("邀请了「程序员」", texts)
+        self.assertIn("已自动退群", texts)
+        self.assertIn("设计后端", texts)
+        self.assertTrue(delete_group(st, cg["id"])["ok"])
+        self.assertIsNone(get_group(st, cg["id"]))
+
+
 if __name__ == "__main__":
     unittest.main()

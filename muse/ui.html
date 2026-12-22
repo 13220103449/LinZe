@@ -552,6 +552,16 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
     </div>
     <div id="botRoster"></div>
 
+    <div class="subside-sec">
+      <span>群聊</span>
+      <span style="display:flex;gap:2px;align-items:center">
+        <button class="bot-add-mini" id="btnAddGroup" title="新建多 Bot 群聊">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </span>
+    </div>
+    <div id="groupRoster"></div>
+
     <div class="subside-sec"><span>功能</span></div>
     <button class="thread-item" data-view="feed">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8M15 18h-5M10 6h8v4h-8V6Z"/></svg>
@@ -761,6 +771,22 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
           <button class="comp-btn" id="botBackBtn" title="回到林泽主聊天">←</button>
           <textarea id="botInput" rows="1" placeholder="直接给这个 Bot 派单…"></textarea>
           <button class="comp-btn send" id="botSendBtn" title="派单">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-group">
+      <div class="chat-head" id="groupHead" style="padding:10px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--panel)"></div>
+      <div class="chat-scroll" id="groupScroll">
+        <div class="chat-stream" id="groupStream"></div>
+      </div>
+      <div class="composer-wrap">
+        <div class="composer">
+          <button class="comp-btn" id="grpBackBtn" title="回到林泽主聊天">←</button>
+          <textarea id="grpInput" rows="1" placeholder="在群里发消息讨论（Bot 可自己拉人或退群）…"></textarea>
+          <button class="comp-btn send" id="grpSendBtn" title="发送">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
           </button>
         </div>
@@ -3148,6 +3174,120 @@ async function sendDirectBotTask(){
 $('#botSendBtn').onclick = sendDirectBotTask;
 $('#botInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendDirectBotTask(); } });
 
+/* ===== Multi-Bot Group Chat ===== */
+let groups = [], activeGroupId = null;
+async function loadGroups(){
+  try {
+    const r = await api('/api/groups');
+    groups = r.groups || [];
+    renderGroupRoster();
+  } catch(e){}
+}
+function renderGroupRoster(){
+  const el = $('#groupRoster');
+  if (!el) return;
+  if (!groups.length){
+    el.innerHTML = `<div class="hint" style="padding:4px 12px;font-size:11px">点「+」拉 Bot 进群讨论</div>`;
+    return;
+  }
+  el.innerHTML = groups.map(g => `<button class="thread-item ${activeGroupId===g.id && currentView==='group'?'active':''}" data-gid="${g.id}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+    <span style="flex:1;text-overflow:ellipsis;overflow:hidden;white-space:nowrap">${esc(g.name)}</span>
+    <span class="hint" style="font-size:10px">${(g.members||[]).length}</span>
+  </button>`).join('');
+  el.querySelectorAll('[data-gid]').forEach(b => b.onclick = () => {
+    openGroup(+b.dataset.gid);
+    if (isMobile()) setSubsideOpen(false);
+  });
+}
+function renderGroupMessages(g, msgs){
+  const head = $('#groupHead');
+  const chips = (g.members||[]).map(m => `<span style="display:inline-flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px"><span style="width:7px;height:7px;border-radius:50%;background:${esc(m.color)}"></span>${esc(m.name)}</span>`).join(' ');
+  head.innerHTML = `<div style="min-width:0">
+    <div style="font-weight:600;font-size:14px">${esc(g.name)}${g.topic?` <span class="hint" style="font-weight:400">· ${esc(g.topic)}</span>`:''}</div>
+    <div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px">${chips}</div>
+  </div>
+  <button class="btn" id="grpDelBtn" style="padding:4px 10px;font-size:11px;color:var(--danger);flex-shrink:0">删群</button>`;
+  $('#grpDelBtn').onclick = async () => {
+    if (!confirm(`确定删除群聊「${g.name}」？`)) return;
+    const r = await api('/api/groups/delete', { id: g.id });
+    groups = r.groups || []; activeGroupId = null;
+    renderGroupRoster(); switchView('chat');
+  };
+  const st = $('#groupStream');
+  st.innerHTML = (msgs||[]).map(m => {
+    if (m.sender_type === 'system'){
+      return `<div class="event-chip">${esc(m.content)}</div>`;
+    }
+    if (m.sender_type === 'user'){
+      return `<div class="turn me"><div class="bubble">${esc(m.content).replace(/\n/g,'<br>')}</div></div>`;
+    }
+    return `<div class="turn bot">
+      <div style="font-size:11px;margin:0 0 3px 6px;display:flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:${esc(m.sender_color||'#64748b')}"></span><b>${esc(m.sender_name)}</b></div>
+      <div class="bubble">${md(m.content)}</div>
+    </div>`;
+  }).join('');
+  const sc = $('#groupScroll'); sc.scrollTop = sc.scrollHeight;
+}
+async function openGroup(gid){
+  activeGroupId = gid; activeBotId = null;
+  switchView('group'); renderGroupRoster();
+  const r = await api('/api/groups/messages?id=' + gid);
+  if (r.group) renderGroupMessages(r.group, r.messages);
+}
+function openCreateGroupModal(){
+  openModal('新建多 Bot 群聊', root => {
+    root.innerHTML = `<div class="set-card" style="margin-top:0">
+      <input class="input-box" id="ngName" placeholder="群名，如：星巴克小程序开发群" style="margin-bottom:8px">
+      <input class="input-box" id="ngTopic" placeholder="讨论主题（选填）" style="margin-bottom:10px">
+      <div class="hint" style="margin-bottom:6px">选择初始成员 Bot（讨论中 Bot 觉得拉错人或需要同事会自己退群/拉人）：</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+        ${(bots||[]).map(b => `<label style="display:inline-flex;align-items:center;gap:5px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;cursor:pointer;font-size:13px">
+          <input type="checkbox" value="${b.id}" class="ng-mem">
+          <span style="width:8px;height:8px;border-radius:50%;background:${esc(b.color||'#64748b')}"></span>${esc(b.name)}
+        </label>`).join('')}
+      </div>
+      <button class="btn primary" id="ngCreateBtn">创建群聊</button> <span class="hint" id="ngMsg"></span>
+    </div>`;
+    root.querySelector('#ngCreateBtn').onclick = async () => {
+      const name = root.querySelector('#ngName').value.trim();
+      const topic = root.querySelector('#ngTopic').value.trim();
+      const member_ids = [...root.querySelectorAll('.ng-mem:checked')].map(x => +x.value);
+      const r = await api('/api/groups/create', { name, topic, member_ids });
+      if (!r.ok){ root.querySelector('#ngMsg').textContent = r.error || '创建失败'; return; }
+      groups = r.groups || []; closeModal(); renderGroupRoster(); openGroup(r.id);
+    };
+  }, true);
+}
+$('#btnAddGroup').onclick = openCreateGroupModal;
+$('#grpBackBtn').onclick = () => { activeGroupId = null; switchView('chat'); renderGroupRoster(); };
+async function sendGroupMsg(){
+  const ta = $('#grpInput'); const text = ta.value.trim();
+  if (!text || !activeGroupId || busy) return;
+  busy = true; ta.value = ''; ta.style.height = 'auto';
+  $('#grpSendBtn').disabled = true;
+  const st = $('#groupStream');
+  const tmp = document.createElement('div'); tmp.className = 'turn me';
+  tmp.innerHTML = `<div class="bubble">${esc(text).replace(/\n/g,'<br>')}</div>`;
+  st.appendChild(tmp);
+  const wait = document.createElement('div'); wait.className = 'event-chip';
+  wait.textContent = '群成员思考讨论中…';
+  st.appendChild(wait);
+  const sc = $('#groupScroll'); sc.scrollTop = sc.scrollHeight;
+  try {
+    const r = await api('/api/groups/send', { id: activeGroupId, text });
+    if (r.ok){
+      groups = r.groups || groups;
+      renderGroupRoster();
+      renderGroupMessages(r.group, r.messages);
+    } else alert(r.error || '发送失败');
+  } finally {
+    busy = false; $('#grpSendBtn').disabled = false;
+  }
+}
+$('#grpSendBtn').onclick = sendGroupMsg;
+$('#grpInput').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendGroupMsg(); } });
+
 /* ===== Boot & Poll ===== */
 async function poll(){
   try {
@@ -3281,6 +3421,7 @@ async function boot(){
   }
   scrollBottom();
   loadOverview();
+  loadGroups();
   connectSSE();
   // Safety fallback poll only when SSE isn't active
   setInterval(() => { if (!busy && !sseOk) poll(); }, 15000);

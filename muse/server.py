@@ -535,6 +535,13 @@ def make_handler(agent, cfg):
                     "routing": routing_summary(store),
                     "tiers": TIERS,
                 })
+            if path == "/api/groups":
+                from .groups import list_groups
+                return self._send(200, {"groups": list_groups(store)})
+            if path == "/api/groups/messages":
+                from .groups import get_group, get_group_messages
+                gid = int((q.get("id") or ["0"])[0] or 0)
+                return self._send(200, {"group": get_group(store, gid), "messages": get_group_messages(store, gid)})
             if path == "/api/memories":
                 return self._send(200, {"memories": store.list_memories(include_deleted="all" in q),
                                         "categories": CATEGORIES})
@@ -972,6 +979,22 @@ def make_handler(agent, cfg):
                     r = delete_model(store, str(body.get("provider_id") or ""), str(body.get("model_id") or ""))
                     r["routing"] = routing_summary(store)
                     return self._send(200, r)
+                if path == "/api/groups/create":
+                    from .groups import create_group
+                    r = create_group(store, str(body.get("name") or ""), list(body.get("member_ids") or []),
+                                     str(body.get("topic") or ""))
+                    return self._send(200 if r.get("ok") else 400, r)
+                if path == "/api/groups/members":
+                    from .groups import update_group_members
+                    r = update_group_members(store, int(body["id"]), list(body.get("member_ids") or []))
+                    return self._send(200 if r.get("ok") else 400, r)
+                if path == "/api/groups/delete":
+                    from .groups import delete_group
+                    return self._send(200, delete_group(store, int(body["id"])))
+                if path == "/api/groups/send":
+                    from .groups import send_group_message
+                    r = send_group_message(agent, int(body["id"]), str(body.get("text") or ""))
+                    return self._send(200 if r.get("ok") else 400, r)
                 if path == "/api/pending/resolve":
                     return self._send(200, agent.resolve_pending(int(body["id"]), bool(body.get("approve"))))
                 if path == "/api/memories/add":
