@@ -4,48 +4,48 @@
    ========================================================================== */
 
 :root {
-  /* Color Palette — Light Theme (Stitch 2026 Tonal Layering) */
-  --bg-page: #F4F5F8;
+  /* Color Palette — Grok Ultra-Minimal Light Theme (Pure White + Hairline) */
+  --bg-page: #FFFFFF;
   --bg-surface: #FFFFFF;
   --bg-surface-elevated: #FFFFFF;
-  --bg-subtle: #EBEEF4;
-  --bg-hover: #E1E5EE;
-  --bg-active: #D8DEE9;
+  --bg-subtle: #F4F4F5;
+  --bg-hover: #EFEFF1;
+  --bg-active: #E6E6E9;
 
-  --text-primary: #17181C;
-  --text-secondary: #5A5E67;
-  --text-tertiary: #737780;
-  --text-muted: #8D919A;
+  --text-primary: #111111;
+  --text-secondary: #52525B;
+  --text-tertiary: #71717A;
+  --text-muted: #A1A1AA;
   --text-inverse: #FFFFFF;
 
-  --brand-primary: #1E54E5;
-  --brand-primary-hover: #326BFF;
-  --brand-primary-active: #1744C0;
-  --brand-soft: #EAF1FF;
-  --brand-soft-hover: #DCE8FF;
-  --brand-border: rgba(50, 107, 255, 0.22);
+  --brand-primary: #111111;
+  --brand-primary-hover: #27272A;
+  --brand-primary-active: #000000;
+  --brand-soft: #F2F2F4;
+  --brand-soft-hover: #E7E7EB;
+  --brand-border: #E4E4E7;
 
   /* Semantic Colors */
-  --success: #137D56;
-  --success-soft: #E6F7F0;
-  --warning: #B45309;
+  --success: #16A34A;
+  --success-soft: #DCFCE7;
+  --warning: #D97706;
   --warning-soft: #FEF3C7;
-  --danger: #D92D20;
-  --danger-soft: #FEE4E2;
-  --info: #326BFF;
-  --info-soft: #EAF1FF;
+  --danger: #DC2626;
+  --danger-soft: #FEE2E2;
+  --info: #2563EB;
+  --info-soft: #EFF6FF;
 
-  /* Chat Bubbles */
-  --bubble-user-bg: linear-gradient(135deg, #326BFF, #1E54E5);
-  --bubble-user-text: #FFFFFF;
+  /* Chat Bubbles (Grok Light Monochrome Pill + Clean Open AI Text) */
+  --bubble-user-bg: #F2F2F4;
+  --bubble-user-text: #111111;
   --bubble-ai-bg: #FFFFFF;
   --bubble-ai-border: transparent;
-  --bubble-ai-text: #17181C;
+  --bubble-ai-text: #111111;
 
   /* Borders & Dividers */
-  --border-light: #E4E7F0;
-  --border-default: #DCE0EC;
-  --border-strong: #C6CCD9;
+  --border-light: #ECECEF;
+  --border-default: #E2E2E6;
+  --border-strong: #D1D1D6;
 
   /* Shadows */
   --shadow-xs: 0 1px 2px rgba(16, 17, 20, 0.04);
@@ -98,27 +98,27 @@
   --touch-min: 44px;
 }
 
-/* Dark Theme */
+/* Dark Theme (Grok Dark Charcoal) */
 [data-theme="dark"] {
-  --bg-page: #101114;
-  --bg-surface: #191B20;
-  --bg-surface-elevated: #23262D;
-  --bg-subtle: #23262D;
-  --bg-hover: #2A2E37;
-  --bg-active: #323742;
+  --bg-page: #1C1C1C;
+  --bg-surface: #1C1C1C;
+  --bg-surface-elevated: #242424;
+  --bg-subtle: #242424;
+  --bg-hover: #2C2C2E;
+  --bg-active: #343438;
 
-  --text-primary: #F5F5F7;
-  --text-secondary: #C4C7CE;
-  --text-tertiary: #A1A1AA;
-  --text-muted: #71747E;
-  --text-inverse: #101114;
+  --text-primary: #F5F5F5;
+  --text-secondary: #C4C4C8;
+  --text-tertiary: #9A9AA0;
+  --text-muted: #76767C;
+  --text-inverse: #111111;
 
-  --brand-primary: #7197FF;
-  --brand-primary-hover: #87A7FF;
-  --brand-primary-active: #5A84F7;
-  --brand-soft: rgba(113, 151, 255, 0.14);
-  --brand-soft-hover: rgba(113, 151, 255, 0.22);
-  --brand-border: rgba(113, 151, 255, 0.28);
+  --brand-primary: #FFFFFF;
+  --brand-primary-hover: #E4E4E7;
+  --brand-primary-active: #D4D4D8;
+  --brand-soft: #2A2A2D;
+  --brand-soft-hover: #323236;
+  --brand-border: #36363A;
 
   --success: #34D399;
   --success-soft: rgba(52, 211, 153, 0.14);
@@ -126,18 +126,18 @@
   --warning-soft: rgba(251, 191, 36, 0.14);
   --danger: #F87171;
   --danger-soft: rgba(248, 113, 113, 0.15);
-  --info: #7197FF;
-  --info-soft: rgba(113, 151, 255, 0.14);
+  --info: #60A5FA;
+  --info-soft: rgba(96, 165, 250, 0.14);
 
-  --bubble-user-bg: #326BFF;
-  --bubble-user-text: #FFFFFF;
-  --bubble-ai-bg: #1F2229;
-  --bubble-ai-border: #2C303A;
-  --bubble-ai-text: #F5F5F7;
+  --bubble-user-bg: #2A2A2D;
+  --bubble-user-text: #F5F5F5;
+  --bubble-ai-bg: #1C1C1C;
+  --bubble-ai-border: transparent;
+  --bubble-ai-text: #F5F5F5;
 
-  --border-light: #22252C;
-  --border-default: #2B2F39;
-  --border-strong: #3B404E;
+  --border-light: #2A2A2D;
+  --border-default: #303034;
+  --border-strong: #404046;
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.35);

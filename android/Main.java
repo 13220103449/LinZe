@@ -306,7 +306,7 @@ public class Main extends Activity {
   dark=(getResources().getConfiguration().uiMode&0x30)==0x20;
   if(dark){
    setTheme(android.R.style.Theme_Material_NoActionBar);
-   INK=0xfff5f6fa;IRIS=0xff90adff;SOFT=0xff20242e;BG=0xff101114;MUTED=0xffb5bac7;
+   INK=0xfff5f5f5;IRIS=0xffffffff;SOFT=0xff2a2a2a;BG=0xff1c1c1c;MUTED=0xff9a9aa0;LINE=0xff2b2b2b;CARD=0xff242424;
   }
   super.onCreate(b);
   getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
@@ -345,15 +345,19 @@ public class Main extends Activity {
  }
  protected void onResume(){super.onResume();visible=true;timer.post(poll);if(Call.active!=null)showCall();}
  protected void onPause(){if(panel!=null)panel.dismiss();if(voice!=null)voice.stop();visible=false;timer.removeCallbacks(poll);super.onPause();}
- int INK=0xff17181c,IRIS=0xff1e54e5,SOFT=0xffebeef4,BG=0xfffafafb,MUTED=0xff5a5e67;
+ int INK=0xff111111,IRIS=0xff111111,SOFT=0xfff2f2f2,BG=0xffffffff,MUTED=0xff6e6e73,LINE=0xffececec,CARD=0xffffffff;
  boolean dark;
  android.graphics.drawable.GradientDrawable shape(int color,int radius){
   android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
   d.setColor(color);d.setCornerRadius(dp(radius));return d;
  }
+ android.graphics.drawable.GradientDrawable shapeBorder(int color,int stroke,int radius){
+  android.graphics.drawable.GradientDrawable d=shape(color,radius);
+  d.setStroke(dp(1),stroke);return d;
+ }
  void style(Button b,int bg,int fg){
   b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setAllCaps(false);b.setStateListAnimator(null);b.setTextSize(15);b.setTextColor(fg);
-  b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33326bff),shape(bg,24),null));
+  b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22000000),shape(bg,24),null));
   b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(12),0,dp(12),0);
  }
  Button pill(LinearLayout row,String title,View.OnClickListener fn){
@@ -412,30 +416,30 @@ public class Main extends Activity {
      p.setStyle(android.graphics.Paint.Style.STROKE);
      c.drawRoundRect(-4,-10,4,3,4,4,p);c.drawArc(-8,-8,8,7,0,180,false,p);c.drawLine(0,7,0,10,p);break;
     default:
-     p.setColor(0xff1e54e5);c.drawCircle(0,0,20,p);p.setColor(-1);
+     p.setColor(kind.equals("send")?INK:0xff2563eb);c.drawCircle(0,0,18,p);p.setColor(kind.equals("send")?BG:-1);
      if(kind.equals("send")){
-      c.drawLine(0,8,0,-8,p);c.drawLine(-7,-1,0,-8,p);c.drawLine(7,-1,0,-8,p);
-     }else if(Call.active!=null)c.drawRoundRect(-6,-6,6,6,2,2,p);
+      c.drawLine(0,7,0,-7,p);c.drawLine(-6,-1,0,-7,p);c.drawLine(6,-1,0,-7,p);
+     }else if(Call.active!=null)c.drawRoundRect(-5,-5,5,5,2,2,p);
      else{int[] h={3,7,10,6,3};for(int i=0;i<5;i++)c.drawLine(i*4-8,-h[i],i*4-8,h[i],p);}
    }
   }
  }
  void welcome(){
   LinearLayout intro=new LinearLayout(this);intro.setOrientation(1);intro.setGravity(Gravity.CENTER);
-  feed.addView(intro,-1,-2);intro.setPadding(0,dp(12),0,dp(70));
-  intro.addView(new Mark(),dp(82),dp(82));
-  TextView hello=label(intro,"今天想聊点什么？",23);hello.setGravity(17);hello.setTypeface(null,1);
-  hello.setPadding(0,dp(18),0,0);
+  feed.addView(intro,-1,-2);intro.setPadding(0,dp(16),0,dp(56));
+  intro.addView(new Mark(),dp(60),dp(60));
+  TextView hello=label(intro,"今天想聊点什么？",24);hello.setGravity(17);hello.setTypeface(null,1);
+  hello.setPadding(0,dp(14),0,0);
  }
  void message(String text,boolean mine){
-  TextView v=new TextView(this);v.setText(text);v.setTextSize(16);v.setTextColor(INK);v.setLineSpacing(dp(4),1);
-  v.setTextIsSelectable(true);v.setPadding(dp(15),dp(11),dp(15),dp(11));
+  TextView v=new TextView(this);v.setText(text);v.setTextSize(15.5f);v.setTextColor(INK);v.setLineSpacing(dp(4),1);
+  v.setTextIsSelectable(true);v.setPadding(dp(15),dp(10),dp(15),dp(10));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);
-  lp.gravity=mine?Gravity.END:Gravity.START;lp.setMargins(mine?dp(36):0,dp(8),mine?0:dp(12),dp(8));
-  if(mine){v.setBackground(shape(0xff1e54e5,19));v.setTextColor(-1);}
+  lp.gravity=mine?Gravity.END:Gravity.START;lp.setMargins(mine?dp(40):0,dp(6),mine?0:dp(12),dp(10));
+  if(mine){v.setBackground(shape(SOFT,20));v.setTextColor(INK);}
   else{
-   LinearLayout id=new LinearLayout(this);id.setGravity(16);feed.addView(id);id.addView(new Mark(),dp(32),dp(32));
-   label(id,"林泽",14).setTypeface(null,1);v.setBackground(shape(dark?SOFT:0xffffffff,19));
+   LinearLayout id=new LinearLayout(this);id.setGravity(16);feed.addView(id);id.addView(new Mark(),dp(28),dp(28));
+   label(id,"林泽",13).setTypeface(null,1);v.setBackground(null);v.setPadding(dp(4),dp(4),dp(8),dp(6));
   }
   feed.addView(v,lp);
  }
@@ -571,8 +575,8 @@ public class Main extends Activity {
    scroll.setFillViewport(true);feed.setGravity(Gravity.CENTER_VERTICAL);
    page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
    chips=new LinearLayout(this);chips.setGravity(16);HorizontalScrollView tray=new HorizontalScrollView(this);tray.addView(chips);page.addView(tray);
-   LinearLayout compose=new LinearLayout(this);compose.setGravity(16);compose.setBackground(shape(SOFT,28));
-   compose.setPadding(dp(1),dp(4),dp(4),dp(4));page.addView(compose);
+   LinearLayout compose=new LinearLayout(this);compose.setGravity(16);compose.setBackground(shapeBorder(CARD,LINE,28));
+   compose.setPadding(dp(4),dp(4),dp(4),dp(4));page.addView(compose);
    LinearLayout quick=new LinearLayout(this);quick.setOrientation(1);
    new Icon(compose,"plus","快捷操作",v->sheet("快捷操作",quick));
    action(quick,"选择图片",v->pick(true));action(quick,"上传文件",v->pick(false));
