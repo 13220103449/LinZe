@@ -287,6 +287,18 @@ class Agent:
         active_llm = llm_override or self.llm
         prov = getattr(active_llm, "model", "") and (self.cfg.get("llm", {}).get("provider", ""))
         model = getattr(active_llm, "model", "") or self.cfg.get("llm", {}).get("model", "")
+        if llm_override is None and type(self.llm).__name__ != "ScriptedLLM":
+            from .llm import OpenAICompatLLM
+            from .llm_pool import pick_model_for_task
+            picked = pick_model_for_task(self.store, query)
+            if picked:
+                active_llm = OpenAICompatLLM(
+                    base_url=picked["base_url"],
+                    api_key=picked["api_key"],
+                    model=picked["model"],
+                )
+                prov = f"{picked['provider_name']}:{picked['tier']}"
+                model = picked["model"]
         for step in range(max_steps + 1):
             t0 = _time.monotonic()
             try:

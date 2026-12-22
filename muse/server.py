@@ -126,21 +126,48 @@ def make_handler(agent, cfg):
             pass
 
         # ------------------------------------------------------ helpers
-        def _send(self, code: int, body, ctype="application/json; charset=utf-8"):
+        def _send(self, code: int, body, ctype="application/json; charset=utf-8", extra_headers=None):
             data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            for k, v in (extra_headers or []):
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
+
+        def _cookie(self, name: str) -> str:
+            raw = self.headers.get("Cookie") or ""
+            for part in raw.split(";"):
+                if "=" in part:
+                    k, v = part.strip().split("=", 1)
+                    if k == name:
+                        return v.strip()
+            return ""
+
+        def _client_ip(self) -> str:
+            return (self.headers.get("CF-Connecting-IP")
+                    or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+                    or (self.client_address[0] if self.client_address else ""))
+
+        def _session_cookie_header(self, sid: str, max_age: int = 30 * 86400) -> tuple[str, str]:
+            secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""
+            return ("Set-Cookie", f"linze_session={sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}")
 
         def _authed(self) -> bool:
             if not token:
                 return True
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             got = self.headers.get("X-Muse-Token") or (q.get("token") or [""])[0]
-            return secrets.compare_digest(got, token)
+            if got and secrets.compare_digest(got, token):
+                return True
+            sid = self._cookie("linze_session")
+            if sid:
+                from .auth import verify_session
+                if verify_session(store, sid):
+                    return True
+            return False
 
         def _body(self) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
@@ -201,6 +228,11 @@ def make_handler(agent, cfg):
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
                 return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽")})
+            if path == "/api/auth/status":
+                from .auth import auth_status
+                st = auth_status(store, cfg)
+                st["authenticated"] = self._authed()
+                return self._send(200, st)
             if not path.startswith("/api/"):
                 return self._send(404, {"error": "not found"})
             if not self._authed():
@@ -493,6 +525,16 @@ def make_handler(agent, cfg):
             if path == "/api/handover":
                 from .handover import list_handovers
                 return self._send(200, {"handovers": list_handovers(store)})
+            if path == "/api/vault":
+                from .vault import list_items
+                return self._send(200, {"items": list_items(store)})
+            if path == "/api/llm/pool":
+                from .llm_pool import TIERS, public_pool, routing_summary
+                return self._send(200, {
+                    "providers": public_pool(store),
+                    "routing": routing_summary(store),
+                    "tiers": TIERS,
+                })
             if path == "/api/memories":
                 return self._send(200, {"memories": store.list_memories(include_deleted="all" in q),
                                         "categories": CATEGORIES})
@@ -505,6 +547,32 @@ def make_handler(agent, cfg):
         # ------------------------------------------------------- POST
         def do_POST(self):
             path = urllib.parse.urlparse(self.path).path
+            if path in ("/api/auth/login", "/api/auth/email/send", "/api/auth/logout"):
+                try:
+                    body = self._body()
+                except json.JSONDecodeError:
+                    return self._send(400, {"error": "bad json"})
+                ip = self._client_ip()
+                if path == "/api/auth/logout":
+                    from .auth import revoke_session
+                    revoke_session(store, self._cookie("linze_session"))
+                    return self._send(200, {"ok": True}, extra_headers=[self._session_cookie_header("", 0)])
+                if path == "/api/auth/email/send":
+                    from .auth import request_email_code
+                    res = request_email_code(store, cfg, str(body.get("email") or ""), ip)
+                    return self._send(200 if res.get("ok") else 400, res)
+                from .auth import login_with_password, login_with_token, verify_email_code
+                mode = str(body.get("mode") or "password")
+                if mode == "token":
+                    res = login_with_token(store, str(body.get("token") or ""), token, ip)
+                elif mode == "email_code":
+                    res = verify_email_code(store, str(body.get("email") or ""), str(body.get("code") or ""), ip)
+                else:
+                    res = login_with_password(store, str(body.get("username") or ""), str(body.get("password") or ""), ip)
+                if not res.get("ok"):
+                    return self._send(401, res)
+                sid = res.pop("session")
+                return self._send(200, res, extra_headers=[self._session_cookie_header(sid)])
             if not self._authed():
                 return self._send(401, {"error": "需要访问令牌"})
             try:
@@ -512,6 +580,14 @@ def make_handler(agent, cfg):
             except json.JSONDecodeError:
                 return self._send(400, {"error": "bad json"})
             try:
+                if path == "/api/auth/setup":
+                    from .auth import create_session, setup_account
+                    res = setup_account(store, str(body.get("username") or ""),
+                                        str(body.get("password") or ""), str(body.get("email") or ""))
+                    if not res.get("ok"):
+                        return self._send(400, res)
+                    sid = create_session(store, res["username"])
+                    return self._send(200, res, extra_headers=[self._session_cookie_header(sid)])
                 if path == "/api/chat":
                     text = (body.get("text") or "").strip()
                     if not text:
@@ -813,6 +889,64 @@ def make_handler(agent, cfg):
                             bool(body.get("save_memories", True))))
                     except (ValueError, json.JSONDecodeError) as e:
                         return self._send(400, {"error": f"导入失败：{e}"})
+                if path == "/api/vault/add":
+                    from .vault import add_item, list_items
+                    res = add_item(store, cfg["data_dir"], str(body.get("name") or ""),
+                                   str(body.get("secret") or ""), str(body.get("category") or "password"),
+                                   str(body.get("username") or ""), str(body.get("note") or ""))
+                    if not res.get("ok"):
+                        return self._send(400, res)
+                    if body.get("notify_chat"):
+                        uname = f"，账号：{res['username']}" if res.get("username") else ""
+                        store.add_message(
+                            "assistant",
+                            f"🔒 已安全存入凭据保险箱：「{res['name']}」{uname}（密码/密钥已加密保存，未进入对话记录或大模型）",
+                            conversation_id=int(body.get("conversation_id") or 1),
+                        )
+                    return self._send(200, {**res, "items": list_items(store)})
+                if path == "/api/vault/reveal":
+                    from .vault import reveal_item
+                    res = reveal_item(store, cfg["data_dir"], int(body["id"]))
+                    return self._send(200 if res.get("ok") else 404, res)
+                if path == "/api/vault/delete":
+                    from .vault import delete_item, list_items
+                    return self._send(200, {"ok": delete_item(store, int(body["id"])), "items": list_items(store)})
+                if path == "/api/llm/pool/provider/add":
+                    from .llm_pool import add_provider, routing_summary
+                    r = add_provider(store, str(body.get("name") or ""), str(body.get("base_url") or ""),
+                                     str(body.get("api_key") or ""), str(body.get("first_model") or ""),
+                                     str(body.get("first_tier") or "fast"))
+                    r["routing"] = routing_summary(store)
+                    return self._send(200 if r.get("ok") else 400, r)
+                if path == "/api/llm/pool/provider/update":
+                    from .llm_pool import routing_summary, update_provider
+                    r = update_provider(store, str(body.get("id") or ""),
+                                        body.get("name"), body.get("base_url"),
+                                        body.get("api_key"), body.get("enabled"))
+                    r["routing"] = routing_summary(store)
+                    return self._send(200 if r.get("ok") else 404, r)
+                if path == "/api/llm/pool/provider/delete":
+                    from .llm_pool import delete_provider, routing_summary
+                    r = delete_provider(store, str(body.get("id") or ""))
+                    r["routing"] = routing_summary(store)
+                    return self._send(200, r)
+                if path == "/api/llm/pool/model/add":
+                    from .llm_pool import add_model, routing_summary
+                    r = add_model(store, str(body.get("provider_id") or ""), str(body.get("model_id") or ""),
+                                  str(body.get("tier") or "fast"), str(body.get("label") or ""))
+                    r["routing"] = routing_summary(store)
+                    return self._send(200 if r.get("ok") else 400, r)
+                if path == "/api/llm/pool/model/update":
+                    from .llm_pool import routing_summary, update_model
+                    r = update_model(store, str(body.get("provider_id") or ""), str(body.get("model_id") or ""),
+                                     body.get("tier"), body.get("enabled"))
+                    r["routing"] = routing_summary(store)
+                    return self._send(200 if r.get("ok") else 404, r)
+                if path == "/api/llm/pool/model/delete":
+                    from .llm_pool import delete_model, routing_summary
+                    r = delete_model(store, str(body.get("provider_id") or ""), str(body.get("model_id") or ""))
+                    r["routing"] = routing_summary(store)
+                    return self._send(200, r)
                 if path == "/api/pending/resolve":
                     return self._send(200, agent.resolve_pending(int(body["id"]), bool(body.get("approve"))))
                 if path == "/api/memories/add":

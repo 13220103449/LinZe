@@ -270,5 +270,100 @@ class HandoverAndImporterTests(unittest.TestCase):
         self.assertEqual(p["total_messages"], 2)
 
 
+class AuthTests(unittest.TestCase):
+    def test_password_session_and_smtp_honesty(self):
+        from muse.auth import (
+            auth_status, hash_password, login_with_password, login_with_token,
+            request_email_code, revoke_session, setup_account, verify_password, verify_session,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            st = Store(Path(td) / "a.db")
+            h = hash_password("secret123")
+            self.assertTrue(verify_password("secret123", h))
+            self.assertFalse(verify_password("wrong", h))
+            self.assertTrue(setup_account(st, "linze_owner", "StrongPass99", "me@example.com")["ok"])
+            self.assertFalse(login_with_password(st, "linze_owner", "bad", "1.1.1.1")["ok"])
+            ok = login_with_password(st, "linze_owner", "StrongPass99", "1.1.1.1")
+            self.assertTrue(ok["ok"])
+            self.assertEqual(verify_session(st, ok["session"]), "linze_owner")
+            revoke_session(st, ok["session"])
+            self.assertIsNone(verify_session(st, ok["session"]))
+            tok = login_with_token(st, "tok123", "tok123", "2.2.2.2")
+            self.assertTrue(tok["ok"])
+            self.assertFalse(login_with_token(st, "wrong", "tok123", "2.2.2.2")["ok"])
+            status = auth_status(st, {"server": {"access_token": "tok123"}})
+            self.assertTrue(status["has_account"])
+            self.assertEqual(status["email_masked"], "m***@example.com")
+            self.assertFalse(status["email_smtp_ready"])
+            em = request_email_code(st, {}, "me@example.com", "2.2.2.2")
+            self.assertFalse(em["ok"])
+            self.assertIn("SMTP", em["error"])
+
+
+class VaultTests(unittest.TestCase):
+    def test_encrypt_at_rest_and_never_leak_in_list(self):
+        from muse.vault import add_item, decrypt_secret, delete_item, list_items, reveal_item
+        with tempfile.TemporaryDirectory() as td:
+            st = Store(Path(td) / "v.db")
+            res = add_item(st, td, "星巴克后台", "MySuperSecret!@#", "password", "boss@sbux.cn", "备注")
+            self.assertTrue(res["ok"])
+            # Raw DB row must NOT contain plaintext secret
+            raw_row = st._one("SELECT secret_enc FROM vault_items WHERE id=?", (res["id"],))
+            self.assertNotIn("MySuperSecret", raw_row["secret_enc"])
+            self.assertEqual(decrypt_secret(raw_row["secret_enc"], td), "MySuperSecret!@#")
+            # Listing must NOT expose plaintext secret
+            items = list_items(st)
+            self.assertEqual(len(items), 1)
+            self.assertNotIn("MySuperSecret", json.dumps(items))
+            self.assertEqual(items[0]["masked"], "••••••••")
+            # Tamper detection
+            tampered = raw_row["secret_enc"][:-2] + ("AA" if not raw_row["secret_enc"].endswith("AA") else "BB")
+            with self.assertRaises(ValueError):
+                decrypt_secret(tampered, td)
+            # Reveal & delete
+            rev = reveal_item(st, td, res["id"])
+            self.assertTrue(rev["ok"])
+            self.assertEqual(rev["secret"], "MySuperSecret!@#")
+            self.assertTrue(delete_item(st, res["id"]))
+            self.assertEqual(list_items(st), [])
+
+
+class LLMPoolTests(unittest.TestCase):
+    def test_multi_provider_division_of_labor(self):
+        from muse.llm_pool import (
+            add_model, add_provider, classify_task_tier, delete_model,
+            delete_provider, pick_model_for_task, public_pool, routing_summary,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            st = Store(Path(td) / "p.db")
+            p1 = add_provider(st, "DeepSeek", "https://api.deepseek.com/v1", "sk-secret123456",
+                              "deepseek-reasoner", "strong")
+            self.assertTrue(p1["ok"])
+            self.assertTrue(add_model(st, p1["id"], "deepseek-chat", "fast")["ok"])
+            p2 = add_provider(st, "SiliconFlow", "https://api.siliconflow.cn/v1", "sk-free999999",
+                              "Qwen/Qwen2.5-7B-Instruct", "free")
+            self.assertTrue(p2["ok"])
+            # Keys must be masked in public_pool
+            pub = json.dumps(public_pool(st))
+            self.assertNotIn("sk-secret123456", pub)
+            self.assertNotIn("sk-free999999", pub)
+            # Autonomous division of labor (NOT sequential failover)
+            self.assertEqual(classify_task_tier("帮我写一段 Python 爬虫代码并做架构分析"), "strong")
+            self.assertEqual(classify_task_tier("帮我把这句话翻译成英文"), "free")
+            self.assertEqual(classify_task_tier("哥，晚安"), "fast")
+            self.assertEqual(pick_model_for_task(st, "帮我分析报表并写代码")["model"], "deepseek-reasoner")
+            self.assertEqual(pick_model_for_task(st, "帮我润色翻译一段文字")["model"], "Qwen/Qwen2.5-7B-Instruct")
+            self.assertEqual(pick_model_for_task(st, "今天天气不错")["model"], "deepseek-chat")
+            # Summary shows all 3 tiers assigned
+            rs = routing_summary(st)
+            self.assertEqual(rs["strong"]["tier"], "strong")
+            self.assertEqual(rs["fast"]["tier"], "fast")
+            self.assertEqual(rs["free"]["tier"], "free")
+            # Delete model & provider
+            delete_model(st, p1["id"], "deepseek-chat")
+            delete_provider(st, p2["id"])
+            self.assertEqual(len(public_pool(st)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
