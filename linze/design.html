@@ -1,257 +1,306 @@
 <style>
 /* ==========================================================================
-   LinZe 林泽 — 2026 Gen-Z Editorial & Multi-Agent Assistant Design System
-   Blends Stitch 2026 Tonal Layering + OpenClaw/Grok Bot Contact Architecture
-   Note: body, #rail, #composer, .reply use pure neutral grays (r=g=b)
+   LinZe 林泽 — Grok-Inspired Ultra-Minimal Light & Dark UI
+   Pure monochrome white/charcoal canvas + surgical blue accents + hairline borders
+   Note: body, #rail, #composer, .reply strictly use pure neutral grays (r=g=b)
    ========================================================================== */
 :root{
- --accent:#1e54e5;--brand:#326bff;--on:#eaf1ff;--solid:#1e54e5;
- --canvas:#f5f5f5;--bg:#ffffff;--card:#ffffff;--rail:#ffffff;
- --chip:#f0f0f2;--line:#e8e8ec;--ink:#14151a;--fg:#14151a;--dim:#626670;--muted:#6e727c;
- --shadow-soft:0 4px 20px rgba(0,0,0,.04),0 1px 3px rgba(0,0,0,.03);
- --shadow-float:0 12px 36px rgba(0,0,0,.08),0 2px 8px rgba(0,0,0,.04);
+ --accent:#2563eb;--brand:#2563eb;--on:#f0f0f0;--solid:#111111;
+ --canvas:#ffffff;--bg:#ffffff;--card:#ffffff;--rail:#fafafa;
+ --chip:#f2f2f2;--line:#ececec;--ink:#111111;--fg:#111111;--dim:#6e6e73;--muted:#8a8a90;
+ --shadow-pill:0 2px 10px rgba(0,0,0,.04),0 0 0 1px rgba(0,0,0,.04);
+ --shadow-pop:0 10px 32px rgba(0,0,0,.08),0 0 0 1px rgba(0,0,0,.05);
  --ease:cubic-bezier(.22,1,.36,1);
 }
 :root.dark{
- --accent:#7da2ff;--brand:#7197ff;--on:#1a2b5c;--solid:#326bff;
- --canvas:#0f0f0f;--bg:#161616;--card:#1c1c1c;--rail:#141414;
- --chip:#242428;--line:#2a2a2e;--ink:#f5f5f7;--fg:#f5f5f7;--dim:#a1a4ad;--muted:#8e919a;
- --shadow-soft:0 6px 24px rgba(0,0,0,.35);
- --shadow-float:0 16px 44px rgba(0,0,0,.55);
+ --accent:#60a5fa;--brand:#3b82f6;--on:#262626;--solid:#ffffff;
+ --canvas:#1c1c1c;--bg:#1c1c1c;--card:#242424;--rail:#161616;
+ --chip:#2a2a2a;--line:#2b2b2b;--ink:#f5f5f5;--fg:#f5f5f5;--dim:#a0a0a5;--muted:#7e7e84;
+ --shadow-pill:0 2px 12px rgba(0,0,0,.35);
+ --shadow-pop:0 14px 40px rgba(0,0,0,.6);
 }
+
 body{
  background:var(--canvas);color:var(--ink);
- font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","MiSans","Noto Sans SC","Inter",sans-serif;
+ font-family:-apple-system,BlinkMacSystemFont,"Inter","PingFang SC","Noto Sans SC",sans-serif;
  -webkit-font-smoothing:antialiased;
 }
 .tabular-nums,#meter,#overview strong{font-variant-numeric:tabular-nums}
-button,input,select,textarea{border-radius:14px;transition:background .14s var(--ease),border-color .14s var(--ease),color .14s var(--ease),transform .12s var(--ease),box-shadow .16s var(--ease)}
-button:active:not(:disabled){transform:scale(.98)}
+button,input,select,textarea{
+ border-radius:12px;
+ transition:background .12s var(--ease),border-color .12s var(--ease),color .12s var(--ease),opacity .12s var(--ease);
+}
 
-/* --- Left Sidebar / OpenClaw & Grok Bot Contact Rail --- */
-#rail{background:var(--rail);border-right:1px solid var(--line);padding:0 12px 14px}
+/* --- Left Sidebar (Exact Grok Minimalist Rail) --- */
+#rail{
+ background:var(--rail);border-right:1px solid var(--line);
+ padding:6px 10px 12px;gap:2px;
+}
 #rail .foot,#bots button:first-child{background:var(--rail)}
-#rail .brand{height:68px;padding:0 8px;gap:10px;font-size:18px;font-weight:700;letter-spacing:-.02em}
-#rail .brand small{font-size:11px;font-weight:600;color:var(--dim);letter-spacing:.04em}
+#rail .brand{
+ height:48px;padding:0 6px;gap:8px;font-size:15px;font-weight:600;letter-spacing:-.01em;margin-bottom:4px;
+}
+#rail .brand small{display:none}
 #rail .brand .mark,#feed .author .mark,.headPhoto,#bots [data-bot=linze] .botIcon{
- background:var(--photo) center/cover;border-radius:50%;height:36px;width:36px;flex:none;
- box-shadow:0 2px 8px rgba(0,0,0,.10);
+ background:var(--photo) center/cover;border-radius:50%;height:26px;width:26px;flex:none;
 }
 #rail .brand svg:not(button svg),#feed .mark svg,#bots [data-bot=linze] svg{display:none}
 
-#rail #jumpOpen,#rail .railAction,#rail #spaces summary{
- display:flex;align-items:center;gap:11px;text-align:left;min-height:42px;margin:2px 0;width:100%;
- background:transparent;padding:8px 12px;font-size:14px;font-weight:500;border:none;border-radius:14px;color:var(--ink);box-shadow:none;
-}
-#rail .railAction:hover,#rail #jumpOpen:hover,#rail #spaces summary:hover{background:var(--chip)}
+/* Grok "+ New chat" Pill Outline Button */
 #rail #composeNew{
- background:var(--on);color:var(--accent);margin-bottom:6px;font-weight:600;border-radius:15px;min-height:44px;
+ display:flex;align-items:center;gap:10px;width:100%;min-height:38px;
+ padding:0 12px;margin:2px 0 8px;border-radius:999px;
+ background:var(--bg);border:1px solid var(--line);color:var(--ink);
+ font-size:13.5px;font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.02);
 }
-#rail #composeNew:hover{filter:brightness(.97)}
-#rail #jumpOpen{background:var(--chip);color:var(--dim);margin-bottom:10px;border-radius:14px}
-#rail #jumpOpen kbd{background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:2px 6px;font-size:11px;font-weight:600}
-#rail .railAction svg,#rail summary svg,#jumpOpen svg{width:19px;height:19px;color:inherit}
+#rail #composeNew:hover{background:var(--chip)}
+#rail #composeNew svg{
+ width:20px;height:20px;padding:3px;border-radius:50%;
+ background:#2563eb;color:#ffffff;stroke-width:2.4;
+}
 
-#teamLabel{margin:16px 6px 6px 12px;color:var(--dim);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
-#addBot{border-radius:12px;width:34px;height:34px;font-size:19px;display:inline-grid;place-items:center}
-#bots button{padding:10px 11px;min-height:58px;border-radius:16px;margin:2px 0}
-#bots button[aria-current=true]{background:var(--on);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent)}
-#bots .botIcon{width:38px;height:38px;border-radius:13px;box-shadow:0 3px 10px rgba(0,0,0,.09)}
-#bots button[aria-current=true] .botText,#bots button[aria-current=true] small,#bots button[aria-current=true] .botState{color:var(--accent)}
-.botText{font-size:14px;font-weight:600;letter-spacing:-.01em}
-.botText small{color:var(--dim);font-size:12px;margin-top:2px}
-.botState{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--chip);color:var(--dim);font-weight:500}
-.botState.busy{background:var(--on);color:var(--accent);font-weight:600}
+#rail #jumpOpen,#rail .railAction,#rail #spaces summary{
+ display:flex;align-items:center;gap:10px;text-align:left;min-height:34px;margin:1px 0;width:100%;
+ background:transparent;padding:6px 10px;font-size:13.5px;font-weight:450;border:none;border-radius:10px;color:var(--dim);box-shadow:none;
+}
+#rail .railAction:hover,#rail #jumpOpen:hover,#rail #spaces summary:hover{background:var(--chip);color:var(--ink)}
+#rail #jumpOpen{margin-bottom:4px}
+#rail #jumpOpen kbd{background:transparent;border:1px solid var(--line);border-radius:6px;padding:1px 5px;font-size:10.5px;color:var(--muted)}
+#rail .railAction svg,#rail summary svg,#jumpOpen svg{width:17px;height:17px;color:var(--muted);stroke-width:1.7}
+
+/* Grok Compact "Bots" Section */
+#teamLabel{
+ margin:16px 4px 4px 10px;color:var(--muted);font-size:11.5px;font-weight:500;letter-spacing:.01em;
+}
+#addBot{border-radius:8px;width:26px;height:26px;font-size:16px;color:var(--muted);display:inline-grid;place-items:center}
+#addBot:hover{background:var(--chip);color:var(--ink)}
+#bots button{
+ padding:6px 10px;min-height:36px;border-radius:10px;margin:1px 0;gap:9px;
+}
+#bots button:hover{background:var(--chip)}
+#bots button[aria-current=true]{background:var(--on);color:var(--ink)}
+#bots .botIcon{
+ width:22px;height:22px;border-radius:7px;background:var(--botColor);flex:none;
+}
+#bots .botIcon svg{width:13px;height:13px;stroke-width:2}
+#bots button[aria-current=true] .botText{color:var(--ink);font-weight:550}
+.botText{font-size:13.5px;font-weight:450;color:var(--ink)}
+.botText small{display:none}
+.botState{font-size:11px;color:var(--muted);font-weight:400}
+.botState.busy{color:#2563eb;font-weight:600}
 
 #rail #spaces{position:relative}
-#rail #spaces nav{bottom:auto;top:100%;max-height:min(430px,calc(100dvh - 250px));z-index:4;border-radius:18px;border:1px solid var(--line);box-shadow:var(--shadow-float);padding:6px}
-#rail #spaces nav button{border-radius:12px}
-#recent{padding-bottom:20px}
-#rail .foot{display:flex;gap:4px;border-top:1px solid var(--line);padding-top:10px}
-#rail .foot button{font-size:13px;gap:9px;border-radius:13px}
+#rail #spaces nav{
+ bottom:auto;top:100%;max-height:min(420px,calc(100dvh - 220px));z-index:4;
+ border-radius:14px;border:1px solid var(--line);box-shadow:var(--shadow-pop);padding:4px;background:var(--bg);
+}
+#rail #spaces nav button{border-radius:9px;min-height:34px;font-size:13px;padding:6px 10px}
+.caption{margin:16px 10px 4px;font-size:11.5px;color:var(--muted);font-weight:500}
+#recent{padding-bottom:16px}
+#recent button{font-size:13px;min-height:32px;padding:5px 10px;border-radius:9px;color:var(--dim)}
+#recent button:hover{background:var(--chip);color:var(--ink)}
+
+#rail .foot{display:flex;gap:4px;border-top:1px solid var(--line);padding-top:8px}
+#rail .foot button{font-size:13px;gap:8px;border-radius:10px;min-height:36px;padding:6px 10px;color:var(--dim)}
 #rail .foot #prefs{flex:1}
-#rail .foot #theme{width:40px;flex:none;padding:8px;justify-content:center}
+#rail .foot #theme{width:36px;flex:none;padding:6px;justify-content:center}
 
-/* --- Top Header --- */
-header{background:var(--canvas);border:0;gap:10px;padding:0 20px}
-#headName{font-size:16px;font-weight:700;letter-spacing:-.015em}
-#scope{background:transparent;font-size:13px;font-weight:600;color:var(--dim);border-radius:12px;padding:6px 10px}
+/* --- Top Header (Grok Whisper-Quiet Ghost Bar) --- */
+header{background:var(--canvas);border:0;gap:8px;padding:0 18px;height:52px}
+#headName{font-size:14.5px;font-weight:600;color:var(--ink)}
+.headPhoto{width:24px;height:24px}
+#scope{background:transparent;font-size:13px;font-weight:500;color:var(--dim);border-radius:999px;padding:4px 8px}
 #scope:hover{background:var(--chip);color:var(--ink)}
-#mode{padding:4px 10px;border-radius:999px;background:var(--bg);font-size:12px;font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.04)}
-#mode.live:before{background:#137d56}
-#haltAll{border-radius:999px;padding:6px 12px;font-size:12px;font-weight:600}
+#mode{font-size:12px;color:var(--muted);background:transparent;padding:0;gap:6px}
+#mode.live:before{background:#22c55e}
 
-/* --- Chat Bar & Welcome Hero --- */
-#chatBar{padding:8px 0 6px}
-#chatBar select,#chatBar button{border:none;background:transparent;border-radius:12px;font-size:13px}
-#chatBar select{font-weight:600;color:var(--ink)}
-#chatBar button{color:var(--dim);font-weight:500}
-#chatBar button:hover,#chatBar select:hover{background:var(--chip);color:var(--ink)}
+#panelToggle,#voiceTop,#haltAll{
+ display:inline-flex;align-items:center;gap:6px;background:transparent;border:0;
+ padding:6px 10px;border-radius:999px;font-size:13px;font-weight:450;color:var(--dim);box-shadow:none;
+}
+#panelToggle:hover,#voiceTop:hover{background:var(--chip);color:var(--ink)}
+#panelToggle svg,#voiceTop svg{width:16px;height:16px}
+#haltAll{color:var(--muted)}
+#haltAll:hover,#haltAll.paused{background:rgba(220,38,38,.08);color:#dc2626}
 
+/* --- Subtle Chat Bar --- */
+#chatBar{padding:4px 0}
+#chatBar select,#chatBar button{border:none;background:transparent;border-radius:8px;font-size:12.5px;color:var(--muted);padding:4px 8px}
+#chatBar select{width:auto;max-width:180px}
+#chatBar select:hover,#chatBar button:hover{background:var(--chip);color:var(--ink)}
+
+/* --- Grok Centered Welcome & Vertical Action Prompts --- */
+#talk{padding:0 max(20px,(100% - 720px)/2) 20px}
+#talk.empty{justify-content:center;padding-bottom:10vh}
+#talk.empty #composer{margin-bottom:0}
+#talk.empty .shortcut{margin-bottom:auto}
+#welcome{margin-bottom:24px}
 #portrait{
- width:96px;height:96px;border-radius:50%;margin:0 auto 18px;display:block;object-fit:cover;
- box-shadow:0 12px 32px rgba(0,0,0,.12),0 0 0 4px var(--bg);
+ width:56px;height:56px;border-radius:50%;margin:0 auto 14px;display:block;object-fit:cover;
+ box-shadow:0 2px 10px rgba(0,0,0,.08);
 }
-#welcome h1{font-size:clamp(24px,3vw,30px);font-weight:700;letter-spacing:-.03em}
-.shortcut{gap:10px;margin-top:22px}
-.shortcut button{
- border:0;border-radius:18px;background:var(--card);box-shadow:var(--shadow-soft);
- text-align:left;flex:1;min-width:0;padding:14px 16px;gap:10px;font-weight:600;
-}
-.shortcut button:hover{background:var(--card);transform:translateY(-2px);box-shadow:var(--shadow-float)}
+#welcome h1{font-size:clamp(24px,2.8vw,30px);font-weight:600;letter-spacing:-.025em;color:var(--ink)}
 
-/* --- Message Feed & 2026 Bubbles --- */
-#feed article .mine{
- color:#ffffff;background:linear-gradient(135deg,#326bff,#1e54e5);
- border-radius:22px 22px 6px 22px;padding:11px 17px;line-height:1.68;font-size:15px;
- box-shadow:0 4px 14px rgba(30,84,229,.22);
-}
-#feed .author{margin-bottom:5px;font-size:13px;font-weight:600;color:var(--dim)}
-#feed .author .mark{width:34px;height:34px}
-#feed article .reply,.dark #feed article .reply{
- margin-left:44px;padding:2px 0 6px;background:transparent;color:var(--fg);line-height:1.78;font-size:15.5px;
-}
-#feed article .reply+button,#feed article details{margin-left:44px}
-#feed article button,#feed article summary{font-size:12px;border-radius:10px}
-#feed pre{border-radius:16px;background:var(--bg);border:1px solid var(--line);font-family:"JetBrains Mono","SF Mono",Menlo,monospace;font-size:13px}
-
-/* --- Floating Pill Composer --- */
+/* Grok Signature Pill Composer */
 #composer,.dark #composer{
  background:var(--card);border:1px solid var(--line);
- box-shadow:var(--shadow-float);padding:12px 14px 10px;border-radius:26px;
+ box-shadow:var(--shadow-pill);padding:10px 14px 10px 16px;border-radius:26px;
 }
 #composer:focus-within{
- border-color:var(--accent);
- box-shadow:0 0 0 3px var(--on),var(--shadow-float);
+ border-color:color-mix(in srgb,var(--ink) 28%,var(--line));
+ box-shadow:0 4px 18px rgba(0,0,0,.06);
 }
-#goal{min-height:46px;font-size:15.5px;line-height:1.58}
-#send{width:40px;height:40px;border-radius:999px;background:var(--solid);color:#ffffff;box-shadow:0 4px 12px rgba(30,84,229,.28)}
-#send:hover{filter:brightness(1.06)}
-.dark #send,.dark .primary{color:#ffffff}
-.dark .mark{color:#ffffff}
-#strategy,#more{background:var(--chip);border:none;border-radius:999px}
-#strategy{padding:6px 12px;font-size:13px;font-weight:500}
+#goal{min-height:40px;font-size:15px;line-height:1.55;padding:4px 2px}
+#goal::placeholder{color:var(--muted)}
+.tools{margin-top:4px;gap:4px}
+#more{background:transparent;border:1px solid var(--line);width:32px;height:32px;border-radius:50%;color:var(--dim)}
+#more:hover{background:var(--chip);color:var(--ink)}
+#strategy{background:transparent;border:none;border-radius:999px;font-size:13px;font-weight:500;color:var(--dim);padding:4px 8px;height:32px}
+#strategy:hover{background:var(--chip);color:var(--ink)}
+.tools .icon{width:34px;height:34px;color:var(--dim)}
+.tools .icon:hover{background:var(--chip);color:var(--ink)}
+#send{width:34px;height:34px;border-radius:50%;background:var(--solid);color:var(--bg);border:0}
+#send:hover{opacity:.88}
+.dark #send{background:#ffffff;color:#111111}
+.dark .primary{background:#ffffff;color:#111111}
 
-/* --- Header Pills (Voice & Work Panel) --- */
-#panelToggle,#voiceTop{
- display:inline-flex;align-items:center;gap:7px;background:var(--card);border:0;
- padding:8px 14px;border-radius:999px;font-size:13px;font-weight:600;box-shadow:var(--shadow-soft);
+/* Grok Vertical Ghost Prompts Under Composer */
+.shortcut{
+ flex-direction:column;align-items:stretch;gap:2px;margin-top:14px;padding:0 4px;
 }
-#panelToggle:hover{background:var(--chip)}
-#voiceTop{color:var(--accent);background:var(--on);box-shadow:none}
-#voiceTop:hover{filter:brightness(.96)}
+.shortcut button{
+ border:0;border-radius:10px;background:transparent;box-shadow:none;
+ text-align:left;padding:9px 12px;gap:10px;font-size:13.5px;font-weight:450;color:var(--dim);
+ justify-content:flex-start;
+}
+.shortcut button:hover{background:var(--chip);color:var(--ink);transform:none}
 
-/* --- Right Side Work Panel & Bot View --- */
-#workPanel{min-width:0;grid-area:1/3/4/4;padding:20px;background:var(--bg);border-left:1px solid var(--line);overflow:auto}
+/* --- Chat Feed (Clean Grok Light Bubbles & Open Replies) --- */
+#feed{padding:12px 0 8px}
+#feed article .mine{
+ color:var(--ink);background:var(--chip);
+ border-radius:20px 20px 6px 20px;padding:10px 16px;line-height:1.65;font-size:15px;
+ box-shadow:none;
+}
+#feed .author{margin-bottom:4px;font-size:13px;font-weight:600;color:var(--dim)}
+#feed .author .mark{width:26px;height:26px}
+#feed article .reply,.dark #feed article .reply{
+ margin-left:35px;padding:2px 0 6px;background:transparent;color:var(--fg);line-height:1.78;font-size:15px;
+}
+#feed article .reply+button,#feed article details{margin-left:35px}
+#feed article button,#feed article summary{font-size:12px;border-radius:8px;color:var(--muted)}
+#feed pre{border-radius:12px;background:var(--rail);border:1px solid var(--line);font-family:"JetBrains Mono","SF Mono",Menlo,monospace;font-size:13px}
+
+/* --- Right Work Panel & Bot Activity View --- */
+#workPanel{min-width:0;grid-area:1/3/4/4;padding:18px;background:var(--rail);border-left:1px solid var(--line);overflow:auto}
 #workPanel #panelBody>section{padding:0;overflow:visible}
-#panelBody .heading{margin-top:12px;flex-wrap:wrap}
-#panelBody .studio .card{padding:14px;border-radius:18px}
+#panelBody .heading{margin-top:10px;flex-wrap:wrap}
+#panelBody .studio .card{padding:14px;border-radius:14px}
 #panelBody .row input{flex-basis:130px}
-#panelBody .studio h2{font-size:19px}
-#panelBody .viewport{margin:10px 0;border-radius:16px}
-#workPanel .row strong{font-size:17px;font-weight:700;margin-right:auto}
-#workPanel article{background:var(--canvas);border:none;border-radius:18px;box-shadow:none;white-space:pre-wrap;padding:16px}
-#workPanel p{margin:8px 0;line-height:1.7}
-#workPanel summary{color:var(--accent);font-size:13px;font-weight:600}
-#workPanel .panelLink{width:100%;margin:8px 0;text-align:left;border:none;border-radius:14px;background:var(--on);color:var(--accent);font-weight:600;padding:11px 14px}
+#panelBody .studio h2{font-size:18px}
+#panelBody .viewport{margin:10px 0;border-radius:12px}
+#workPanel .row strong{font-size:15px;font-weight:600;margin-right:auto}
+#workPanel article{background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:none;white-space:pre-wrap;padding:14px}
+#workPanel p{margin:6px 0;line-height:1.68;font-size:13.5px}
+#workPanel summary{color:var(--ink);font-size:13px;font-weight:550}
+#workPanel .panelLink{width:100%;margin:6px 0;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font-size:13px;font-weight:500;padding:9px 12px}
+#workPanel .panelLink:hover{background:var(--chip)}
 
-#botView article{border-radius:20px;background:var(--card);box-shadow:var(--shadow-soft);border:0;padding:20px}
-#botView article button{background:var(--on);color:var(--accent);border:0;border-radius:12px;font-weight:600}
-.studio .card{border:0;border-radius:22px;background:var(--card);box-shadow:var(--shadow-soft)}
+#botView article,.studio .card{border:1px solid var(--line);border-radius:16px;background:var(--bg);box-shadow:none}
+#botView article button{background:var(--chip);color:var(--ink);border:0;border-radius:9px;font-weight:500}
 
-/* --- Dialogs & Sheets --- */
-dialog{border:0;border-radius:26px;background:var(--card);box-shadow:var(--shadow-float)}
-#overview .stats div{background:var(--canvas);border-radius:16px;padding:14px}
-#overview strong{font-size:26px;font-weight:700;letter-spacing:-.02em}
+/* --- Dialogs --- */
+dialog{border:1px solid var(--line);border-radius:20px;background:var(--bg);box-shadow:var(--shadow-pop)}
+#overview .stats div{background:var(--rail);border:1px solid var(--line);border-radius:12px;padding:12px}
+#overview strong{font-size:24px;font-weight:650;color:var(--ink)}
 #dock{display:none}
 
 /* --- Desktop & Tablet Adaptive Breakpoints --- */
 @media(min-width:801px){
- body:not(.collapsed){grid-template-columns:clamp(256px,20vw,296px) minmax(0,1fr)}
- body.panelOn:not(.collapsed){grid-template-columns:clamp(224px,19vw,272px) minmax(0,1fr) clamp(300px,29vw,500px)}
- body.panelOn.collapsed{grid-template-columns:0 minmax(0,1fr) minmax(310px,32vw)}
- body.panelOn #talk{padding-inline:max(16px,(100% - 760px)/2)}
+ body:not(.collapsed){grid-template-columns:clamp(228px,18vw,256px) minmax(0,1fr)}
+ body.panelOn:not(.collapsed){grid-template-columns:clamp(212px,17vw,244px) minmax(0,1fr) clamp(300px,29vw,460px)}
+ body.panelOn.collapsed{grid-template-columns:0 minmax(0,1fr) minmax(300px,32vw)}
+ body.panelOn #talk{padding-inline:max(16px,(100% - 700px)/2)}
  body.panelOn header{padding-inline:12px}
- body.panelOn #mode{font-size:0;gap:0;padding:0;background:transparent;box-shadow:none}
- body.panelOn #mode:before{content:"预演";font-size:12px;color:var(--accent);background:var(--on);padding:4px 9px;width:auto;height:auto;border-radius:999px}
- body.panelOn #mode.live:before{content:"在线";background:var(--on)}
+ body.panelOn #mode{font-size:0;gap:0}
+ body.panelOn #mode:before{content:"预演";font-size:11.5px;color:var(--dim);background:var(--chip);padding:3px 8px;width:auto;height:auto;border-radius:999px}
+ body.panelOn #mode.live:before{content:"在线"}
  body.panelOn #panelToggle{display:none}
  body.panelOn #chatBar button,body.panelOn #chatBar select{padding-inline:6px}
- #talk:not(.empty) #composer{margin-top:10px}
+ #talk:not(.empty) #composer{margin-top:8px}
 }
 @media(max-width:1130px){
  #voiceTop span,#panelToggle span{display:none}
- #voiceTop,#panelToggle{width:38px;height:38px;justify-content:center;padding:0}
- header{gap:5px;padding-inline:10px}
+ #voiceTop,#panelToggle{width:34px;height:34px;justify-content:center;padding:0}
+ header{gap:4px;padding-inline:10px}
 }
 @media(min-width:981px) and (max-width:1220px){
  body.panelOn #voiceTop,body.panelOn .headPhoto,body.panelOn #headName{display:none}
  body.panelOn #chatBar select{flex:1}
  body.panelOn #chatBar{gap:2px}
  body.panelOn header{gap:3px;padding-inline:6px}
- body.panelOn #scope{max-width:98px;font-size:13px}
- body.panelOn #composer{padding:10px}
+ body.panelOn #scope{max-width:98px;font-size:12.5px}
+ body.panelOn #composer{padding:8px 10px}
  body.panelOn .tools{gap:2px}
- body.panelOn #strategy{max-width:78px}
+ body.panelOn #strategy{max-width:74px}
 }
 @media(max-width:980px){
  #panelToggle,#voiceTop,.headPhoto,#headName{display:none}
 }
 
-/* --- Mobile (320px–800px) Stitch 2026 Floating Dock & Bubbles --- */
+/* --- Mobile (320px–800px) --- */
 @media(max-width:800px){
  #dock{
   display:flex;grid-area:4/2;align-items:center;
-  padding:4px 8px max(6px,env(safe-area-inset-bottom));
+  padding:4px 6px max(5px,env(safe-area-inset-bottom));
   background:var(--bg);border-top:1px solid var(--line);
  }
  #dock button{
-  display:grid;justify-items:center;align-content:center;gap:3px;flex:1;
-  min-height:48px;font-size:11px;font-weight:500;background:none;border:none;border-radius:16px;padding:4px 0;color:var(--dim);
+  display:grid;justify-items:center;align-content:center;gap:2px;flex:1;
+  min-height:46px;font-size:11px;font-weight:500;background:none;border:none;border-radius:12px;padding:4px 0;color:var(--muted);
  }
- #dock button[aria-current=true]{color:var(--accent);font-weight:700;background:var(--on)}
- body{grid-template-rows:54px auto minmax(0,1fr) auto}
+ #dock button[aria-current=true]{color:var(--ink);font-weight:650}
+ body{grid-template-rows:52px auto minmax(0,1fr) auto}
  #rail{z-index:6}
- #portrait{width:82px;height:82px}
+ #portrait{width:54px;height:54px}
  #welcome h1{font-size:22px}
- #talk{padding-bottom:10px}
+ #talk{padding:0 14px 10px}
  #talk.empty{padding-bottom:14px}
- #composer,.dark #composer{padding:9px 10px;border-radius:24px}
- #goal{min-height:40px}
- .tools{margin-top:0;gap:2px}
- .tools .icon,#send{height:44px;width:44px}
+ #composer,.dark #composer{padding:8px 10px;border-radius:24px}
+ #goal{min-height:38px}
+ .tools{margin-top:2px;gap:2px}
+ .tools .icon,#send{height:38px;width:38px}
  #feed article .reply{margin-left:0}
  #feed article .reply+button,#feed article details{margin-left:0}
  #feed article .reply,.dark #feed article .reply{
-  background:var(--card);padding:12px 16px;border-radius:6px 22px 22px 22px;margin-left:0;
-  box-shadow:var(--shadow-soft);
+  background:var(--rail);padding:11px 14px;border-radius:6px 18px 18px 18px;margin-left:0;
  }
  #chatBar{padding:4px 0}
- #chatBar button,#chatBar select{min-height:40px}
+ #chatBar button,#chatBar select{min-height:36px}
  #talk:focus-within #goal{max-height:22dvh}
 }
 @media(min-width:380px) and (max-width:800px){
- .headPhoto{display:block;width:30px;height:30px}
+ .headPhoto{display:block;width:24px;height:24px}
  header{padding-inline:8px;gap:4px}
 }
 @media(max-height:580px){#dock,#portrait{display:none}}
-@media(max-width:365px){.tools .icon,#send{width:40px}#strategy{max-width:65px}}
+@media(max-width:365px){.tools .icon,#send{width:36px;height:36px}#strategy{max-width:65px}}
 
 /* --- Personal Hub Sheet --- */
 #personalHub{padding:0;overflow:auto}
-#personalHub .profileTop{display:flex;gap:14px;align-items:center;padding:24px 22px;background:var(--canvas)}
-#personalHub .headPhoto{display:block;height:68px;width:68px;box-shadow:0 8px 22px rgba(0,0,0,.12)}
-#personalHub h2{margin:0;font-size:21px;font-weight:700}
+#personalHub .profileTop{display:flex;gap:12px;align-items:center;padding:20px 18px;background:var(--rail);border-bottom:1px solid var(--line)}
+#personalHub .headPhoto{display:block;height:52px;width:52px}
+#personalHub h2{margin:0;font-size:18px;font-weight:650}
 #hubMode{display:block;text-wrap:balance;color:var(--dim);margin-top:2px}
 #personalHub .profileTop button{align-self:flex-start;margin-left:auto}
-#personalHub .personalLinks{padding:12px}
-#personalHub .personalLinks button{display:flex;align-items:center;text-align:left;gap:14px;border:0;background:none;width:100%;min-height:54px;padding-inline:15px;border-radius:16px;font-weight:500}
-#personalHub .personalLinks button:hover{background:var(--canvas)}
-#personalHub .personalLinks button:after{content:'›';margin-left:auto;color:var(--muted);font-size:21px}
-#personalHub .glyph{color:var(--accent)}
+#personalHub .personalLinks{padding:8px}
+#personalHub .personalLinks button{display:flex;align-items:center;text-align:left;gap:12px;border:0;background:none;width:100%;min-height:48px;padding-inline:12px;border-radius:12px;font-weight:500;color:var(--ink)}
+#personalHub .personalLinks button:hover{background:var(--chip)}
+#personalHub .personalLinks button:after{content:'›';margin-left:auto;color:var(--muted);font-size:19px}
+#personalHub .glyph{color:var(--dim)}
 #panelCards article:has(details[open]){overflow-wrap:anywhere}
 @media(max-width:800px){
- #personalHub{width:100%;max-width:none;margin:auto 0 0;border:0;border-radius:28px 28px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+ #personalHub{width:100%;max-width:none;margin:auto 0 0;border:0;border-radius:22px 22px 0 0;padding-bottom:env(safe-area-inset-bottom)}
 }
 </style>
 <dialog id="personalHub" aria-labelledby="hubTitle">
