@@ -439,6 +439,13 @@ def make_handler(agent, cfg):
                 port = int(cfg["server"].get("port") or 8765)
                 cap = (q.get("cap") or [""])[0].strip() or None
                 return self._send(200, pick_best_node(store, required_cap=cap, default_port=port))
+            if path == "/api/evolve":
+                from .evolve import growth_report, list_drafts, list_lessons
+                return self._send(200, {
+                    "report": growth_report(store),
+                    "lessons": list_lessons(store),
+                    "drafts": list_drafts(store),
+                })
             if path == "/api/memories":
                 return self._send(200, {"memories": store.list_memories(include_deleted="all" in q),
                                         "categories": CATEGORIES})
@@ -713,6 +720,30 @@ def make_handler(agent, cfg):
                     else:
                         nodes = probe_all_nodes(store)
                     return self._send(200, {"ok": True, "nodes": nodes, "best": pick_best_node(store)})
+                if path == "/api/evolve/lesson":
+                    from .evolve import list_lessons, record_lesson
+                    lid = record_lesson(store, str(body.get("domain") or "general"),
+                                        str(body.get("mistake") or ""), str(body.get("fix") or ""),
+                                        str(body.get("source") or "user_correction"))
+                    return self._send(200, {"ok": True, "id": lid, "lessons": list_lessons(store)})
+                if path == "/api/evolve/lesson/delete":
+                    from .evolve import delete_lesson, list_lessons
+                    delete_lesson(store, int(body["id"]))
+                    return self._send(200, {"ok": True, "lessons": list_lessons(store)})
+                if path == "/api/evolve/propose":
+                    from .evolve import growth_report, list_drafts, reflect_and_propose
+                    created = reflect_and_propose(store, agent.tools.workspace)
+                    return self._send(200, {"ok": True, "created": len(created),
+                                            "report": growth_report(store), "drafts": list_drafts(store)})
+                if path == "/api/evolve/draft/approve":
+                    from .evolve import approve_draft
+                    return self._send(200, approve_draft(store, agent.tools.workspace, int(body["id"])))
+                if path == "/api/evolve/draft/reject":
+                    from .evolve import reject_draft
+                    return self._send(200, {"ok": reject_draft(store, int(body["id"]))})
+                if path == "/api/evolve/draft/rollback":
+                    from .evolve import rollback_draft
+                    return self._send(200, rollback_draft(store, agent.tools.workspace, int(body["id"])))
                 if path == "/api/pending/resolve":
                     return self._send(200, agent.resolve_pending(int(body["id"]), bool(body.get("approve"))))
                 if path == "/api/memories/add":

@@ -149,6 +149,30 @@ class V2EndpointsTests(unittest.TestCase):
             best_ov = req("/api/nodes/best?cap=overseas")
             self.assertFalse(best_ov["matched_capability"])  # offline -> graceful fallback
             self.assertTrue(req("/api/nodes/delete", {"id": dead["id"]})["ok"])
+            # Hermes-style Self-Evolution: lessons, static eval, secret block, auto-propose, approve, rollback
+            l1 = req("/api/evolve/lesson", {"domain": "starbucks", "mistake": "编造销售数字", "fix": "先查工作区报表"})
+            self.assertTrue(l1["ok"])
+            # Prompt injection check
+            self.assertIn("编造销售数字", ag.build_system())
+            # Secret leak must be rejected by static safety gate
+            from muse.evolve import approve_draft, evaluate_skill_draft, propose_skill_draft, rollback_draft
+            sc, note, ok = evaluate_skill_draft("bad-skill", "Bad", "use key ghp_1234567890abcdef12345")
+            self.assertFalse(ok)
+            self.assertEqual(sc, 0)
+            # Pre-seed an existing skill so we can verify atomic backup + exact rollback
+            sfile = ag.tools.workspace / "skills" / "lessons-starbucks" / "SKILL.md"
+            sfile.parent.mkdir(parents=True, exist_ok=True)
+            sfile.write_text("# OLD SKILL", encoding="utf-8")
+            # Auto-propose from real DB lessons
+            prop = req("/api/evolve/propose", {})
+            self.assertGreaterEqual(prop["created"], 1)
+            did = prop["drafts"][0]["id"]
+            app = req("/api/evolve/draft/approve", {"id": did})
+            self.assertTrue(app["ok"])
+            self.assertIn("编造销售数字", sfile.read_text(encoding="utf-8"))
+            rb = req("/api/evolve/draft/rollback", {"id": did})
+            self.assertTrue(rb["ok"])
+            self.assertEqual(sfile.read_text(encoding="utf-8"), "# OLD SKILL")
         finally:
             httpd.shutdown()
 

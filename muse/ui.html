@@ -719,9 +719,17 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
     <section class="view" id="view-skills">
       <div class="page-scroll"><div class="page-inner">
         <div class="page-head">
-          <div><h1>技能</h1><p>工作区可复用的 SKILL.md 流程笔记，林泽和员工 Bot 会自动参考</p></div>
-          <button class="btn primary" id="btnAddSkill">+ 新建技能</button>
+          <div><h1>技能与进化</h1><p>Hermes 式自我改进闭环：教训沉淀 → 静态评测 → 批准上线 → 一键回滚</p></div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn" id="btnEvolvePropose">从经验提炼草案</button>
+            <button class="btn" id="btnAddLesson">+ 记录教训</button>
+            <button class="btn primary" id="btnAddSkill">+ 新建技能</button>
+          </div>
         </div>
+        <div id="evolveStats" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px"></div>
+        <div id="evolveDrafts" style="margin-bottom:14px"></div>
+        <div id="evolveLessons" style="margin-bottom:16px"></div>
+        <div class="dr-section-title" style="padding-left:0"><span>已上线技能（SKILL.md）</span></div>
         <div id="skillsList"></div>
       </div></div>
     </section>
@@ -1833,9 +1841,61 @@ $('#btnAddSite').onclick = () => {
   }, false);
 };
 
-/* ===== Skills View (SKILL.md reusable playbooks) ===== */
+/* ===== Skills & Hermes Evolution Center ===== */
 async function loadSkills(){
-  const r = await api('/api/skills');
+  const [r, ev] = await Promise.all([api('/api/skills'), api('/api/evolve')]);
+  const rep = ev.report || {};
+  $('#evolveStats').innerHTML = `
+    <div class="set-card" style="margin:0"><h4>踩坑教训</h4><b style="font-size:20px">${rep.lesson_count||0}</b></div>
+    <div class="set-card" style="margin:0"><h4>待批准草案</h4><b style="font-size:20px;color:${rep.pending_drafts?'var(--warn)':'inherit'}">${rep.pending_drafts||0}</b></div>
+    <div class="set-card" style="margin:0"><h4>已上线进化</h4><b style="font-size:20px;color:var(--ok)">${rep.approved_drafts||0}</b></div>
+    <div class="set-card" style="margin:0"><h4>已回滚</h4><b style="font-size:20px">${rep.rolled_back_drafts||0}</b></div>`;
+
+  const drafts = ev.drafts || [];
+  $('#evolveDrafts').innerHTML = drafts.length ? `<div class="dr-section-title" style="padding-left:0"><span>进化草案（静态安全与结构评测后方可上线）</span></div>` +
+    drafts.map(d => {
+      const badge = { pending:'<span class="bt-badge running">待批准</span>', approved:'<span class="bt-badge done">已上线</span>',
+                      rejected:'<span class="bt-badge">已拒绝</span>', rolled_back:'<span class="bt-badge failed">已回滚</span>' }[d.status] || '';
+      return `<div class="feed-card" style="padding:14px 16px">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+          <div style="min-width:0;flex:1">
+            <b>${esc(d.title)}</b> ${badge} <span class="bt-badge">评测 ${d.eval_score} 分</span>
+            <div class="hint" style="margin-top:3px">skills/${esc(d.slug)}/SKILL.md · ${esc(d.eval_note)}</div>
+            <div class="hint" style="margin-top:4px;white-space:pre-wrap;background:var(--surface);padding:8px 10px;border-radius:8px">${esc(d.content.slice(0, 320))}</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px">
+            ${d.status==='pending'?`<button class="btn primary" data-evapp="${d.id}" style="font-size:12px">批准上线</button>
+              <button class="btn" data-evrej="${d.id}" style="font-size:12px">拒绝</button>`:''}
+            ${d.status==='approved'?`<button class="btn" data-evrb="${d.id}" style="font-size:12px;color:var(--danger)">回滚上一版</button>`:''}
+          </div>
+        </div>
+      </div>`;
+    }).join('') : '';
+  $('#evolveDrafts').querySelectorAll('[data-evapp]').forEach(b => b.onclick = async () => {
+    const res = await api('/api/evolve/draft/approve', { id: +b.dataset.evapp });
+    if (!res.ok) alert(res.error || '批准失败');
+    loadSkills();
+  });
+  $('#evolveDrafts').querySelectorAll('[data-evrej]').forEach(b => b.onclick = async () => {
+    await api('/api/evolve/draft/reject', { id: +b.dataset.evrej }); loadSkills();
+  });
+  $('#evolveDrafts').querySelectorAll('[data-evrb]').forEach(b => b.onclick = async () => {
+    if (!confirm('确定回滚到这份技能之前的版本吗？')) return;
+    const res = await api('/api/evolve/draft/rollback', { id: +b.dataset.evrb });
+    if (!res.ok) alert(res.error || '回滚失败');
+    loadSkills();
+  });
+
+  const lessons = ev.lessons || [];
+  $('#evolveLessons').innerHTML = lessons.length ? `<div class="dr-section-title" style="padding-left:0"><span>教训库（自动注入林泽提示词，不再重犯）</span></div>` +
+    lessons.map(ls => `<div class="goal-item" style="align-items:center">
+      <div style="flex:1;min-width:0"><b>[${esc(ls.domain)}]</b> 避免「${esc(ls.mistake)}」→ 应该「${esc(ls.fix)}」</div>
+      <button class="btn" data-lsdel="${ls.id}" style="padding:3px 9px;font-size:12px;color:var(--danger)">删</button>
+    </div>`).join('') : '';
+  $('#evolveLessons').querySelectorAll('[data-lsdel]').forEach(b => b.onclick = async () => {
+    await api('/api/evolve/lesson/delete', { id: +b.dataset.lsdel }); loadSkills();
+  });
+
   const items = r.skills || [];
   const el = $('#skillsList');
   if (!items.length){
@@ -1886,6 +1946,28 @@ function openSkillEditor(existing=null){
   }, true);
 }
 $('#btnAddSkill').onclick = () => openSkillEditor(null);
+$('#btnEvolvePropose').onclick = async () => {
+  const res = await api('/api/evolve/propose', {});
+  alert(res.created ? `已从历史教训与成功派单中提炼出 ${res.created} 份进化草案，请审核后点「批准上线」。` : '当前没有可提炼的新教训或重复成功任务。');
+  loadSkills();
+};
+$('#btnAddLesson').onclick = () => {
+  openModal('记录一条踩坑教训', root => {
+    root.innerHTML = `
+      <div class="set-card">
+        <div style="margin-bottom:8px"><div class="hint">领域（如 starbucks / coding / chat）</div><input class="input-box" id="lsDom" value="general"></div>
+        <div style="margin-bottom:8px"><div class="hint">以后要避免的做法</div><input class="input-box" id="lsMis" placeholder="如：汇报时把未核实的数据当成真的"></div>
+        <div><div class="hint">正确的做法</div><input class="input-box" id="lsFix" placeholder="如：先读文件或查表，没找到就直接说明缺哪份表"></div>
+      </div>
+      <button class="btn primary" id="lsSave">保存教训</button>`;
+    $('#lsSave').onclick = async () => {
+      const m = $('#lsMis').value.trim(), f = $('#lsFix').value.trim();
+      if (!m || !f) return;
+      await api('/api/evolve/lesson', { domain: $('#lsDom').value.trim() || 'general', mistake: m, fix: f });
+      closeModal(); loadSkills();
+    };
+  }, false);
+};
 
 /* ===== Life Data View (workout/sleep/expense + Natural Notes + Assets + Echo Shelf) ===== */
 const LIFE_LABELS = { workout:'运动', sleep:'睡眠', expense:'开销', weight:'体重', mood:'状态' };

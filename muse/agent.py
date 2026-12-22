@@ -222,6 +222,10 @@ class Agent:
         else:
             lines.append("- 技能沉淀：跑通一套可复用的流程后，可用 `save_skill` 写成 SKILL.md，以后越用越聪明。")
         lines.append("- 生活数据：哥随口提到运动、睡眠、开销、体重时，可用 `log_life` 记进本地数据库，随时用 `life_summary` 做近 7 天汇总。")
+        from .evolve import lessons_for_prompt
+        lessons = lessons_for_prompt(self.store, limit=8)
+        if lessons:
+            lines += ["", "### 踩坑教训（必须遵守，不再重犯）"] + lessons
         pend = self.store.list_pending()
         if pend:
             lines.append("- 等待哥授权的操作：" + "；".join(f"#{p['id']} {p['summary']}" for p in pend))

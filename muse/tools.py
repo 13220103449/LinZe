@@ -754,6 +754,38 @@ class Toolbox:
         self.add(Tool("list_external_ais", "探测本机已安装的外部 AI CLI（OpenCode / Codex / Claude / Gemini / Ollama / mmx）。",
                       _obj({}), list_external_ais))
 
+        # ---- Hermes-style self-evolution tools
+        def record_lesson(mistake: str, fix: str, domain: str = "general") -> str:
+            from .evolve import record_lesson as _rl
+            lid = _rl(self.store, domain, mistake, fix, source="user_correction")
+            return f"已记下教训 #{lid} [{domain}]：以后避免「{mistake}」，改用「{fix}」。"
+
+        self.add(Tool("record_lesson", (
+            "记录一次踩坑教训或哥的纠正（下次会自动注入你的提示词，确保不重犯）。"),
+            _obj({"mistake": {"type": "string", "description": "以后要避免的错误做法"},
+                  "fix": {"type": "string", "description": "正确的做法"},
+                  "domain": {"type": "string", "description": "领域，如 starbucks/coding/chat/general"}},
+                 ["mistake", "fix"]), record_lesson))
+
+        def list_lessons(domain: str | None = None) -> str:
+            from .evolve import list_lessons as _ll
+            rows = _ll(self.store, domain)
+            return "\n".join(f"- #{r['id']} [{r['domain']}] 避免：{r['mistake']} → 改用：{r['fix']}" for r in rows) or "暂无教训记录。"
+
+        self.add(Tool("list_lessons", "查看已记录的踩坑教训。", _obj({"domain": {"type": "string"}}), list_lessons))
+
+        def propose_skill(slug: str, title: str, content: str, description: str = "", reason: str = "") -> str:
+            from .evolve import propose_skill_draft
+            d = propose_skill_draft(self.store, slug, title, description, content, reason)
+            return (f"已提交技能进化草案 #{d['id']}「{title}」（静态评测 {d['eval_score']} 分：{d['eval_note']}）。"
+                    "请哥到左侧「技能 → 待批准的进化」点批准后才会正式生效。")
+
+        self.add(Tool("propose_skill", (
+            "提交一份新的或改进后的 SKILL.md 进化草案（必须经静态安全校验 + 哥在界面批准后才上线，不会直接覆盖旧技能）。"),
+            _obj({"slug": {"type": "string"}, "title": {"type": "string"},
+                  "description": {"type": "string"}, "content": {"type": "string"},
+                  "reason": {"type": "string"}}, ["slug", "title", "content"]), propose_skill))
+
     # ------------------------------------------------------------ search
     def _web_search(self, query: str, n: int) -> str:
         key = self.cfg.get("search", {}).get("tavily_api_key")
