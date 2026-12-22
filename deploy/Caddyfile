@@ -1,0 +1,21 @@
+# LinZe Production HTTPS Reverse Proxy (Caddy)
+# Replace linze.yourdomain.com with your real domain pointing to this server.
+# Note: disable buffering for SSE (/api/events) so real-time pushes arrive instantaneously.
+
+linze.yourdomain.com {
+    encode gzip
+
+    # SSE real-time push endpoint: flush immediately, no buffering
+    @sse path /api/events
+    reverse_proxy @sse 127.0.0.1:8765 {
+        flush_interval -1
+    }
+
+    reverse_proxy 127.0.0.1:8765
+
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options SAMEORIGIN
+        Referrer-Policy strict-origin-when-cross-origin
+    }
+}

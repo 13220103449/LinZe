@@ -344,6 +344,49 @@ def make_handler(agent, cfg):
                     "presets": PROVIDER_PRESETS,
                     "config_path": cfg.get("_config_path", ""),
                 })
+            if path == "/api/events":
+                # Real-time Server-Sent Events (SSE) stream pushing messages, approvals, and bot status
+                import time as _time
+                after = int((q.get("after") or ["0"])[0] or 0)
+                cid = int((q.get("cid") or ["1"])[0] or 1)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache, no-store")
+                self.send_header("Connection", "keep-alive")
+                self.send_header("X-Accel-Buffering", "no")
+                self.end_headers()
+                last_sig = ""
+                last_ping = _time.monotonic()
+                max_loops = int((q.get("max_loops") or ["0"])[0] or 0)  # test helper
+                loops = 0
+                try:
+                    while True:
+                        st = self._state(after, cid=cid)
+                        sig = json.dumps({
+                            "m": [m["id"] for m in st["messages"]],
+                            "p": [p["id"] for p in st["pending"]],
+                            "b": [(b["id"], b["unread"], b["running"], b["enabled"], b["pinned"]) for b in st["bots"]],
+                        })
+                        if sig != last_sig:
+                            last_sig = sig
+                            if st["messages"]:
+                                after = max(after, max(m["id"] for m in st["messages"]))
+                            payload = json.dumps(st, ensure_ascii=False)
+                            self.wfile.write(f"event: update\ndata: {payload}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                            last_ping = _time.monotonic()
+                        elif _time.monotonic() - last_ping >= 15:
+                            self.wfile.write(b": ping\n\n")
+                            self.wfile.flush()
+                            last_ping = _time.monotonic()
+                        loops += 1
+                        if max_loops and loops >= max_loops:
+                            self.close_connection = True
+                            break
+                        _time.sleep(0.8)
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                return
             if path == "/api/poll":
                 after = int((q.get("after") or ["0"])[0])
                 cid = int((q.get("cid") or ["1"])[0] or 1)
@@ -379,7 +422,8 @@ def make_handler(agent, cfg):
                 sdir = Path(cfg["data_dir"]) / "snapshots"
                 items = []
                 if sdir.is_dir():
-                    for f in sorted(sdir.glob("linze-snapshot-*.zip"), reverse=True):
+                    files = list(sdir.glob("linze-snapshot-*.zip")) + list(sdir.glob("linze-auto-*.zip"))
+                    for f in sorted(files, key=lambda x: x.stat().st_mtime, reverse=True):
                         st = f.stat()
                         items.append({"file": f.name, "size": st.st_size, "mtime": st.st_mtime})
                 return self._send(200, {"snapshots": items})
@@ -542,7 +586,7 @@ def make_handler(agent, cfg):
                     import sqlite3 as _sq
                     import zipfile as _zf
                     fname = Path(str(body.get("file") or "")).name
-                    if not fname.startswith("linze-snapshot-") or not fname.endswith(".zip"):
+                    if not (fname.startswith("linze-snapshot-") or fname.startswith("linze-auto-")) or not fname.endswith(".zip"):
                         return self._send(400, {"error": "无效的快照文件名"})
                     zpath = Path(cfg["data_dir"]) / "snapshots" / fname
                     if not zpath.is_file():

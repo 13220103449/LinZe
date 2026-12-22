@@ -931,6 +931,7 @@ async function switchConversation(cid){
   }
   renderConversations();
   scrollBottom();
+  connectSSE();
 }
 $('#btnNewConv').onclick = async () => {
   const title = prompt('给新会话起个名字（如：星巴克周报 / 写作灵感）：', '新会话');
@@ -2773,7 +2774,32 @@ async function boot(){
   }
   scrollBottom();
   loadOverview();
-  setInterval(() => { if (!busy) poll(); }, 4000);
+  connectSSE();
+  // Safety fallback poll only when SSE isn't active
+  setInterval(() => { if (!busy && !sseOk) poll(); }, 15000);
+}
+let sse = null, sseOk = false;
+function connectSSE(){
+  if (!('EventSource' in window)) return;
+  try {
+    if (sse) sse.close();
+    const tokQ = TOKEN ? `&token=${encodeURIComponent(TOKEN)}` : '';
+    sse = new EventSource(`/api/events?after=${lastId}&cid=${currentCid}${tokQ}`);
+    sse.addEventListener('open', () => { sseOk = true; });
+    sse.addEventListener('update', e => {
+      try {
+        const r = JSON.parse(e.data);
+        const stick = nearBottom();
+        const fresh = (r.messages || []).filter(m => m.id > lastId);
+        fresh.forEach(renderMessage);
+        renderPending(r.pending || []);
+        if (Array.isArray(r.bots)){ bots = r.bots; renderBotRoster(); }
+        if (Array.isArray(r.conversations)){ conversations = r.conversations; renderConversations(); }
+        if (fresh.length && stick) scrollBottom();
+      } catch(err){}
+    });
+    sse.onerror = () => { sseOk = false; };
+  } catch(e){ sseOk = false; }
 }
 boot();
 </script>

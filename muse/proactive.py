@@ -114,6 +114,12 @@ class Scheduler:
     def tick(self, now: datetime | None = None) -> list[dict]:
         now = now or datetime.now()
         fired = []
+        # 0) automatic daily snapshot backup (keeps last 14)
+        try:
+            from .backup import maybe_daily_backup
+            maybe_daily_backup(self.store, self.agent.cfg, self.agent.tools.workspace, now=now)
+        except Exception as e:  # noqa: BLE001
+            print(f"[backup] {e}", file=sys.stderr)
         comp = get_companion(self.store)
         # 1) reminders: explicit user requests, always delivered (even in quiet hours)
         for r in self.store.due_reminders(now.strftime("%Y-%m-%dT%H:%M")):

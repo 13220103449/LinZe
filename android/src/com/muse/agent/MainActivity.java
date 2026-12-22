@@ -56,9 +56,11 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private WebView webView;
     private LinearLayout setupView;
+    private TextView offlineBanner;
     private ValueCallback<Uri[]> fileCallback;
     private final Handler pollHandler = new Handler(Looper.getMainLooper());
     private boolean polling = false;
+    private boolean reconnecting = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -161,6 +163,63 @@ public class MainActivity extends Activity {
                 pollHandler.postDelayed(this, 30000);
             }
         }, 5000);
+    }
+
+    private void showOfflineAndRetry(final String baseUrl, final String token) {
+        if (reconnecting) return;
+        reconnecting = true;
+        runOnUiThread(() -> {
+            if (offlineBanner == null) {
+                offlineBanner = new TextView(this);
+                offlineBanner.setText("网络已断开，正在自动重连林泽…（点此切换地址）");
+                offlineBanner.setTextSize(12.5f);
+                offlineBanner.setTextColor(Color.WHITE);
+                offlineBanner.setGravity(Gravity.CENTER);
+                offlineBanner.setBackgroundColor(Color.parseColor("#DC2626"));
+                offlineBanner.setPadding(dp(12), dp(8), dp(12), dp(8));
+                offlineBanner.setOnClickListener(v -> { reconnecting = false; showSetup(true); });
+            }
+            if (offlineBanner.getParent() == null) {
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+                root.addView(offlineBanner, lp);
+            }
+            offlineBanner.setVisibility(View.VISIBLE);
+        });
+        pollHandler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!reconnecting) return;
+                new Thread(() -> {
+                    boolean ok = false;
+                    try {
+                        String u = (baseUrl.endsWith("/") ? baseUrl : baseUrl + "/") + "api/ping";
+                        HttpURLConnection conn = (HttpURLConnection) new URL(u).openConnection();
+                        conn.setConnectTimeout(3000);
+                        conn.setReadTimeout(3000);
+                        ok = conn.getResponseCode() == 200;
+                        conn.disconnect();
+                    } catch (Exception ignored) { }
+                    if (ok) {
+                        runOnUiThread(() -> {
+                            reconnecting = false;
+                            hideOfflineBanner();
+                            String target = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
+                            if (token != null && !token.isEmpty()) target += "?token=" + Uri.encode(token);
+                            if (webView != null) webView.loadUrl(target);
+                        });
+                    } else {
+                        pollHandler.postDelayed(this, 5000);
+                    }
+                }).start();
+            }
+        }, 3000);
+    }
+
+    private void hideOfflineBanner() {
+        runOnUiThread(() -> {
+            if (offlineBanner != null) offlineBanner.setVisibility(View.GONE);
+        });
     }
 
     @Override
@@ -347,9 +406,15 @@ public class MainActivity extends Activity {
                 }
 
                 @Override
+                public void onPageFinished(WebView view, String url) {
+                    reconnecting = false;
+                    hideOfflineBanner();
+                }
+
+                @Override
                 public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
                     if (req.isForMainFrame()) {
-                        showSetup(true);
+                        showOfflineAndRetry(baseUrl, token);
                     }
                 }
             });

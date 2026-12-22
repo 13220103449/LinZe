@@ -173,6 +173,19 @@ class V2EndpointsTests(unittest.TestCase):
             rb = req("/api/evolve/draft/rollback", {"id": did})
             self.assertTrue(rb["ok"])
             self.assertEqual(sfile.read_text(encoding="utf-8"), "# OLD SKILL")
+            # SSE real-time push endpoint
+            with urllib.request.urlopen(urllib.request.Request(
+                    base + "/api/events?after=0&cid=1&max_loops=1", headers={"X-Muse-Token": "tok"}), timeout=5) as resp:
+                self.assertIn("text/event-stream", resp.headers.get("Content-Type", ""))
+                sse_lines = resp.readline().decode("utf-8") + resp.readline().decode("utf-8")
+                self.assertIn("event: update", sse_lines)
+                self.assertIn("data: {", sse_lines)
+            # Automatic daily backup + rotation
+            from muse.backup import maybe_daily_backup, rotate_snapshots
+            snap = maybe_daily_backup(ag.store, ag.cfg, ag.tools.workspace)
+            self.assertIsNotNone(snap)
+            self.assertIsNone(maybe_daily_backup(ag.store, ag.cfg, ag.tools.workspace))  # once per day
+            self.assertEqual(rotate_snapshots(ag.cfg["data_dir"], keep=0), 1)
         finally:
             httpd.shutdown()
 
