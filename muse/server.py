@@ -874,6 +874,10 @@ def make_handler(agent, cfg):
                     from .handover import list_handovers, set_handover_status
                     ok = set_handover_status(store, str(body.get("agent_id") or ""), str(body.get("status") or ""))
                     return self._send(200 if ok else 400, {"ok": ok, "handovers": list_handovers(store)})
+                if path == "/api/handover/digest":
+                    from .handover import run_handover_digest
+                    res = run_handover_digest(store, str(body.get("agent_id") or ""))
+                    return self._send(200 if res.get("ok") else 400, res)
                 if path == "/api/import/preview":
                     import base64 as _b64
                     from .importer import preview_import, preview_import_zip

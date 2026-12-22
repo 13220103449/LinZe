@@ -2794,7 +2794,10 @@ function openSettingsModal(tab='general'){
           <div id="hoList">${list.length ? list.map(h => {
             const [lbl, cls] = stMap[h.status] || [h.status, ''];
             const rep = h.report || {};
+            const dig = rep.digest || {};
             const dirs = (h.found_dirs || []).join(' · ');
+            const skillChips = (dig.skills || []).slice(0, 14).map(s => `<span style="display:inline-block;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px;margin:2px 4px 0 0" title="${esc(s.summary||s.path)}">${esc(s.title)}</span>`).join('');
+            const docList = (dig.docs || []).slice(0, 4).map(doc => `<div class="hint" style="margin-top:3px">· <b>${esc(doc.title)}</b>（<code>${esc(doc.path)}</code>）：${esc((doc.summary||'').slice(0,90))}</div>`).join('');
             return `<div class="mem-row" style="align-items:flex-start">
               <div class="mc">
                 <b>${esc(h.agent_name)}</b> <span class="bt-badge ${cls}">${lbl}</span>
@@ -2802,8 +2805,11 @@ function openSettingsModal(tab='general'){
                 ${dirs ? `<div class="hint" style="font-family:ui-monospace,Menlo,monospace">${esc(dirs)}</div>` : ''}
                 <div class="hint">${esc(h.handover_note || '')}</div>
                 <div class="hint">已扫描 ${rep.files_scanned||0} 个文件 · SKILL.md ${(rep.skill_files||[]).length} 份 · 人设/记忆文档 ${(rep.doc_files||[]).length} 份 · 跳过敏感 ${rep.sensitive_skipped||0} 个</div>
+                ${skillChips ? `<div style="margin-top:6px">${skillChips}${(dig.skills||[]).length>14?`<span class="hint">…共 ${dig.skills.length} 份</span>`:''}</div>` : ''}
+                ${docList}
               </div>
               <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0">
+                <button class="btn" data-hodig="${esc(h.agent_id)}" style="padding:3px 8px;font-size:11px">${dig.digested_at?'刷新交接清单':'生成交接清单'}</button>
                 ${h.status!=='shadowing'?`<button class="btn" data-ho="${esc(h.agent_id)}" data-st="shadowing" style="padding:3px 8px;font-size:11px">进入潜伏期</button>`:''}
                 ${h.status!=='ready'&&h.status!=='taken_over'?`<button class="btn" data-ho="${esc(h.agent_id)}" data-st="ready" style="padding:3px 8px;font-size:11px">标记就绪</button>`:''}
                 ${h.status!=='taken_over'?`<button class="btn primary" data-ho="${esc(h.agent_id)}" data-st="taken_over" style="padding:3px 8px;font-size:11px">正式接管</button>`:''}
@@ -2834,11 +2840,20 @@ function openSettingsModal(tab='general'){
           if (r.ok) show('handover');
           else $('#hoMsg').textContent = r.error || '扫描失败';
         };
+        pane.querySelectorAll('[data-hodig]').forEach(b => b.onclick = async () => {
+          $('#hoMsg').textContent = '正在只读读取技能与文档摘要（自动脱敏）…';
+          const r = await api('/api/handover/digest', { agent_id: b.dataset.hodig });
+          if (r.ok) show('handover');
+          else $('#hoMsg').textContent = r.error || '生成失败';
+        });
         pane.querySelectorAll('[data-ho]').forEach(b => b.onclick = async () => {
           const id = b.dataset.ho, st = b.dataset.st;
           if (st === 'taken_over' && !confirm(`确认由林泽正式接管「${id}」？接管后旧 Agent 状态将标记为已接管（不会删除对方任何文件）。`)) return;
           const r = await api('/api/handover/status', { agent_id: id, status: st });
-          if (r.ok) show('handover');
+          if (r.ok){
+            if (st === 'shadowing') await api('/api/handover/digest', { agent_id: id });
+            show('handover');
+          }
         });
         let impFilename = '', impZipB64 = '';
         const bufToB64 = buf => {

@@ -175,3 +175,135 @@ def set_handover_status(store, agent_id: str, status: str) -> bool:
     return store._exec(
         "UPDATE handovers SET status=?, updated_at=? WHERE agent_id=?",
         (status, _now(), agent_id)).rowcount > 0
+
+
+_REDACT_PAT = re.compile(
+    r"(ghp_[A-Za-z0-9]{12,}|sk-[A-Za-z0-9_-]{12,}|lz_[a-f0-9]{12,}|AKIA[0-9A-Z]{12,}|"
+    r"(?:api[_-]?key|token|secret|password)\s*[:=]\s*['\"]?[^\s'\"]{8,})",
+    re.I,
+)
+
+
+def _redact(text: str) -> str:
+    return _REDACT_PAT.sub("[REDACTED]", text or "")
+
+
+def _summarize_md(path: Path, rel: str, max_chars: int = 360) -> dict:
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")[:4000]
+    except OSError:
+        return {"path": rel, "title": path.parent.name if path.name.lower() == "skill.md" else path.name, "summary": ""}
+    title = path.parent.name if path.name.lower() == "skill.md" else path.name
+    has_fm_name = False
+    desc_lines = []
+    in_fm = False
+    for line in raw.splitlines():
+        s = line.strip()
+        if s == "---":
+            in_fm = not in_fm
+            continue
+        if in_fm:
+            m = re.match(r"^(name|description)\s*:\s*(.+)$", s, re.I)
+            if m:
+                k, v = m.group(1).lower(), m.group(2).strip().strip("'\"")
+                if k == "name" and v:
+                    title = v
+                    has_fm_name = True
+                elif k == "description" and v:
+                    desc_lines.append(v)
+            continue
+        if not s:
+            continue
+        if s.startswith("#"):
+            if not has_fm_name and title in (path.name, path.parent.name):
+                title = s.lstrip("# ").strip()
+            continue
+        desc_lines.append(s)
+        if len(" ".join(desc_lines)) >= max_chars:
+            break
+    summary = _redact(" ".join(desc_lines))[:max_chars]
+    return {"path": rel, "title": _redact(title)[:60], "summary": summary}
+
+
+def run_handover_digest(store, agent_id: str) -> dict:
+    """Read safe non-secret SKILL.md & doc summaries, save handover briefing to report, notes, and memories."""
+    from .journal import add_note
+
+    init_schema(store)
+    row = store._one("SELECT * FROM handovers WHERE agent_id=?", (agent_id,))
+    if not row:
+        return {"ok": False, "error": "未找到该 Agent 的探测记录，请先点击「检测本机状态」"}
+    try:
+        dirs = json.loads(row.get("found_dirs") or "[]")
+    except (TypeError, json.JSONDecodeError):
+        dirs = []
+    try:
+        report = json.loads(row.get("report") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        report = {}
+
+    skills: list[dict] = []
+    docs: list[dict] = []
+    for d in dirs:
+        root = Path(d).expanduser()
+        if not root.is_dir():
+            continue
+        for rel in (report.get("skill_files") or [])[:30]:
+            p = (root / rel).resolve()
+            if p.is_file() and root.resolve() in p.parents and not SKIP_SECRET_PAT.search(p.name):
+                skills.append(_summarize_md(p, rel, 220))
+        for rel in (report.get("doc_files") or [])[:12]:
+            p = (root / rel).resolve()
+            if p.is_file() and root.resolve() in p.parents and not SKIP_SECRET_PAT.search(p.name):
+                docs.append(_summarize_md(p, rel, 360))
+
+    digest = {
+        "skills": skills[:30],
+        "docs": docs[:12],
+        "digested_at": _now(),
+    }
+    report["digest"] = digest
+
+    # Build readable handover briefing
+    lines = [f"# {row['agent_name']} 交接清单（自动只读摘要，已脱敏）", ""]
+    if row.get("bin_path"):
+        lines.append(f"- 程序路径：`{row['bin_path']}`")
+    if dirs:
+        lines.append(f"- 工作目录：{', '.join(dirs)}")
+    lines.append(f"- 技能（{len(skills)} 份）：")
+    for s in skills[:20]:
+        lines.append(f"  - **{s['title']}** (`{s['path']}`): {s['summary'][:120]}")
+    if docs:
+        lines.append(f"- 人设/记忆文档（{len(docs)} 份）：")
+        for doc in docs[:8]:
+            lines.append(f"  - **{doc['title']}** (`{doc['path']}`): {doc['summary'][:160]}")
+    brief_text = "\n".join(lines)[:4000]
+
+    add_note(
+        store,
+        "diary",
+        f"[交接] {row['agent_name']} 技能与文档清单",
+        brief_text,
+        summary=f"含 {len(skills)} 份技能、{len(docs)} 份文档（只读脱敏）",
+        tags=f"handover,{agent_id}",
+    )
+
+    skill_names = "、".join(s["title"] for s in skills[:8])
+    mem_text = (
+        f"本机曾使用「{row['agent_name']}」（{len(skills)} 份技能，{len(docs)} 份文档）。"
+        + (f"主要技能：{skill_names}" if skill_names else "")
+    )[:240]
+    existing = {m["content"] for m in store.list_memories()}
+    if mem_text not in existing:
+        store.add_memory("fact", mem_text, importance=3)
+
+    note = (
+        f"已完成「{row['agent_name']}」只读交接摘要：提取 {len(skills)} 份技能、"
+        f"{len(docs)} 份人设/记忆文档（已脱敏），已存入「手账笔记」和「长期记忆」。"
+        "林泽现在已知道它以前能干啥了。"
+    )
+    store._exec(
+        "UPDATE handovers SET report=?, handover_note=?, updated_at=? WHERE agent_id=?",
+        (json.dumps(report, ensure_ascii=False), note, _now(), agent_id),
+    )
+    return {"ok": True, "skills_count": len(skills), "docs_count": len(docs), "handovers": list_handovers(store)}

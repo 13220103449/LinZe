@@ -261,6 +261,32 @@ class HandoverAndImporterTests(unittest.TestCase):
             self.assertTrue(set_handover_status(st, "openclaw", "taken_over"))
             self.assertFalse(set_handover_status(st, "openclaw", "bogus"))
 
+    def test_handover_digest_reads_skills_and_redacts(self):
+        from unittest.mock import patch
+        from muse.handover import run_handover_digest, scan_and_register
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            sk = root / "skills" / "sbux-report"
+            sk.mkdir(parents=True)
+            (sk / "SKILL.md").write_text(
+                "---\nname: sbux-report\ndescription: 星巴克报表自动化\n---\n# 报表\ntoken=sk-SHOULD_BE_REDACTED_123456\n",
+                encoding="utf-8",
+            )
+            (root / "SOUL.md").write_text("# 人设\n我是旧管家，负责盯邮件和日报。", encoding="utf-8")
+            st = Store(root / "h.db")
+            fake = [{"agent_id": "opencode", "agent_name": "OpenCode", "bin_path": "/bin/oc", "found_dirs": [str(root)]}]
+            with patch("muse.handover.detect_existing_agents", return_value=fake):
+                scan_and_register(st)
+            res = run_handover_digest(st, "opencode")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["skills_count"], 1)
+            self.assertEqual(res["docs_count"], 1)
+            dump = json.dumps(res["handovers"], ensure_ascii=False)
+            self.assertIn("sbux-report", dump)
+            self.assertNotIn("sk-SHOULD_BE_REDACTED_123456", dump)
+            mems = st.list_memories()
+            self.assertTrue(any("sbux-report" in m["content"] for m in mems))
+
     def test_generic_json_import(self):
         from muse.importer import preview_import
         raw = json.dumps([{"role": "user", "content": "我想学游泳"}, {"role": "assistant", "content": "好呀"}])
