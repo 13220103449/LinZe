@@ -1,9 +1,13 @@
 """Chat Export Importer: ChatGPT conversations.json, Gemini/Doubao JSON, and Markdown chat logs."""
 from __future__ import annotations
 
+import io
 import json
 import re
+import zipfile
 from datetime import datetime
+
+MAX_ZIP_JSON_BYTES = 120 * 1024 * 1024  # 120 MB guard against zip bombs
 
 
 def _extract_chatgpt_conversations(data: list) -> list[dict]:
@@ -111,6 +115,42 @@ def preview_import(raw_text: str, filename: str = "") -> dict:
         "total_messages": sum(i["message_count"] for i in items),
         "preview": items[:25],
     }
+
+
+def extract_conversations_from_zip(raw_bytes: bytes) -> tuple[str, str]:
+    """Safely extract conversations JSON from an exported ChatGPT .zip archive in memory."""
+    if not raw_bytes:
+        raise ValueError("压缩包为空")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except zipfile.BadZipFile as e:
+        raise ValueError(f"不是有效的 zip 压缩包：{e}") from e
+    with zf:
+        names = [n for n in zf.namelist() if not n.startswith("__MACOSX/") and n.lower().endswith(".json")]
+        target = next((n for n in names if n.lower().endswith("conversations.json")), None)
+        if not target:
+            target = next((n for n in names if "chat" in n.lower() or "conv" in n.lower()), None)
+        if not target:
+            raise ValueError("压缩包内未找到 conversations.json（请确认是 ChatGPT 官方导出的压缩包）")
+        info = zf.getinfo(target)
+        if info.file_size > MAX_ZIP_JSON_BYTES:
+            raise ValueError("conversations.json 超过 120MB 安全上限，请先解压后再导入")
+        return zf.read(target).decode("utf-8", errors="replace"), target
+
+
+def preview_import_zip(raw_bytes: bytes, filename: str = "") -> dict:
+    txt, inner = extract_conversations_from_zip(raw_bytes)
+    res = preview_import(txt, inner)
+    res["zip_inner"] = inner
+    res["filename"] = filename
+    return res
+
+
+def commit_import_zip(store, raw_bytes: bytes, filename: str = "", save_memories: bool = True) -> dict:
+    txt, inner = extract_conversations_from_zip(raw_bytes)
+    res = commit_import(store, txt, inner, save_memories=save_memories)
+    res["zip_inner"] = inner
+    return res
 
 
 def commit_import(store, raw_text: str, filename: str = "", save_memories: bool = True) -> dict:

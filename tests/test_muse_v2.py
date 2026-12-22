@@ -269,6 +269,30 @@ class HandoverAndImporterTests(unittest.TestCase):
         self.assertEqual(p["total_conversations"], 1)
         self.assertEqual(p["total_messages"], 2)
 
+    def test_chatgpt_zip_import(self):
+        import io, zipfile
+        from muse.importer import commit_import_zip, preview_import_zip
+        conv = json.dumps([{
+            "title": "林泽设计理念",
+            "create_time": 1730000000,
+            "mapping": {"n1": {"message": {"author": {"role": "user"}, "content": {"parts": ["做个年下男友AI"]}}}},
+        }], ensure_ascii=False)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("conversations.json", conv)
+            zf.writestr("user.json", "{}")
+        raw = buf.getvalue()
+        prev = preview_import_zip(raw, "export.zip")
+        self.assertEqual(prev["format"], "chatgpt")
+        self.assertEqual(prev["zip_inner"], "conversations.json")
+        self.assertEqual(prev["total_conversations"], 1)
+        with tempfile.TemporaryDirectory() as td:
+            st = Store(Path(td) / "z.db")
+            res = commit_import_zip(st, raw, "export.zip", save_memories=True)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["notes_added"], 1)
+            self.assertEqual(res["memories_added"], 1)
+
 
 class AuthTests(unittest.TestCase):
     def test_password_session_and_smtp_honesty(self):

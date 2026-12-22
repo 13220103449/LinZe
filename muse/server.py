@@ -875,18 +875,27 @@ def make_handler(agent, cfg):
                     ok = set_handover_status(store, str(body.get("agent_id") or ""), str(body.get("status") or ""))
                     return self._send(200 if ok else 400, {"ok": ok, "handovers": list_handovers(store)})
                 if path == "/api/import/preview":
-                    from .importer import preview_import
+                    import base64 as _b64
+                    from .importer import preview_import, preview_import_zip
                     try:
-                        return self._send(200, preview_import(
-                            str(body.get("content") or ""), str(body.get("filename") or "")))
+                        fname = str(body.get("filename") or "")
+                        if body.get("content_b64"):
+                            raw = _b64.b64decode(body["content_b64"])
+                            return self._send(200, preview_import_zip(raw, fname))
+                        return self._send(200, preview_import(str(body.get("content") or ""), fname))
                     except (ValueError, json.JSONDecodeError) as e:
                         return self._send(400, {"error": f"解析失败：{e}"})
                 if path == "/api/import/commit":
-                    from .importer import commit_import
+                    import base64 as _b64
+                    from .importer import commit_import, commit_import_zip
                     try:
+                        fname = str(body.get("filename") or "")
+                        save_m = bool(body.get("save_memories", True))
+                        if body.get("content_b64"):
+                            raw = _b64.b64decode(body["content_b64"])
+                            return self._send(200, commit_import_zip(store, raw, fname, save_m))
                         return self._send(200, commit_import(
-                            store, str(body.get("content") or ""), str(body.get("filename") or ""),
-                            bool(body.get("save_memories", True))))
+                            store, str(body.get("content") or ""), fname, save_m))
                     except (ValueError, json.JSONDecodeError) as e:
                         return self._send(400, {"error": f"导入失败：{e}"})
                 if path == "/api/vault/add":

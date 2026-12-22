@@ -2812,9 +2812,9 @@ function openSettingsModal(tab='general'){
           }).join('') : '<p class="hint">暂未扫描。点击「检测本机状态」开始只读探测。</p>'}</div>
         </div>
         <div class="set-card" style="margin-top:12px"><h4>导入 AI 对话记录（ChatGPT / Gemini / 豆包）</h4>
-          <p class="hint" style="margin-top:0">上传或粘贴导出的 <code>conversations.json</code>、通用 JSON 或 Markdown 聊天记录。原始摘录将永久存入「手账笔记」，并可选择同步提炼主题到「长期记忆」。</p>
+          <p class="hint" style="margin-top:0">直接上传 ChatGPT 官方导出的 <code>.zip</code> 压缩包（自动解压读取 <code>conversations.json</code>），也支持粘贴或上传 <code>.json</code> / <code>.md</code>。原始摘录将永久存入「手账笔记」，并可选择同步提炼主题到「长期记忆」。</p>
           <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center;flex-wrap:wrap">
-            <input type="file" id="impFile" accept=".json,.md,.txt" style="font-size:12px">
+            <input type="file" id="impFile" accept=".zip,.json,.md,.txt" style="font-size:12px">
             <span class="hint" id="impFileName"></span>
           </div>
           <textarea class="input-box" id="impText" rows="5" placeholder="粘贴导出的 JSON 或 Markdown 对话内容…"></textarea>
@@ -2840,21 +2840,40 @@ function openSettingsModal(tab='general'){
           const r = await api('/api/handover/status', { agent_id: id, status: st });
           if (r.ok) show('handover');
         });
-        let impFilename = '';
+        let impFilename = '', impZipB64 = '';
+        const bufToB64 = buf => {
+          const bytes = new Uint8Array(buf);
+          let bin = '';
+          const chunk = 0x8000;
+          for (let i = 0; i < bytes.length; i += chunk){
+            bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+          }
+          return btoa(bin);
+        };
         $('#impFile').onchange = async (e) => {
           const f = e.target.files && e.target.files[0];
           if (!f) return;
           impFilename = f.name;
-          $('#impFileName').textContent = `${f.name} (${Math.max(1, Math.round(f.size/1024))} KB)`;
-          $('#impText').value = await f.text();
+          impZipB64 = '';
+          if (f.name.toLowerCase().endsWith('.zip')){
+            $('#impFileName').textContent = `${f.name} (${(f.size/1024/1024).toFixed(2)} MB) · 读取中…`;
+            impZipB64 = bufToB64(await f.arrayBuffer());
+            $('#impText').value = '';
+            $('#impText').placeholder = `已加载压缩包「${f.name}」，点击「预览解析」自动提取 conversations.json…`;
+            $('#impFileName').textContent = `${f.name} (${(f.size/1024/1024).toFixed(2)} MB) · 已就绪`;
+          } else {
+            $('#impFileName').textContent = `${f.name} (${Math.max(1, Math.round(f.size/1024))} KB)`;
+            $('#impText').value = await f.text();
+          }
         };
         $('#impPreviewBtn').onclick = async () => {
           const content = $('#impText').value.trim();
-          if (!content){ $('#impMsg').textContent = '请先选择文件或粘贴内容'; return; }
+          if (!content && !impZipB64){ $('#impMsg').textContent = '请先选择文件（.zip/.json/.md）或粘贴内容'; return; }
           $('#impMsg').textContent = '解析中…';
-          const r = await api('/api/import/preview', { content, filename: impFilename });
+          const payload = impZipB64 ? { content_b64: impZipB64, filename: impFilename } : { content, filename: impFilename };
+          const r = await api('/api/import/preview', payload);
           if (r.error){ $('#impMsg').textContent = r.error; $('#impCommitBtn').disabled = true; return; }
-          $('#impMsg').textContent = `识别为 ${r.format}，共 ${r.total_conversations} 段对话 / ${r.total_messages} 条消息`;
+          $('#impMsg').textContent = `识别为 ${r.format}${r.zip_inner?'（来自 '+r.zip_inner+'）':''}，共 ${r.total_conversations} 段对话 / ${r.total_messages} 条消息`;
           $('#impCommitBtn').disabled = (r.total_conversations || 0) === 0;
           $('#impPreviewBox').innerHTML = (r.preview || []).slice(0, 8).map(p =>
             `<div class="mem-row"><div class="mc"><b>${esc(p.title)}</b><div class="hint">${esc(p.source)} · ${esc(p.date||'')} · ${p.message_count} 条</div></div></div>`
@@ -2862,11 +2881,12 @@ function openSettingsModal(tab='general'){
         };
         $('#impCommitBtn').onclick = async () => {
           const content = $('#impText').value.trim();
-          if (!content) return;
+          if (!content && !impZipB64) return;
           $('#impMsg').textContent = '导入中…';
-          const r = await api('/api/import/commit', {
-            content, filename: impFilename, save_memories: $('#impSaveMem').checked
-          });
+          const payload = impZipB64
+            ? { content_b64: impZipB64, filename: impFilename, save_memories: $('#impSaveMem').checked }
+            : { content, filename: impFilename, save_memories: $('#impSaveMem').checked };
+          const r = await api('/api/import/commit', payload);
           if (r.error){ $('#impMsg').textContent = r.error; return; }
           $('#impMsg').textContent = `已导入 ${r.notes_added} 篇笔记、${r.memories_added} 条记忆`;
           $('#impCommitBtn').disabled = true;
