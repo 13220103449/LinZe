@@ -2244,6 +2244,7 @@ function openSettingsModal(tab='general'){
         <button data-st="memory" class="${tab==='memory'?'active':''}">🧠 记忆与人设</button>
         <button data-st="data" class="${tab==='data'?'active':''}">💾 数据与快照</button>
         <button data-st="nodes" class="${tab==='nodes'?'active':''}">🌐 节点 CDN</button>
+        <button data-st="handover" class="${tab==='handover'?'active':''}">🔄 交接与导入</button>
         <button data-st="about" class="${tab==='about'?'active':''}">ℹ️ 关于与手机端</button>
       </div>
       <div class="set-pane" id="setPane"></div>
@@ -2535,6 +2536,101 @@ function openSettingsModal(tab='general'){
         pane.querySelectorAll('[data-ndel]').forEach(b => b.onclick = async () => {
           await api('/api/nodes/delete', { id: +b.dataset.ndel }); show('nodes');
         });
+      } else if (t === 'handover'){
+        const hr = await api('/api/handover');
+        const list = hr.handovers || [];
+        const stMap = {
+          detected: ['已发现', ''],
+          shadowing: ['潜伏观察中', 'running'],
+          ready: ['就绪待接管', 'waiting'],
+          taken_over: ['已正式接管', 'done'],
+        };
+        pane.innerHTML = `<div class="set-card"><h4>检测本机状态 & 交接 / 潜伏期</h4>
+          <p class="hint" style="margin-top:0">自动探测本机是否装过 OpenClaw、Hermes（爱马仕）、OpenCode、Claude Code、Codex、Gemini CLI、OpenMausBot。仅做<strong>只读结构扫描</strong>，自动跳过 <code>.env</code>、token、密钥等敏感凭证。建议先进入「潜伏期」观察核对，确认后再正式接管。</p>
+          <div style="display:flex;gap:8px;margin-bottom:10px;align-items:center">
+            <button class="btn primary" id="hoScanBtn">检测本机状态</button>
+            <span class="hint" id="hoMsg"></span>
+          </div>
+          <div id="hoList">${list.length ? list.map(h => {
+            const [lbl, cls] = stMap[h.status] || [h.status, ''];
+            const rep = h.report || {};
+            const dirs = (h.found_dirs || []).join(' · ');
+            return `<div class="mem-row" style="align-items:flex-start">
+              <div class="mc">
+                <b>${esc(h.agent_name)}</b> <span class="bt-badge ${cls}">${lbl}</span>
+                ${h.bin_path ? `<div class="hint" style="font-family:ui-monospace,Menlo,monospace">${esc(h.bin_path)}</div>` : ''}
+                ${dirs ? `<div class="hint" style="font-family:ui-monospace,Menlo,monospace">${esc(dirs)}</div>` : ''}
+                <div class="hint">${esc(h.handover_note || '')}</div>
+                <div class="hint">已扫描 ${rep.files_scanned||0} 个文件 · SKILL.md ${(rep.skill_files||[]).length} 份 · 人设/记忆文档 ${(rep.doc_files||[]).length} 份 · 跳过敏感 ${rep.sensitive_skipped||0} 个</div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0">
+                ${h.status!=='shadowing'?`<button class="btn" data-ho="${esc(h.agent_id)}" data-st="shadowing" style="padding:3px 8px;font-size:11px">进入潜伏期</button>`:''}
+                ${h.status!=='ready'&&h.status!=='taken_over'?`<button class="btn" data-ho="${esc(h.agent_id)}" data-st="ready" style="padding:3px 8px;font-size:11px">标记就绪</button>`:''}
+                ${h.status!=='taken_over'?`<button class="btn primary" data-ho="${esc(h.agent_id)}" data-st="taken_over" style="padding:3px 8px;font-size:11px">正式接管</button>`:''}
+              </div>
+            </div>`;
+          }).join('') : '<p class="hint">暂未扫描。点击「检测本机状态」开始只读探测。</p>'}</div>
+        </div>
+        <div class="set-card" style="margin-top:12px"><h4>导入 AI 对话记录（ChatGPT / Gemini / 豆包）</h4>
+          <p class="hint" style="margin-top:0">上传或粘贴导出的 <code>conversations.json</code>、通用 JSON 或 Markdown 聊天记录。原始摘录将永久存入「手账笔记」，并可选择同步提炼主题到「长期记忆」。</p>
+          <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center;flex-wrap:wrap">
+            <input type="file" id="impFile" accept=".json,.md,.txt" style="font-size:12px">
+            <span class="hint" id="impFileName"></span>
+          </div>
+          <textarea class="input-box" id="impText" rows="5" placeholder="粘贴导出的 JSON 或 Markdown 对话内容…"></textarea>
+          <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn" id="impPreviewBtn">预览解析</button>
+            <label class="hint" style="display:flex;align-items:center;gap:4px;cursor:pointer">
+              <input type="checkbox" id="impSaveMem" checked> 同时提炼主题到长期记忆
+            </label>
+            <button class="btn primary" id="impCommitBtn" disabled>确认导入</button>
+            <span class="hint" id="impMsg"></span>
+          </div>
+          <div id="impPreviewBox" style="margin-top:10px"></div>
+        </div>`;
+        $('#hoScanBtn').onclick = async () => {
+          $('#hoMsg').textContent = '扫描中（只读、跳过敏感凭证）…';
+          const r = await api('/api/handover/scan', {});
+          if (r.ok) show('handover');
+          else $('#hoMsg').textContent = r.error || '扫描失败';
+        };
+        pane.querySelectorAll('[data-ho]').forEach(b => b.onclick = async () => {
+          const id = b.dataset.ho, st = b.dataset.st;
+          if (st === 'taken_over' && !confirm(`确认由林泽正式接管「${id}」？接管后旧 Agent 状态将标记为已接管（不会删除对方任何文件）。`)) return;
+          const r = await api('/api/handover/status', { agent_id: id, status: st });
+          if (r.ok) show('handover');
+        });
+        let impFilename = '';
+        $('#impFile').onchange = async (e) => {
+          const f = e.target.files && e.target.files[0];
+          if (!f) return;
+          impFilename = f.name;
+          $('#impFileName').textContent = `${f.name} (${Math.max(1, Math.round(f.size/1024))} KB)`;
+          $('#impText').value = await f.text();
+        };
+        $('#impPreviewBtn').onclick = async () => {
+          const content = $('#impText').value.trim();
+          if (!content){ $('#impMsg').textContent = '请先选择文件或粘贴内容'; return; }
+          $('#impMsg').textContent = '解析中…';
+          const r = await api('/api/import/preview', { content, filename: impFilename });
+          if (r.error){ $('#impMsg').textContent = r.error; $('#impCommitBtn').disabled = true; return; }
+          $('#impMsg').textContent = `识别为 ${r.format}，共 ${r.total_conversations} 段对话 / ${r.total_messages} 条消息`;
+          $('#impCommitBtn').disabled = (r.total_conversations || 0) === 0;
+          $('#impPreviewBox').innerHTML = (r.preview || []).slice(0, 8).map(p =>
+            `<div class="mem-row"><div class="mc"><b>${esc(p.title)}</b><div class="hint">${esc(p.source)} · ${esc(p.date||'')} · ${p.message_count} 条</div></div></div>`
+          ).join('');
+        };
+        $('#impCommitBtn').onclick = async () => {
+          const content = $('#impText').value.trim();
+          if (!content) return;
+          $('#impMsg').textContent = '导入中…';
+          const r = await api('/api/import/commit', {
+            content, filename: impFilename, save_memories: $('#impSaveMem').checked
+          });
+          if (r.error){ $('#impMsg').textContent = r.error; return; }
+          $('#impMsg').textContent = `已导入 ${r.notes_added} 篇笔记、${r.memories_added} 条记忆`;
+          $('#impCommitBtn').disabled = true;
+        };
       } else {
         pane.innerHTML = `<div class="set-card"><h4>手机 / 安卓 App 连接</h4>
           <p class="hint">在 <code>config.json</code> 里把 <code>server.host</code> 设为 <code>0.0.0.0</code> 并填写 <code>access_token</code> 后重启，在安卓 App 或手机浏览器输入地址即可连接。</p>

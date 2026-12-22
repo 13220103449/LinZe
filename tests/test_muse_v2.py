@@ -186,8 +186,88 @@ class V2EndpointsTests(unittest.TestCase):
             self.assertIsNotNone(snap)
             self.assertIsNone(maybe_daily_backup(ag.store, ag.cfg, ag.tools.workspace))  # once per day
             self.assertEqual(rotate_snapshots(ag.cfg["data_dir"], keep=0), 1)
+            # Handover HTTP endpoints
+            ho_scan = req("/api/handover/scan", {})
+            self.assertTrue(ho_scan["ok"])
+            self.assertIsInstance(ho_scan["handovers"], list)
+            ho_get = req("/api/handover")
+            self.assertIn("handovers", ho_get)
+            if ho_get["handovers"]:
+                aid = ho_get["handovers"][0]["agent_id"]
+                self.assertTrue(req("/api/handover/status", {"agent_id": aid, "status": "shadowing"})["ok"])
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    req("/api/handover/status", {"agent_id": aid, "status": "invalid"})
+                self.assertEqual(ctx.exception.code, 400)
+            # Importer HTTP endpoints (ChatGPT, generic JSON, Markdown)
+            cgpt = json.dumps([{
+                "title": "星巴克周报自动化",
+                "create_time": 1730000000,
+                "mapping": {
+                    "n1": {"message": {"author": {"role": "user"}, "content": {"parts": ["帮我整理上周销售报表"]}}},
+                    "n2": {"message": {"author": {"role": "assistant"}, "content": {"parts": ["好的"]}}},
+                },
+            }], ensure_ascii=False)
+            prev = req("/api/import/preview", {"content": cgpt, "filename": "conversations.json"})
+            self.assertEqual(prev["format"], "chatgpt")
+            self.assertEqual(prev["total_conversations"], 1)
+            self.assertEqual(prev["total_messages"], 2)
+            comm = req("/api/import/commit", {"content": cgpt, "filename": "conversations.json", "save_memories": True})
+            self.assertTrue(comm["ok"])
+            self.assertEqual(comm["notes_added"], 1)
+            self.assertEqual(comm["memories_added"], 1)
+            # Deduplication on re-import of memory
+            comm2 = req("/api/import/commit", {"content": cgpt, "filename": "conversations.json", "save_memories": True})
+            self.assertEqual(comm2["memories_added"], 0)
+            # Markdown import
+            md = "# 健身计划\n每周四练，胸背腿肩。"
+            md_prev = req("/api/import/preview", {"content": md, "filename": "plan.md"})
+            self.assertEqual(md_prev["format"], "markdown")
+            self.assertEqual(md_prev["total_conversations"], 1)
         finally:
             httpd.shutdown()
+
+
+class HandoverAndImporterTests(unittest.TestCase):
+    def test_safe_scan_skips_secrets_and_counts_docs(self):
+        from muse.handover import safe_scan_dirs
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "SKILL.md").write_text("# demo skill", encoding="utf-8")
+            (root / "SOUL.md").write_text("# persona", encoding="utf-8")
+            (root / "notes.txt").write_text("hello", encoding="utf-8")
+            (root / ".env").write_text("SECRET=123", encoding="utf-8")
+            (root / "github_token.txt").write_text("ghp_should_never_be_read", encoding="utf-8")
+            (root / "id_rsa").write_text("PRIVATE", encoding="utf-8")
+            rep = safe_scan_dirs([str(root)])
+            self.assertEqual(rep["skill_files"], ["SKILL.md"])
+            self.assertEqual(rep["doc_files"], ["SOUL.md"])
+            self.assertEqual(rep["files_scanned"], 3)
+            self.assertEqual(rep["sensitive_skipped"], 3)
+            self.assertNotIn("ghp_should_never_be_read", json.dumps(rep))
+
+    def test_scan_and_status_lifecycle(self):
+        from unittest.mock import patch
+        from muse.handover import list_handovers, scan_and_register, set_handover_status
+        with tempfile.TemporaryDirectory() as td:
+            st = Store(Path(td) / "t.db")
+            fake = [{"agent_id": "openclaw", "agent_name": "OpenClaw", "bin_path": "/bin/oc", "found_dirs": [td]}]
+            with patch("muse.handover.detect_existing_agents", return_value=fake):
+                rows = scan_and_register(st)
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["status"], "detected")
+            self.assertTrue(set_handover_status(st, "openclaw", "shadowing"))
+            self.assertEqual(list_handovers(st)[0]["status"], "shadowing")
+            self.assertTrue(set_handover_status(st, "openclaw", "ready"))
+            self.assertTrue(set_handover_status(st, "openclaw", "taken_over"))
+            self.assertFalse(set_handover_status(st, "openclaw", "bogus"))
+
+    def test_generic_json_import(self):
+        from muse.importer import preview_import
+        raw = json.dumps([{"role": "user", "content": "我想学游泳"}, {"role": "assistant", "content": "好呀"}])
+        p = preview_import(raw, "doubao.json")
+        self.assertEqual(p["format"], "json")
+        self.assertEqual(p["total_conversations"], 1)
+        self.assertEqual(p["total_messages"], 2)
 
 
 if __name__ == "__main__":

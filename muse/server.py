@@ -490,6 +490,9 @@ def make_handler(agent, cfg):
                     "lessons": list_lessons(store),
                     "drafts": list_drafts(store),
                 })
+            if path == "/api/handover":
+                from .handover import list_handovers
+                return self._send(200, {"handovers": list_handovers(store)})
             if path == "/api/memories":
                 return self._send(200, {"memories": store.list_memories(include_deleted="all" in q),
                                         "categories": CATEGORIES})
@@ -788,6 +791,28 @@ def make_handler(agent, cfg):
                 if path == "/api/evolve/draft/rollback":
                     from .evolve import rollback_draft
                     return self._send(200, rollback_draft(store, agent.tools.workspace, int(body["id"])))
+                if path == "/api/handover/scan":
+                    from .handover import scan_and_register
+                    return self._send(200, {"ok": True, "handovers": scan_and_register(store)})
+                if path == "/api/handover/status":
+                    from .handover import list_handovers, set_handover_status
+                    ok = set_handover_status(store, str(body.get("agent_id") or ""), str(body.get("status") or ""))
+                    return self._send(200 if ok else 400, {"ok": ok, "handovers": list_handovers(store)})
+                if path == "/api/import/preview":
+                    from .importer import preview_import
+                    try:
+                        return self._send(200, preview_import(
+                            str(body.get("content") or ""), str(body.get("filename") or "")))
+                    except (ValueError, json.JSONDecodeError) as e:
+                        return self._send(400, {"error": f"解析失败：{e}"})
+                if path == "/api/import/commit":
+                    from .importer import commit_import
+                    try:
+                        return self._send(200, commit_import(
+                            store, str(body.get("content") or ""), str(body.get("filename") or ""),
+                            bool(body.get("save_memories", True))))
+                    except (ValueError, json.JSONDecodeError) as e:
+                        return self._send(400, {"error": f"导入失败：{e}"})
                 if path == "/api/pending/resolve":
                     return self._send(200, agent.resolve_pending(int(body["id"]), bool(body.get("approve"))))
                 if path == "/api/memories/add":
