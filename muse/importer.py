@@ -146,21 +146,25 @@ def preview_import_zip(raw_bytes: bytes, filename: str = "") -> dict:
     return res
 
 
-def commit_import_zip(store, raw_bytes: bytes, filename: str = "", save_memories: bool = True) -> dict:
+def commit_import_zip(store, raw_bytes: bytes, filename: str = "", save_memories: bool = True,
+                      target_bot_id: int | None = None, create_bot_name: str = "") -> dict:
     txt, inner = extract_conversations_from_zip(raw_bytes)
-    res = commit_import(store, txt, inner, save_memories=save_memories)
+    res = commit_import(store, txt, inner, save_memories=save_memories,
+                        target_bot_id=target_bot_id, create_bot_name=create_bot_name)
     res["zip_inner"] = inner
     return res
 
 
-def commit_import(store, raw_text: str, filename: str = "", save_memories: bool = True) -> dict:
-    """Import conversations into `notes` (preserving raw excerpts forever) + summary facts into `memories`."""
+def commit_import(store, raw_text: str, filename: str = "", save_memories: bool = True,
+                  target_bot_id: int | None = None, create_bot_name: str = "") -> dict:
+    """Import conversations into `notes` (+ optional `memories`) and optionally assign topics to a bot."""
     from .journal import add_note
 
     parsed = preview_import(raw_text, filename)
     notes_added = 0
     memories_added = 0
     existing_mem = {m["content"] for m in store.list_memories()}
+    topic_lines = []
     for it in parsed["preview"]:
         tag = f"import,{it['source']}"
         title = f"[{it['source']}] {it['title']}"[:60]
@@ -168,16 +172,43 @@ def commit_import(store, raw_text: str, filename: str = "", save_memories: bool 
         add_note(store, "diary", title, raw_body,
                  summary=f"从 {it['source']} 导入，共 {it['message_count']} 条消息", tags=tag)
         notes_added += 1
+        if it["title"] and it["title"] != "未命名对话":
+            topic_lines.append(f"- {it['title']}（{it['date'] or it['source']}）")
         if save_memories and it["title"] and it["title"] != "未命名对话":
             mem_text = f"哥曾在 {it['source']} 深度讨论过「{it['title']}」" + (f"（{it['date']}）" if it["date"] else "")
             if mem_text not in existing_mem:
                 store.add_memory("experience", mem_text, importance=2)
                 existing_mem.add(mem_text)
                 memories_added += 1
+
+    assigned_bot = None
+    if topic_lines and (target_bot_id or create_bot_name):
+        block = (
+            f"【导入自 {parsed['format']} 对话历史（共 {parsed['total_conversations']} 段）】\n"
+            + "\n".join(topic_lines[:15])
+        )
+        if target_bot_id:
+            bot = store.get_bot(int(target_bot_id))
+            if bot:
+                merged = ((bot.get("system_prompt") or "") + "\n\n" + block).strip()
+                store.update_bot(int(target_bot_id), system_prompt=merged)
+                assigned_bot = {"id": int(target_bot_id), "name": bot["name"]}
+        elif create_bot_name:
+            bname = create_bot_name.strip()[:24]
+            bid = store.add_bot(
+                name=bname,
+                duty=f"承接并利用从 {parsed['format']} 导入的历史对话与上下文",
+                keywords=parsed["format"],
+                system_prompt=block,
+            )
+            assigned_bot = {"id": bid, "name": bname}
+
     return {
         "ok": True,
         "format": parsed["format"],
         "notes_added": notes_added,
         "memories_added": memories_added,
         "total_conversations": parsed["total_conversations"],
+        "assigned_bot": assigned_bot,
+        "bots": store.list_bots(),
     }

@@ -286,6 +286,14 @@ class HandoverAndImporterTests(unittest.TestCase):
             self.assertNotIn("sk-SHOULD_BE_REDACTED_123456", dump)
             mems = st.list_memories()
             self.assertTrue(any("sbux-report" in m["content"] for m in mems))
+            # Assign handover to a brand new bot and verify inheritance
+            from muse.handover import assign_handover_to_bot
+            ab = assign_handover_to_bot(st, "opencode", bot_id=None, new_bot_name="OpenCode 专员")
+            self.assertTrue(ab["ok"])
+            self.assertEqual(ab["bot_name"], "OpenCode 专员")
+            b = st.get_bot(ab["bot_id"])
+            self.assertIn("sbux-report", b["system_prompt"])
+            self.assertIn("sbux-report", b["keywords"])
 
     def test_generic_json_import(self):
         from muse.importer import preview_import

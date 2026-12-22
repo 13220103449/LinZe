@@ -2779,6 +2779,7 @@ function openSettingsModal(tab='general'){
       } else if (t === 'handover'){
         const hr = await api('/api/handover');
         const list = hr.handovers || [];
+        const botOpts = (bots || []).map(b => `<option value="${b.id}">分配给「${esc(b.name)}」</option>`).join('');
         const stMap = {
           detected: ['已发现', ''],
           shadowing: ['潜伏观察中', 'running'],
@@ -2805,8 +2806,16 @@ function openSettingsModal(tab='general'){
                 ${dirs ? `<div class="hint" style="font-family:ui-monospace,Menlo,monospace">${esc(dirs)}</div>` : ''}
                 <div class="hint">${esc(h.handover_note || '')}</div>
                 <div class="hint">已扫描 ${rep.files_scanned||0} 个文件 · SKILL.md ${(rep.skill_files||[]).length} 份 · 人设/记忆文档 ${(rep.doc_files||[]).length} 份 · 跳过敏感 ${rep.sensitive_skipped||0} 个</div>
+                ${rep.assigned_bot ? `<div class="hint" style="color:var(--ok);margin-top:4px">✓ 已分配给 Bot「<b>${esc(rep.assigned_bot.name)}</b>」</div>` : ''}
                 ${skillChips ? `<div style="margin-top:6px">${skillChips}${(dig.skills||[]).length>14?`<span class="hint">…共 ${dig.skills.length} 份</span>`:''}</div>` : ''}
                 ${docList}
+                <div style="display:flex;gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap">
+                  <select id="hoBot-${esc(h.agent_id)}" style="border:1px solid var(--line-strong);border-radius:8px;padding:3px 6px;background:var(--panel);color:var(--text);font-size:11px">
+                    <option value="">＋ 新建专属 Bot（${esc(h.agent_name)}）</option>
+                    ${botOpts}
+                  </select>
+                  <button class="btn" data-hoass="${esc(h.agent_id)}" style="padding:3px 8px;font-size:11px">分配给 Bot</button>
+                </div>
               </div>
               <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0">
                 <button class="btn" data-hodig="${esc(h.agent_id)}" style="padding:3px 8px;font-size:11px">${dig.digested_at?'刷新交接清单':'生成交接清单'}</button>
@@ -2826,6 +2835,11 @@ function openSettingsModal(tab='general'){
           <textarea class="input-box" id="impText" rows="5" placeholder="粘贴导出的 JSON 或 Markdown 对话内容…"></textarea>
           <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
             <button class="btn" id="impPreviewBtn">预览解析</button>
+            <select id="impTargetBot" style="border:1px solid var(--line-strong);border-radius:8px;padding:4px 8px;background:var(--panel);color:var(--text);font-size:12px">
+              <option value="none">仅存入笔记/记忆</option>
+              <option value="new">＋ 新建专属 Bot（ChatGPT 助手）</option>
+              ${botOpts}
+            </select>
             <label class="hint" style="display:flex;align-items:center;gap:4px;cursor:pointer">
               <input type="checkbox" id="impSaveMem" checked> 同时提炼主题到长期记忆
             </label>
@@ -2845,6 +2859,17 @@ function openSettingsModal(tab='general'){
           const r = await api('/api/handover/digest', { agent_id: b.dataset.hodig });
           if (r.ok) show('handover');
           else $('#hoMsg').textContent = r.error || '生成失败';
+        });
+        pane.querySelectorAll('[data-hoass]').forEach(b => b.onclick = async () => {
+          const aid = b.dataset.hoass;
+          const selVal = pane.querySelector('#hoBot-' + aid).value;
+          $('#hoMsg').textContent = '正在分配给 Bot…';
+          const payload = selVal ? { agent_id: aid, bot_id: +selVal } : { agent_id: aid };
+          const r = await api('/api/handover/assign', payload);
+          if (r.ok){
+            if (Array.isArray(r.bots)){ bots = r.bots; renderBotRoster(); }
+            show('handover');
+          } else $('#hoMsg').textContent = r.error || '分配失败';
         });
         pane.querySelectorAll('[data-ho]').forEach(b => b.onclick = async () => {
           const id = b.dataset.ho, st = b.dataset.st;
@@ -2898,12 +2923,17 @@ function openSettingsModal(tab='general'){
           const content = $('#impText').value.trim();
           if (!content && !impZipB64) return;
           $('#impMsg').textContent = '导入中…';
+          const tSel = $('#impTargetBot').value;
           const payload = impZipB64
             ? { content_b64: impZipB64, filename: impFilename, save_memories: $('#impSaveMem').checked }
             : { content, filename: impFilename, save_memories: $('#impSaveMem').checked };
+          if (tSel === 'new') payload.create_bot_name = 'AI 历史助手';
+          else if (tSel && tSel !== 'none') payload.target_bot_id = +tSel;
           const r = await api('/api/import/commit', payload);
           if (r.error){ $('#impMsg').textContent = r.error; return; }
-          $('#impMsg').textContent = `已导入 ${r.notes_added} 篇笔记、${r.memories_added} 条记忆`;
+          if (Array.isArray(r.bots)){ bots = r.bots; renderBotRoster(); }
+          const botHint = r.assigned_bot ? `，并已分配给 Bot「${r.assigned_bot.name}」` : '';
+          $('#impMsg').textContent = `已导入 ${r.notes_added} 篇笔记、${r.memories_added} 条记忆${botHint}`;
           $('#impCommitBtn').disabled = true;
         };
       } else {

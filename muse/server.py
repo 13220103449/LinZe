@@ -878,6 +878,12 @@ def make_handler(agent, cfg):
                     from .handover import run_handover_digest
                     res = run_handover_digest(store, str(body.get("agent_id") or ""))
                     return self._send(200 if res.get("ok") else 400, res)
+                if path == "/api/handover/assign":
+                    from .handover import assign_handover_to_bot
+                    bid = int(body["bot_id"]) if body.get("bot_id") else None
+                    res = assign_handover_to_bot(store, str(body.get("agent_id") or ""), bid,
+                                                 str(body.get("new_bot_name") or ""))
+                    return self._send(200 if res.get("ok") else 400, res)
                 if path == "/api/import/preview":
                     import base64 as _b64
                     from .importer import preview_import, preview_import_zip
@@ -895,11 +901,13 @@ def make_handler(agent, cfg):
                     try:
                         fname = str(body.get("filename") or "")
                         save_m = bool(body.get("save_memories", True))
+                        t_bid = int(body["target_bot_id"]) if body.get("target_bot_id") else None
+                        new_b = str(body.get("create_bot_name") or "").strip()
                         if body.get("content_b64"):
                             raw = _b64.b64decode(body["content_b64"])
-                            return self._send(200, commit_import_zip(store, raw, fname, save_m))
+                            return self._send(200, commit_import_zip(store, raw, fname, save_m, t_bid, new_b))
                         return self._send(200, commit_import(
-                            store, str(body.get("content") or ""), fname, save_m))
+                            store, str(body.get("content") or ""), fname, save_m, t_bid, new_b))
                     except (ValueError, json.JSONDecodeError) as e:
                         return self._send(400, {"error": f"导入失败：{e}"})
                 if path == "/api/vault/add":

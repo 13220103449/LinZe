@@ -307,3 +307,67 @@ def run_handover_digest(store, agent_id: str) -> dict:
         (json.dumps(report, ensure_ascii=False), note, _now(), agent_id),
     )
     return {"ok": True, "skills_count": len(skills), "docs_count": len(docs), "handovers": list_handovers(store)}
+
+
+def assign_handover_to_bot(store, agent_id: str, bot_id: int | None = None,
+                           new_bot_name: str = "") -> dict:
+    """Assign a handed-over agent's digested skills/docs to an existing bot or create a new worker bot."""
+    init_schema(store)
+    row = store._one("SELECT * FROM handovers WHERE agent_id=?", (agent_id,))
+    if not row:
+        return {"ok": False, "error": "未找到该 Agent 的探测记录"}
+    try:
+        report = json.loads(row.get("report") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        report = {}
+    if not report.get("digest"):
+        dig = run_handover_digest(store, agent_id)
+        if not dig.get("ok"):
+            return dig
+        row = store._one("SELECT * FROM handovers WHERE agent_id=?", (agent_id,))
+        report = json.loads(row.get("report") or "{}")
+
+    digest = report.get("digest") or {}
+    skills = digest.get("skills") or []
+    docs = digest.get("docs") or []
+    skill_titles = [s["title"] for s in skills[:20]]
+    kw_part = ",".join(s["title"] for s in skills[:10])
+    inherit_block = (
+        f"\n\n【交接自本机「{row['agent_name']}」（只读脱敏）】\n"
+        f"- 技能（{len(skills)} 份）：{'、'.join(skill_titles) or '无'}\n"
+        + "\n".join(f"- 技能摘要 {s['title']}：{s['summary'][:120]}" for s in skills[:12])
+        + ("\n" + "\n".join(f"- 文档摘要 {d['title']}：{d['summary'][:150]}" for d in docs[:6]) if docs else "")
+    ).strip()
+
+    if bot_id:
+        bot = store.get_bot(int(bot_id))
+        if not bot:
+            return {"ok": False, "error": "目标 Bot 不存在"}
+        merged_prompt = (bot.get("system_prompt") or "") + "\n\n" + inherit_block
+        merged_kw = ",".join(filter(None, [bot.get("keywords") or "", kw_part]))
+        store.update_bot(int(bot_id), system_prompt=merged_prompt.strip(), keywords=merged_kw)
+        target_id, target_name = int(bot_id), bot["name"]
+    else:
+        bname = (new_bot_name or row["agent_name"]).strip()[:24]
+        duty = f"接管并继承本机「{row['agent_name']}」的技能与工作上下文（{len(skills)} 份技能，{len(docs)} 份文档）"
+        target_id = store.add_bot(
+            name=bname,
+            duty=duty,
+            keywords=kw_part,
+            system_prompt=inherit_block,
+        )
+        target_name = bname
+
+    report["assigned_bot"] = {"id": target_id, "name": target_name, "assigned_at": _now()}
+    note = f"已将「{row['agent_name']}」的交接能力与文档上下文分配给 Bot「{target_name}」。"
+    store._exec(
+        "UPDATE handovers SET report=?, handover_note=?, updated_at=? WHERE agent_id=?",
+        (json.dumps(report, ensure_ascii=False), note, _now(), agent_id),
+    )
+    return {
+        "ok": True,
+        "bot_id": target_id,
+        "bot_name": target_name,
+        "bots": store.list_bots(),
+        "handovers": list_handovers(store),
+    }
