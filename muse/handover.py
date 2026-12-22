@@ -371,3 +371,72 @@ def assign_handover_to_bot(store, agent_id: str, bot_id: int | None = None,
         "bots": store.list_bots(),
         "handovers": list_handovers(store),
     }
+
+
+def _token_score(haystack: str, bot: dict) -> int:
+    h = (haystack or "").lower()
+    raw_terms = re.split(r"[\s,，、；;:/|]+", f"{bot.get('name','')} {bot.get('keywords','')} {bot.get('duty','')}")
+    score = 0
+    seen = set()
+    for t in raw_terms:
+        t = t.strip().lower()
+        if len(t) < 2 or t in seen:
+            continue
+        seen.add(t)
+        if t in h:
+            score += 2 if t == (bot.get("name") or "").strip().lower() else 1
+    return score
+
+
+def auto_assign_handover(store, agent_id: str) -> dict:
+    """Automatically assign a handed-over agent to the best matching existing bot, or create a new one."""
+    init_schema(store)
+    row = store._one("SELECT * FROM handovers WHERE agent_id=?", (agent_id,))
+    if not row:
+        return {"ok": False, "error": "未找到该 Agent 的探测记录"}
+    try:
+        report = json.loads(row.get("report") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        report = {}
+    if report.get("assigned_bot") and store.get_bot(int(report["assigned_bot"]["id"])):
+        return {
+            "ok": True,
+            "already_assigned": True,
+            "bot_id": report["assigned_bot"]["id"],
+            "bot_name": report["assigned_bot"]["name"],
+            "bots": store.list_bots(),
+            "handovers": list_handovers(store),
+        }
+    if not report.get("digest"):
+        dig = run_handover_digest(store, agent_id)
+        if not dig.get("ok"):
+            return dig
+        row = store._one("SELECT * FROM handovers WHERE agent_id=?", (agent_id,))
+        report = json.loads(row.get("report") or "{}")
+
+    digest = report.get("digest") or {}
+    haystack = " ".join(
+        [row["agent_name"], row["agent_id"]]
+        + [f"{s.get('title','')} {s.get('summary','')}" for s in (digest.get("skills") or [])]
+        + [f"{d.get('title','')} {d.get('summary','')}" for d in (digest.get("docs") or [])]
+    )
+    best_bot = None
+    best_score = 0
+    for b in store.list_bots():
+        # Exact name match wins immediately (prevents duplicate bots on re-runs)
+        if b["name"].strip().lower() in (row["agent_name"].strip().lower(), row["agent_id"].strip().lower()):
+            best_bot = b
+            best_score = 99
+            break
+        sc = _token_score(haystack, b)
+        if sc > best_score:
+            best_score = sc
+            best_bot = b
+
+    if best_bot and best_score >= 2:
+        res = assign_handover_to_bot(store, agent_id, bot_id=best_bot["id"])
+        res["auto_reason"] = f"匹配到现有 Bot「{best_bot['name']}」（相关度 {best_score}）"
+    else:
+        res = assign_handover_to_bot(store, agent_id, bot_id=None, new_bot_name=row["agent_name"])
+        res["auto_reason"] = f"未匹配到合适现有 Bot，已自动新建「{row['agent_name']}」"
+    return res

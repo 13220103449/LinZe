@@ -147,17 +147,35 @@ def preview_import_zip(raw_bytes: bytes, filename: str = "") -> dict:
 
 
 def commit_import_zip(store, raw_bytes: bytes, filename: str = "", save_memories: bool = True,
-                      target_bot_id: int | None = None, create_bot_name: str = "") -> dict:
+                      target_bot_id: int | None = None, create_bot_name: str = "",
+                      auto_assign: bool = True) -> dict:
     txt, inner = extract_conversations_from_zip(raw_bytes)
     res = commit_import(store, txt, inner, save_memories=save_memories,
-                        target_bot_id=target_bot_id, create_bot_name=create_bot_name)
+                        target_bot_id=target_bot_id, create_bot_name=create_bot_name,
+                        auto_assign=auto_assign)
     res["zip_inner"] = inner
     return res
 
 
+def _auto_pick_bot(store, parsed: dict) -> dict | None:
+    hay = " ".join(
+        f"{it.get('title','')} {it.get('raw_excerpt','')[:200]}"
+        for it in (parsed.get("preview") or [])
+    ).lower()
+    best_bot, best_score = None, 0
+    for b in store.list_bots():
+        terms = re.split(r"[\s,，、；;:/|]+", f"{b.get('name','')} {b.get('keywords','')}")
+        sc = sum(2 if t.lower() == b["name"].strip().lower() else 1
+                 for t in {x.strip().lower() for x in terms if len(x.strip()) >= 2} if t in hay)
+        if sc > best_score:
+            best_score, best_bot = sc, b
+    return best_bot if (best_bot and best_score >= 2) else None
+
+
 def commit_import(store, raw_text: str, filename: str = "", save_memories: bool = True,
-                  target_bot_id: int | None = None, create_bot_name: str = "") -> dict:
-    """Import conversations into `notes` (+ optional `memories`) and optionally assign topics to a bot."""
+                  target_bot_id: int | None = None, create_bot_name: str = "",
+                  auto_assign: bool = True) -> dict:
+    """Import conversations into `notes` (+ optional `memories`) and auto-assign or explicitly assign to a bot."""
     from .journal import add_note
 
     parsed = preview_import(raw_text, filename)
@@ -182,11 +200,23 @@ def commit_import(store, raw_text: str, filename: str = "", save_memories: bool 
                 memories_added += 1
 
     assigned_bot = None
-    if topic_lines and (target_bot_id or create_bot_name):
+    if topic_lines and (target_bot_id or create_bot_name or auto_assign):
         block = (
             f"【导入自 {parsed['format']} 对话历史（共 {parsed['total_conversations']} 段）】\n"
             + "\n".join(topic_lines[:15])
         )
+        if not target_bot_id and not create_bot_name and auto_assign:
+            matched = _auto_pick_bot(store, parsed)
+            if matched:
+                target_bot_id = matched["id"]
+            else:
+                default_name = {"chatgpt": "ChatGPT 助手", "json": "AI 历史助手", "markdown": "笔记助手"}.get(
+                    parsed["format"], "AI 历史助手")
+                existing_same = next((b for b in store.list_bots() if b["name"] == default_name), None)
+                if existing_same:
+                    target_bot_id = existing_same["id"]
+                else:
+                    create_bot_name = default_name
         if target_bot_id:
             bot = store.get_bot(int(target_bot_id))
             if bot:

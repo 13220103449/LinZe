@@ -295,6 +295,30 @@ class HandoverAndImporterTests(unittest.TestCase):
             self.assertIn("sbux-report", b["system_prompt"])
             self.assertIn("sbux-report", b["keywords"])
 
+    def test_auto_assign_handover_and_import(self):
+        from unittest.mock import patch
+        from muse.handover import auto_assign_handover, scan_and_register
+        from muse.importer import commit_import
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            sk = root / "skills" / "sbux-report"
+            sk.mkdir(parents=True)
+            (sk / "SKILL.md").write_text("---\nname: sbux-report\ndescription: 星巴克报表\n---\n", encoding="utf-8")
+            st = Store(root / "aa.db")
+            sbux = next(b for b in st.list_bots() if b["name"] == "星巴克")
+            sbux_id = sbux["id"]
+            st.update_bot(sbux_id, keywords="星巴克,报表,sbux")
+            fake = [{"agent_id": "oc2", "agent_name": "HelperAgent", "bin_path": "", "found_dirs": [str(root)]}]
+            with patch("muse.handover.detect_existing_agents", return_value=fake):
+                scan_and_register(st)
+            res = auto_assign_handover(st, "oc2")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["bot_id"], sbux_id)  # matched existing 星巴克 bot automatically!
+            # Auto-assign ChatGPT import mentioning 星巴克报表 -> same 星巴克 bot
+            cgpt = json.dumps([{"title": "星巴克周报", "mapping": {"n1": {"message": {"author": {"role": "user"}, "content": {"parts": ["整理星巴克报表"]}}}}}], ensure_ascii=False)
+            ir = commit_import(st, cgpt, "conversations.json", save_memories=True, auto_assign=True)
+            self.assertEqual(ir["assigned_bot"]["id"], sbux_id)
+
     def test_generic_json_import(self):
         from muse.importer import preview_import
         raw = json.dumps([{"role": "user", "content": "我想学游泳"}, {"role": "assistant", "content": "好呀"}])

@@ -879,10 +879,13 @@ def make_handler(agent, cfg):
                     res = run_handover_digest(store, str(body.get("agent_id") or ""))
                     return self._send(200 if res.get("ok") else 400, res)
                 if path == "/api/handover/assign":
-                    from .handover import assign_handover_to_bot
-                    bid = int(body["bot_id"]) if body.get("bot_id") else None
-                    res = assign_handover_to_bot(store, str(body.get("agent_id") or ""), bid,
-                                                 str(body.get("new_bot_name") or ""))
+                    from .handover import assign_handover_to_bot, auto_assign_handover
+                    aid = str(body.get("agent_id") or "")
+                    if body.get("auto"):
+                        res = auto_assign_handover(store, aid)
+                    else:
+                        bid = int(body["bot_id"]) if body.get("bot_id") else None
+                        res = assign_handover_to_bot(store, aid, bid, str(body.get("new_bot_name") or ""))
                     return self._send(200 if res.get("ok") else 400, res)
                 if path == "/api/import/preview":
                     import base64 as _b64
@@ -903,11 +906,12 @@ def make_handler(agent, cfg):
                         save_m = bool(body.get("save_memories", True))
                         t_bid = int(body["target_bot_id"]) if body.get("target_bot_id") else None
                         new_b = str(body.get("create_bot_name") or "").strip()
+                        auto_a = bool(body.get("auto_assign", True))
                         if body.get("content_b64"):
                             raw = _b64.b64decode(body["content_b64"])
-                            return self._send(200, commit_import_zip(store, raw, fname, save_m, t_bid, new_b))
+                            return self._send(200, commit_import_zip(store, raw, fname, save_m, t_bid, new_b, auto_a))
                         return self._send(200, commit_import(
-                            store, str(body.get("content") or ""), fname, save_m, t_bid, new_b))
+                            store, str(body.get("content") or ""), fname, save_m, t_bid, new_b, auto_a))
                     except (ValueError, json.JSONDecodeError) as e:
                         return self._send(400, {"error": f"导入失败：{e}"})
                 if path == "/api/vault/add":

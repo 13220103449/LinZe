@@ -2836,8 +2836,9 @@ function openSettingsModal(tab='general'){
           <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
             <button class="btn" id="impPreviewBtn">预览解析</button>
             <select id="impTargetBot" style="border:1px solid var(--line-strong);border-radius:8px;padding:4px 8px;background:var(--panel);color:var(--text);font-size:12px">
+              <option value="auto" selected>✨ 自动分配给最合适的 Bot</option>
+              <option value="new">＋ 新建专属 Bot</option>
               <option value="none">仅存入笔记/记忆</option>
-              <option value="new">＋ 新建专属 Bot（ChatGPT 助手）</option>
               ${botOpts}
             </select>
             <label class="hint" style="display:flex;align-items:center;gap:4px;cursor:pointer">
@@ -2876,7 +2877,10 @@ function openSettingsModal(tab='general'){
           if (st === 'taken_over' && !confirm(`确认由林泽正式接管「${id}」？接管后旧 Agent 状态将标记为已接管（不会删除对方任何文件）。`)) return;
           const r = await api('/api/handover/status', { agent_id: id, status: st });
           if (r.ok){
-            if (st === 'shadowing') await api('/api/handover/digest', { agent_id: id });
+            if (st === 'shadowing'){
+              const ar = await api('/api/handover/assign', { agent_id: id, auto: true });
+              if (ar.ok && Array.isArray(ar.bots)){ bots = ar.bots; renderBotRoster(); }
+            }
             show('handover');
           }
         });
@@ -2927,8 +2931,10 @@ function openSettingsModal(tab='general'){
           const payload = impZipB64
             ? { content_b64: impZipB64, filename: impFilename, save_memories: $('#impSaveMem').checked }
             : { content, filename: impFilename, save_memories: $('#impSaveMem').checked };
-          if (tSel === 'new') payload.create_bot_name = 'AI 历史助手';
-          else if (tSel && tSel !== 'none') payload.target_bot_id = +tSel;
+          if (tSel === 'auto') payload.auto_assign = true;
+          else if (tSel === 'new'){ payload.auto_assign = false; payload.create_bot_name = 'AI 历史助手'; }
+          else if (tSel === 'none') payload.auto_assign = false;
+          else if (tSel){ payload.auto_assign = false; payload.target_bot_id = +tSel; }
           const r = await api('/api/import/commit', payload);
           if (r.error){ $('#impMsg').textContent = r.error; return; }
           if (Array.isArray(r.bots)){ bots = r.bots; renderBotRoster(); }
