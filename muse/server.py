@@ -915,7 +915,7 @@ def make_handler(agent, cfg):
                     from .llm_pool import add_provider, routing_summary
                     r = add_provider(store, str(body.get("name") or ""), str(body.get("base_url") or ""),
                                      str(body.get("api_key") or ""), str(body.get("first_model") or ""),
-                                     str(body.get("first_tier") or "fast"))
+                                     str(body.get("first_tier") or "auto"))
                     r["routing"] = routing_summary(store)
                     return self._send(200 if r.get("ok") else 400, r)
                 if path == "/api/llm/pool/provider/update":
@@ -933,7 +933,7 @@ def make_handler(agent, cfg):
                 if path == "/api/llm/pool/model/add":
                     from .llm_pool import add_model, routing_summary
                     r = add_model(store, str(body.get("provider_id") or ""), str(body.get("model_id") or ""),
-                                  str(body.get("tier") or "fast"), str(body.get("label") or ""))
+                                  str(body.get("tier") or "auto"), str(body.get("label") or ""))
                     r["routing"] = routing_summary(store)
                     return self._send(200 if r.get("ok") else 400, r)
                 if path == "/api/llm/pool/model/update":

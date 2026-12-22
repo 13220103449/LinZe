@@ -364,6 +364,17 @@ class LLMPoolTests(unittest.TestCase):
             delete_provider(st, p2["id"])
             self.assertEqual(len(public_pool(st)), 1)
 
+    def test_auto_tier_inference(self):
+        from muse.llm_pool import infer_model_tier
+        self.assertEqual(infer_model_tier("MiniMax-M2.7", "Minimax"), "strong")
+        self.assertEqual(infer_model_tier("deepseek-reasoner", "DeepSeek"), "strong")
+        self.assertEqual(infer_model_tier("claude-sonnet-4", "Anthropic"), "strong")
+        self.assertEqual(infer_model_tier("gpt-4o-mini", "OpenAI"), "fast")
+        self.assertEqual(infer_model_tier("deepseek-chat", "DeepSeek"), "fast")
+        self.assertEqual(infer_model_tier("Qwen/Qwen2.5-7B-Instruct", "SiliconFlow"), "free")
+        self.assertEqual(infer_model_tier("meta-llama/llama-3.3-70b:free", "OpenRouter"), "free")
+        self.assertEqual(infer_model_tier("glm-4-flash", "Zhipu"), "free")
+
 
 if __name__ == "__main__":
     unittest.main()
