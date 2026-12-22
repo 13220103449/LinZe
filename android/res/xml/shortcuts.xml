@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="setup_server"
+        android:enabled="true"
+        android:shortcutShortLabel="@string/shortcut_setup_server">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.muse.agent"
+            android:targetClass="com.muse.agent.MainActivity">
+            <extra android:name="open_setup" android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

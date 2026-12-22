@@ -1,0 +1,27 @@
+{
+  "bot_name": "Muse",
+  "user_call": "哥",
+  "llm": {
+    "provider": "openai",
+    "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+    "api_key": "",
+    "model": "doubao-seed-1-6-250615",
+    "temperature": 0.85,
+    "max_tokens": 1500
+  },
+  "aux_llm": {
+    "base_url": "",
+    "api_key": "",
+    "model": ""
+  },
+  "allow_shell": false,
+  "search": {
+    "tavily_api_key": "",
+    "provider": "auto"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8765,
+    "access_token": ""
+  }
+}

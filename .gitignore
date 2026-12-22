@@ -1,0 +1,9 @@
+config.json
+data/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+*.keystore
+android/build/
+android/dist/*.idsig

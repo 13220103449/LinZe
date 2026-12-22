@@ -1,0 +1,730 @@
+"""Tools the agent can call. Sensitive tools go through a human approval queue."""
+from __future__ import annotations
+
+import html
+import json
+import re
+import shutil
+import subprocess
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any, Callable
+
+from .store import CATEGORIES, Store
+
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    parameters: dict
+    func: Callable[..., str]
+    # True, False, or callable(args) -> bool deciding if approval is needed
+    sensitive: Any = False
+    summarize: Callable[[dict], str] | None = None
+    enabled: bool = True
+
+    def schema(self) -> dict:
+        return {"type": "function", "function": {
+            "name": self.name, "description": self.description, "parameters": self.parameters}}
+
+    def needs_approval(self, args: dict) -> bool:
+        return self.sensitive(args) if callable(self.sensitive) else bool(self.sensitive)
+
+
+def _obj(props: dict, required: list[str] | None = None) -> dict:
+    return {"type": "object", "properties": props, "required": required or []}
+
+
+class _TextExtractor(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "head"}
+    BLOCK = {"p", "div", "br", "li", "h1", "h2", "h3", "h4", "tr", "section", "article"}
+
+    def __init__(self):
+        super().__init__()
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self._skip += 1
+        elif tag in self.BLOCK:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self._skip:
+            self._skip -= 1
+
+    def handle_data(self, data):
+        if not self._skip:
+            self.parts.append(data)
+
+
+def html_to_text(raw: str) -> str:
+    p = _TextExtractor()
+    try:
+        p.feed(raw)
+    except Exception:  # pragma: no cover - malformed html
+        pass
+    text = "".join(p.parts)
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n", text)
+    return text.strip()
+
+
+def _http_get(url: str, timeout: int = 20, data: bytes | None = None, headers: dict | None = None) -> tuple[str, str]:
+    h = {"User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8"}
+    h.update(headers or {})
+    req = urllib.request.Request(url, data=data, headers=h)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        ctype = resp.headers.get("Content-Type", "")
+        raw = resp.read(3_000_000)
+        m = re.search(r"charset=([\w-]+)", ctype)
+        enc = m.group(1) if m else "utf-8"
+        try:
+            return raw.decode(enc, "replace"), ctype
+        except LookupError:
+            return raw.decode("utf-8", "replace"), ctype
+
+
+class Toolbox:
+    def __init__(self, cfg: dict, store: Store):
+        self.cfg = cfg
+        self.store = store
+        self.workspace = Path(cfg["workspace_dir"]).expanduser().resolve()
+        self.workspace.mkdir(parents=True, exist_ok=True)
+        self.tools: dict[str, Tool] = {}
+        self._register_all()
+
+    # ------------------------------------------------------------ registry
+    def add(self, tool: Tool):
+        self.tools[tool.name] = tool
+
+    def schemas(self, allow: set[str] | None = None) -> list[dict]:
+        return [t.schema() for t in self.tools.values() if t.enabled and (allow is None or t.name in allow)]
+
+    def execute(self, name: str, args: dict, approved: bool = False) -> dict:
+        """Returns {"ok": bool, "result": str, "pending_id": int|None}."""
+        tool = self.tools.get(name)
+        if not tool or not tool.enabled:
+            return {"ok": False, "result": f"没有这个工具或未启用: {name}", "pending_id": None}
+        if not approved and tool.needs_approval(args):
+            summary = tool.summarize(args) if tool.summarize else f"{name} {json.dumps(args, ensure_ascii=False)}"
+            pid = self.store.add_pending(name, args, summary)
+            return {"ok": True, "pending_id": pid, "result": (
+                f"[需要授权] 已生成授权请求 #{pid}：{summary}。操作还没有执行，"
+                "要等哥在界面上点「允许」才会执行。告诉哥需要他确认，不要说已经完成。")}
+        try:
+            return {"ok": True, "result": str(tool.func(**args)), "pending_id": None}
+        except TypeError as e:
+            return {"ok": False, "result": f"参数不对: {e}", "pending_id": None}
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "result": f"执行失败: {type(e).__name__}: {e}", "pending_id": None}
+
+    # --------------------------------------------------------------- paths
+    def _safe_path(self, rel: str) -> Path:
+        p = (self.workspace / (rel or ".")).expanduser().resolve()
+        if p != self.workspace and self.workspace not in p.parents:
+            raise PermissionError(f"只能访问工作区 {self.workspace} 内的文件")
+        return p
+
+    # --------------------------------------------------------------- tools
+    def _register_all(self):
+        cat_desc = "; ".join(f"{k}={v}" for k, v in CATEGORIES.items())
+
+        # ---- memory
+        def remember(category: str, content: str, importance: int = 3) -> str:
+            dup = [m for m in self.store.search_memories(content, limit=3)
+                   if m["content"].strip() == content.strip()]
+            if dup:
+                return f"已有相同记忆 #{dup[0]['id']}，没有重复保存。"
+            mid = self.store.add_memory(category, content, importance)
+            return f"已记住 #{mid}"
+
+        self.add(Tool("remember", (
+            "把值得长期记住的信息存入长期记忆。只存长期有用的：目标计划、沟通偏好、专属梗、重要经历、"
+            "他对你的要求、项目进度、稳定事实、你自己说过的校园设定。闲聊和一次性情绪不要存。"
+            "内容写成一句完整、独立可读的陈述，包含必要的时间。类别: " + cat_desc),
+            _obj({"category": {"type": "string", "enum": list(CATEGORIES)},
+                  "content": {"type": "string"},
+                  "importance": {"type": "integer", "minimum": 1, "maximum": 5,
+                                 "description": "1-5，5 最重要"}}, ["category", "content"]),
+            remember))
+
+        def update_memory(id: int, content: str, importance: int | None = None, category: str | None = None) -> str:
+            ok = self.store.update_memory(int(id), content, category, importance)
+            return f"已更新记忆 #{id}" if ok else f"没找到记忆 #{id}"
+
+        self.add(Tool("update_memory", "更新已有记忆（如项目进度变化、他改了主意）。优先更新而不是重复新增。",
+                      _obj({"id": {"type": "integer"}, "content": {"type": "string"},
+                            "importance": {"type": "integer"},
+                            "category": {"type": "string", "enum": list(CATEGORIES)}}, ["id", "content"]),
+                      update_memory))
+
+        def forget_memory(id: int) -> str:
+            ok = self.store.delete_memory(int(id))
+            return f"已删除记忆 #{id}（可在记忆面板恢复）" if ok else f"没找到记忆 #{id}"
+
+        self.add(Tool("forget_memory", "删除一条记忆。仅在他要求忘掉、或记忆已明显错误/过时时使用。",
+                      _obj({"id": {"type": "integer"}}, ["id"]), forget_memory))
+
+        def search_memory(query: str) -> str:
+            res = self.store.search_memories(query, limit=10)
+            if not res:
+                return "长期记忆里没有找到相关内容。"
+            return "\n".join(f"#{m['id']} [{m['category']}] {m['content']} (更新于 {m['updated_at'][:10]})" for m in res)
+
+        self.add(Tool("search_memory", "在长期记忆里搜索。不确定是否记得某事时先查。",
+                      _obj({"query": {"type": "string"}}, ["query"]), search_memory))
+
+        def search_history(query: str, limit: int = 12) -> str:
+            rows = self.store._all(
+                "SELECT id, role, content, created_at FROM messages WHERE role != 'event' AND content LIKE ? "
+                "ORDER BY id DESC LIMIT ?", (f"%{query}%", int(limit)))
+            if not rows:
+                return "聊天记录里没搜到。"
+            return "\n".join(f"[{r['created_at'][:16]}] {'哥' if r['role']=='user' else '我'}: {r['content'][:200]}"
+                             for r in reversed(rows))
+
+        self.add(Tool("search_history", "按关键词搜索完整的历史聊天原文（比长期记忆更全，但只能精确匹配关键词）。",
+                      _obj({"query": {"type": "string"}, "limit": {"type": "integer"}}, ["query"]), search_history))
+
+        # ---- time
+        def get_current_time() -> str:
+            n = datetime.now()
+            wd = "一二三四五六日"[n.weekday()]
+            return n.strftime(f"%Y-%m-%d %H:%M 星期{wd}")
+
+        self.add(Tool("get_current_time", "获取当前本地日期时间。", _obj({}), get_current_time))
+
+        # ---- web
+        def web_search(query: str, max_results: int = 6) -> str:
+            return self._web_search(query, int(max_results))
+
+        self.add(Tool("web_search", "联网搜索，用于核实事实、查最新信息。返回标题、链接、摘要。",
+                      _obj({"query": {"type": "string"}, "max_results": {"type": "integer"}}, ["query"]),
+                      web_search))
+
+        def fetch_url(url: str, max_chars: int = 6000) -> str:
+            if not url.startswith(("http://", "https://")):
+                return "只支持 http/https 链接"
+            body, ctype = _http_get(url)
+            text = html_to_text(body) if "html" in ctype or "<html" in body[:500].lower() else body
+            text = text[: int(max_chars)]
+            return f"[{url}]\n{text}" if text else "页面没有可读文字。"
+
+        self.add(Tool("fetch_url", "读取网页正文文字。", _obj({"url": {"type": "string"}, "max_chars": {"type": "integer"}}, ["url"]),
+                      fetch_url))
+
+        # ---- files (workspace sandbox)
+        ws = str(self.workspace)
+
+        def list_files(path: str = ".") -> str:
+            p = self._safe_path(path)
+            if not p.exists():
+                return "目录不存在"
+            items = sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name))[:200]
+            return "\n".join(("📁 " if i.is_dir() else "📄 ") + str(i.relative_to(self.workspace)) for i in items) or "(空目录)"
+
+        self.add(Tool("list_files", f"列出工作区（{ws}）里的文件。", _obj({"path": {"type": "string"}}), list_files))
+
+        def read_file(path: str, max_chars: int = 20000) -> str:
+            p = self._safe_path(path)
+            if not p.is_file():
+                return "文件不存在"
+            return p.read_text(encoding="utf-8", errors="replace")[: int(max_chars)]
+
+        self.add(Tool("read_file", "读取工作区里的文本文件。", _obj({"path": {"type": "string"}, "max_chars": {"type": "integer"}}, ["path"]),
+                      read_file))
+
+        def write_file(path: str, content: str, append: bool = False) -> str:
+            p = self._safe_path(path)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if append:
+                with p.open("a", encoding="utf-8") as f:
+                    f.write(content)
+            else:
+                p.write_text(content, encoding="utf-8")
+            return f"已写入 {p}（{len(content)} 字）"
+
+        def write_sensitive(args: dict) -> bool:
+            try:
+                p = self._safe_path(args.get("path", ""))
+            except PermissionError:
+                return False  # will fail safely on execution
+            return p.exists() and not args.get("append")
+
+        self.add(Tool("write_file", f"在工作区（{ws}）写文件，用于保存文稿、笔记、计划、代码。新建或追加直接执行；覆盖已有文件需要哥授权。",
+                      _obj({"path": {"type": "string", "description": "相对工作区的路径"},
+                            "content": {"type": "string"}, "append": {"type": "boolean"}}, ["path", "content"]),
+                      write_file, sensitive=write_sensitive,
+                      summarize=lambda a: f"覆盖文件 {a.get('path')}（{len(a.get('content', ''))} 字）"))
+
+        def delete_file(path: str) -> str:
+            p = self._safe_path(path)
+            if p == self.workspace:
+                return "不能删除整个工作区"
+            if p.is_dir():
+                p.rmdir()
+            else:
+                p.unlink()
+            return f"已删除 {p}"
+
+        self.add(Tool("delete_file", "删除工作区里的文件或空目录（需要哥授权）。", _obj({"path": {"type": "string"}}, ["path"]),
+                      delete_file, sensitive=True, summarize=lambda a: f"删除 {a.get('path')}"))
+
+        # ---- shell (disabled unless allow_shell)
+        def run_shell(command: str, timeout: int = 60) -> str:
+            r = subprocess.run(command, shell=True, cwd=self.workspace, capture_output=True, text=True,
+                               timeout=min(int(timeout), 300))
+            out = (r.stdout or "") + (("\n[stderr]\n" + r.stderr) if r.stderr else "")
+            return f"退出码 {r.returncode}\n{out[-8000:]}"
+
+        self.add(Tool("run_shell", f"在工作区目录执行 shell 命令（每次都需要哥授权）。", _obj(
+            {"command": {"type": "string"}, "timeout": {"type": "integer"}}, ["command"]),
+            run_shell, sensitive=True, summarize=lambda a: f"执行命令: {a.get('command')}",
+            enabled=bool(self.cfg.get("allow_shell"))))
+
+        # ---- reminders
+        def set_reminder(due_at: str, text: str) -> str:
+            due = _parse_due(due_at)
+            if due <= datetime.now():
+                return f"时间 {due:%Y-%m-%d %H:%M} 已经过去了，没设置。"
+            rid = self.store.add_reminder(due.strftime("%Y-%m-%dT%H:%M"), text)
+            return f"已设置提醒 #{rid}：{due:%Y-%m-%d %H:%M} {text}"
+
+        self.add(Tool("set_reminder", "设置一次性提醒，到点你会主动发消息提醒哥。他明确要求提醒时才用。",
+                      _obj({"due_at": {"type": "string", "description": "本地时间 'YYYY-MM-DD HH:MM'，或相对时间如 '+30m' '+2h' '+1d'"},
+                            "text": {"type": "string", "description": "要提醒的事"}}, ["due_at", "text"]),
+                      set_reminder))
+
+        def list_reminders() -> str:
+            rs = self.store.list_reminders()
+            return "\n".join(f"#{r['id']} {r['due_at'].replace('T', ' ')} {r['text']}" for r in rs) or "没有待办提醒。"
+
+        self.add(Tool("list_reminders", "查看还没到点的提醒。", _obj({}), list_reminders))
+
+        def cancel_reminder(id: int) -> str:
+            return f"已取消提醒 #{id}" if self.store.set_reminder_status(int(id), "cancelled") else "没找到这个提醒"
+
+        self.add(Tool("cancel_reminder", "取消提醒。", _obj({"id": {"type": "integer"}}, ["id"]), cancel_reminder))
+
+        # ---- companion schedule (opt-in)
+        def configure_companion(enabled: bool, times: list[str] | None = None, max_per_day: int | None = None,
+                                quiet_start: str | None = None, quiet_end: str | None = None,
+                                weekdays: list[int] | None = None) -> str:
+            from .proactive import get_companion, save_companion
+            c = get_companion(self.store)
+            c["enabled"] = bool(enabled)
+            if times is not None:
+                c["times"] = [t for t in times if re.fullmatch(r"\d{1,2}:\d{2}", t)]
+            if max_per_day is not None:
+                c["max_per_day"] = max(1, min(6, int(max_per_day)))
+            if quiet_start:
+                c["quiet_start"] = quiet_start
+            if quiet_end:
+                c["quiet_end"] = quiet_end
+            if weekdays is not None:
+                c["weekdays"] = [int(d) for d in weekdays if 0 <= int(d) <= 6]
+            save_companion(self.store, c)
+            state = "已开启" if c["enabled"] else "已关闭"
+            return (f"主动陪伴{state}。时间点 {', '.join(c['times'])}，每天最多 {c['max_per_day']} 条，"
+                    f"免打扰 {c['quiet_start']}-{c['quiet_end']}。")
+
+        self.add(Tool("configure_companion", (
+            "开启/关闭/调整定时主动消息。只有在哥明确同意开启、并说清时间和频率后才能 enabled=true；"
+            "他说不要了就 enabled=false。weekdays 用 0=周一 … 6=周日。"),
+            _obj({"enabled": {"type": "boolean"}, "times": {"type": "array", "items": {"type": "string"},
+                                                            "description": "如 ['12:30','21:30']"},
+                  "max_per_day": {"type": "integer"}, "quiet_start": {"type": "string"},
+                  "quiet_end": {"type": "string"},
+                  "weekdays": {"type": "array", "items": {"type": "integer"}}}, ["enabled"]),
+            configure_companion))
+
+        # ---- supervisor multi-bot tools (registered on Toolbox; filtered out for worker bots)
+        def list_bots() -> str:
+            bots = self.store.list_bots()
+            if not bots:
+                return "当前还没有员工 Bot。"
+            return "\n".join(
+                f"#{b['id']} {b['name']} [{'启用' if b['enabled'] else '暂停'}] — {b['duty']}"
+                + (f"（触发词：{b['keywords']}）" if b["keywords"] else "")
+                + f"（历史任务 {b['task_count']} 条）"
+                for b in bots
+            )
+
+        self.add(Tool("list_bots", "查看你手下所有员工 Bot（花名册、职责、触发词、状态）。", _obj({}), list_bots))
+
+        def create_bot(name: str, duty: str, keywords: str = "", system_prompt: str = "", color: str = "") -> str:
+            name = name.strip()
+            if not name or name.lower() in ("林泽", "linze", "muse"):
+                return "不能创建与主管重名的 Bot，换个名字吧。"
+            if self.store.get_bot_by_name(name):
+                return f"已经有一个叫「{name}」的 Bot 了，如需调整请用 update_bot。"
+            if not system_prompt:
+                system_prompt = (
+                    f"你是「{name}」员工 Bot，向主管「林泽」汇报。\n"
+                    f"职责：{duty}\n"
+                    "要求：优先使用工具核实或读取工作区文件，绝不编造不存在的数据；汇报简洁、重点先行。"
+                )
+            bid = self.store.add_bot(name, duty, keywords, system_prompt, color)
+            return f"已创建员工 Bot「{name}」（#{bid}），侧边栏「机器人」列表已经能看到了。职责：{duty}"
+
+        self.add(Tool("create_bot", (
+            "你自己新增一个员工 Bot 到侧边栏「机器人」列表里。当哥让你新建 Bot，或你发现某个反复出现的专业领域适合单独分出一个员工时使用。"),
+            _obj({"name": {"type": "string", "description": "简短名字，如 星巴克、健身教练、周报"},
+                  "duty": {"type": "string", "description": "一句话说明职责"},
+                  "keywords": {"type": "string", "description": "逗号分隔的触发词，如 健身,训练,热量"},
+                  "system_prompt": {"type": "string", "description": "该 Bot 的专属工作说明/SOP（可选）"},
+                  "color": {"type": "string", "description": "图标颜色十六进制（可选）"}}, ["name", "duty"]),
+            create_bot))
+
+        def update_bot(name: str, duty: str | None = None, keywords: str | None = None,
+                       system_prompt: str | None = None, enabled: bool | None = None) -> str:
+            b = self.store.get_bot_by_name(name)
+            if not b:
+                return f"没找到叫「{name}」的 Bot。"
+            fields = {}
+            if duty is not None:
+                fields["duty"] = duty
+            if keywords is not None:
+                fields["keywords"] = keywords
+            if system_prompt is not None:
+                fields["system_prompt"] = system_prompt
+            if enabled is not None:
+                fields["enabled"] = bool(enabled)
+            self.store.update_bot(b["id"], **fields)
+            return f"已更新员工 Bot「{b['name']}」。"
+
+        self.add(Tool("update_bot", "修改、暂停或恢复一个已有的员工 Bot。",
+                      _obj({"name": {"type": "string"},
+                            "duty": {"type": "string"},
+                            "keywords": {"type": "string"},
+                            "system_prompt": {"type": "string"},
+                            "enabled": {"type": "boolean"}}, ["name"]),
+                      update_bot))
+
+        # ---- sites (local hosting + optional Linux SSH/rsync deploy with approval)
+        def _clean_slug(raw: str) -> str:
+            slug = re.sub(r"[^a-z0-9-]+", "-", (raw or "").strip().lower()).strip("-")
+            return slug or f"site-{datetime.now():%m%d%H%M}"
+
+        def create_site(slug: str, title: str, html: str, description: str = "") -> str:
+            s = _clean_slug(slug)
+            site_dir = self._safe_path(f"sites/{s}")
+            entry = site_dir / "index.html"
+            if entry.exists():
+                # Keep one-step local backup before overwriting
+                bak = self._safe_path(f".site_backups/{s}")
+                bak.mkdir(parents=True, exist_ok=True)
+                (bak / f"index-{datetime.now():%Y%m%d-%H%M%S-%f}.html").write_text(
+                    entry.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+            site_dir.mkdir(parents=True, exist_ok=True)
+            entry.write_text(html, encoding="utf-8")
+            self.store.upsert_site(s, title.strip() or s, description.strip())
+            port = self.cfg.get("server", {}).get("port", 8765)
+            return f"站点已创建并本机上线！标题：{title}，访问地址：http://127.0.0.1:{port}/sites/{s}/"
+
+        self.add(Tool("create_site", (
+            "把想法直接做成一个可访问的网页站点（写入工作区 sites/<slug>/index.html 并注册到左侧「站点」列表）。"
+            "完成后直接把本机访问链接发给哥。需要发布到他的 Linux 服务器时，再调用 publish_site。"),
+            _obj({"slug": {"type": "string", "description": "URL 路径标识，小写字母/数字/短横线，如 coffee-plan"},
+                  "title": {"type": "string", "description": "站点中文标题"},
+                  "html": {"type": "string", "description": "完整的单页 HTML（内联 CSS/JS 即可）"},
+                  "description": {"type": "string", "description": "一句话简介（可选）"}}, ["slug", "title", "html"]),
+            create_site))
+
+        def list_sites() -> str:
+            items = self.store.list_sites()
+            if not items:
+                return "还没有创建任何站点。"
+            port = self.cfg.get("server", {}).get("port", 8765)
+            return "\n".join(
+                f"- {it['title']} (`{it['slug']}`) [{it['status']}] 本机: http://127.0.0.1:{port}/sites/{it['slug']}/"
+                + (f" 公网: {it['published_url']}" if it["published_url"] else "")
+                for it in items
+            )
+
+        self.add(Tool("list_sites", "查看已创建的全部站点和访问链接。", _obj({}), list_sites))
+
+        def publish_site(slug: str) -> str:
+            s = _clean_slug(slug)
+            site = self.store.get_site(s)
+            if not site:
+                return f"没找到站点「{s}」。"
+            local_dir = self._safe_path(f"sites/{s}")
+            if not local_dir.is_dir():
+                return f"站点目录不存在：{local_dir}"
+            scfg = self.cfg.get("sites", {}) or {}
+            host = (scfg.get("ssh_host") or "").strip()
+            user = (scfg.get("ssh_user") or "root").strip()
+            port = int(scfg.get("ssh_port") or 22)
+            key = (scfg.get("ssh_key_path") or "").strip()
+            rdir = (scfg.get("remote_dir") or "/var/www/sites").rstrip("/")
+            base_url = (scfg.get("public_base_url") or "").rstrip("/")
+            if scfg.get("mode") != "ssh" or not host:
+                return (f"还没配置 Linux 服务器部署信息，请先到左侧「站点 → 服务器配置」填写主机 IP / 用户名 / 远程目录。"
+                        f"目前站点仍可在本机预览：/sites/{s}/")
+            target = f"{rdir}/{s}"
+            ssh_parts = ["ssh", "-p", str(port), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"]
+            if key:
+                ssh_parts += ["-i", str(Path(key).expanduser())]
+            # Ensure remote folder exists first
+            mk = subprocess.run(ssh_parts + [f"{user}@{host}", f"mkdir -p '{target}'"],
+                                capture_output=True, text=True, timeout=30)
+            if mk.returncode != 0:
+                return f"SSH 连接或创建目录失败：{(mk.stderr or mk.stdout)[:300]}"
+            if shutil.which("rsync"):
+                ssh_cmd = " ".join(ssh_parts)
+                res = subprocess.run(["rsync", "-az", "--delete", "-e", ssh_cmd, f"{local_dir}/",
+                                      f"{user}@{host}:{target}/"],
+                                     capture_output=True, text=True, timeout=120)
+            else:
+                scp_cmd = ["scp", "-r", "-P", str(port)]
+                if key:
+                    scp_cmd += ["-i", str(Path(key).expanduser())]
+                res = subprocess.run(scp_cmd + [f"{local_dir}/.", f"{user}@{host}:{target}/"],
+                                     capture_output=True, text=True, timeout=120)
+            if res.returncode != 0:
+                return f"上传站点失败：{(res.stderr or res.stdout)[:400]}"
+            pub_url = f"{base_url}/{s}/" if base_url else f"http://{host}/{s}/"
+            self.store.update_site(site["id"], status="published", published_url=pub_url,
+                                   published_at=datetime.now().replace(microsecond=0).isoformat())
+            return f"已发布到服务器 {host}:{target}/！公网访问：{pub_url}"
+
+        self.add(Tool("publish_site", (
+            "把本机站点发布到哥提前配置好的 Linux 服务器（每次都会先弹窗请哥授权）。"),
+            _obj({"slug": {"type": "string", "description": "要发布的站点 slug"}}, ["slug"]),
+            publish_site, sensitive=True,
+            summarize=lambda a: f"发布站点「{a.get('slug')}」到已配置的 Linux 服务器"))
+
+        # ---- SKILL.md reusable playbooks (inspired by 云若 / 林亦LYi)
+        def _skills_root() -> Path:
+            p = self._safe_path("skills")
+            p.mkdir(parents=True, exist_ok=True)
+            return p
+
+        def _parse_skill_meta(text: str, fallback_slug: str) -> dict:
+            meta = {"slug": fallback_slug, "title": fallback_slug, "description": "", "body": text}
+            if text.startswith("---"):
+                parts = text.split("---", 2)
+                if len(parts) == 3:
+                    for line in parts[1].splitlines():
+                        if ":" in line:
+                            k, v = line.split(":", 1)
+                            k = k.strip().lower()
+                            if k in ("title", "name"):
+                                meta["title"] = v.strip()
+                            elif k == "description":
+                                meta["description"] = v.strip()
+                    meta["body"] = parts[2].strip()
+            return meta
+
+        def save_skill(slug: str, title: str, content: str, description: str = "") -> str:
+            s = _clean_slug(slug)
+            sdir = _skills_root() / s
+            sdir.mkdir(parents=True, exist_ok=True)
+            md = (
+                f"---\ntitle: {title.strip()}\n"
+                f"description: {description.strip() or title.strip()}\n"
+                f"updated_at: {datetime.now():%Y-%m-%d %H:%M}\n---\n\n"
+                f"{content.strip()}\n"
+            )
+            (sdir / "SKILL.md").write_text(md, encoding="utf-8")
+            return f"已沉淀技能「{title}」（skills/{s}/SKILL.md），下次遇到同类任务可以直接 load_skill('{s}') 复用。"
+
+        self.add(Tool("save_skill", (
+            "把跑通的经验/流程保存成可复用的 SKILL.md（放在工作区 skills/<slug>/SKILL.md）。"
+            "例如整理星巴克周报的固定步骤、健身排表模板等，以后越用越聪明。"),
+            _obj({"slug": {"type": "string", "description": "小写英文/短横线标识，如 starbucks-weekly"},
+                  "title": {"type": "string", "description": "技能标题"},
+                  "description": {"type": "string", "description": "一句话说明什么时候用"},
+                  "content": {"type": "string", "description": "Markdown 格式的步骤/规范"}},
+                 ["slug", "title", "content"]),
+            save_skill))
+
+        def list_skills() -> str:
+            root = _skills_root()
+            items = []
+            for d in sorted(root.iterdir()):
+                f = d / "SKILL.md"
+                if d.is_dir() and f.is_file():
+                    m = _parse_skill_meta(f.read_text(encoding="utf-8", errors="replace"), d.name)
+                    items.append(f"- `{m['slug']}` {m['title']}：{m['description']}")
+            return "\n".join(items) if items else "技能库还是空的。"
+
+        self.add(Tool("list_skills", "列出工作区里所有可复用的 SKILL.md 技能。", _obj({}), list_skills))
+
+        def load_skill(slug: str) -> str:
+            s = _clean_slug(slug)
+            f = self._safe_path(f"skills/{s}/SKILL.md")
+            if not f.is_file():
+                return f"没找到技能 `{s}`。"
+            return f.read_text(encoding="utf-8", errors="replace")[:12000]
+
+        self.add(Tool("load_skill", "读取某个已保存的 SKILL.md 技能全文并按里面的步骤执行。",
+                      _obj({"slug": {"type": "string"}}, ["slug"]), load_skill))
+
+        # ---- personal life logs (workout / sleep / expense / weight / mood)
+        def log_life(kind: str, title: str, value: float | None = None, unit: str = "",
+                     note: str = "", date: str = "") -> str:
+            if not unit:
+                unit = {"workout": "分钟", "sleep": "小时", "expense": "元", "weight": "kg"}.get(kind, "")
+            lid = self.store.add_life_log(kind, title, value, unit, note, date)
+            val_txt = f" {value:g}{unit}" if value is not None else ""
+            return f"已记录 #{lid} [{kind}] {title}{val_txt}"
+
+        self.add(Tool("log_life", (
+            "记录哥的日常健康与消费数据（全存本地 SQLite）：运动 workout、睡眠 sleep、开销 expense、体重 weight、状态 mood。"
+            "当哥随口说「今天练胸50分钟」「昨晚睡了6小时」「午饭花了35块」时主动记下来。"),
+            _obj({"kind": {"type": "string", "enum": ["workout", "sleep", "expense", "weight", "mood"]},
+                  "title": {"type": "string", "description": "简短标题，如 练胸 / 昨晚睡眠 / 午饭外卖"},
+                  "value": {"type": "number", "description": "数值，如 50 / 6.5 / 35"},
+                  "unit": {"type": "string", "description": "单位，可留空自动推断"},
+                  "note": {"type": "string", "description": "备注（可选）"},
+                  "date": {"type": "string", "description": "YYYY-MM-DD，留空为今天"}},
+                 ["kind", "title"]),
+            log_life))
+
+        def life_summary(days: int = 7) -> str:
+            s = self.store.life_summary(int(days))
+            rows = self.store.list_life_logs(days=int(days), limit=20)
+            lines = [
+                f"近 {s['days']} 天汇总：",
+                f"- 运动：{s['workout_count']} 次（共 {s['workout_minutes']:g} 分钟）",
+                f"- 平均睡眠：{s['sleep_avg']} 小时" if s["sleep_avg"] is not None else "- 平均睡眠：暂无记录",
+                f"- 消费：{s['expense_count']} 笔，合计 {s['expense_total']:g} 元",
+            ]
+            if rows:
+                lines.append("最近记录：")
+                for r in rows[:10]:
+                    v = f" {r['value']:g}{r['unit']}" if r["value"] is not None else ""
+                    lines.append(f"  - [{r['logged_at']}] {r['kind']}：{r['title']}{v}")
+            return "\n".join(lines)
+
+        self.add(Tool("life_summary", "查看近 N 天的运动、睡眠、开销汇总与明细（默认 7 天）。",
+                      _obj({"days": {"type": "integer", "minimum": 1, "maximum": 90}}), life_summary))
+
+        # ---- 林泽 1.0 signature: "我现在有 5 分钟" next-step planner
+        def add_next_step(text: str, est_minutes: int = 5, project: str = "") -> str:
+            sid = self.store.add_next_step(text, est_minutes, project)
+            return f"已记下一步 #{sid}（预计 {est_minutes} 分钟）：{text}"
+
+        self.add(Tool("add_next_step", (
+            "给某个项目/目标留一句具体的「下一步 + 预计几分钟」（林泽 1.0 招牌功能）。"
+            "例如：写下守灯人拆开信封时的第一句话（5 分钟）。"),
+            _obj({"text": {"type": "string", "description": "具体的下一步动作"},
+                  "est_minutes": {"type": "integer", "minimum": 1, "maximum": 240},
+                  "project": {"type": "string", "description": "所属项目名（可选）"}}, ["text"]),
+            add_next_step))
+
+        def pick_next_step(max_minutes: int = 5) -> str:
+            items = self.store.list_next_steps(max_minutes=int(max_minutes))
+            if not items:
+                return f"没有 {max_minutes} 分钟内能做完的下一步，可以放宽时间或先记一条。"
+            return "\n".join(
+                f"- #{it['id']} [{it['est_minutes']}分钟]" + (f" ({it['project']})" if it["project"] else "")
+                + f" {it['text']}" for it in items[:10])
+
+        self.add(Tool("pick_next_step", "按哥现在有的碎片时间（如 5 / 15 / 30 分钟）筛出立刻能做的下一步。",
+                      _obj({"max_minutes": {"type": "integer", "minimum": 1, "maximum": 240}}),
+                      pick_next_step))
+
+    # ------------------------------------------------------------ search
+    def _web_search(self, query: str, n: int) -> str:
+        key = self.cfg.get("search", {}).get("tavily_api_key")
+        errors = []
+        if key:
+            try:
+                body = json.dumps({"api_key": key, "query": query, "max_results": n}).encode()
+                text, _ = _http_get("https://api.tavily.com/search", data=body,
+                                    headers={"Content-Type": "application/json"})
+                data = json.loads(text)
+                res = data.get("results", [])
+                if res:
+                    return "\n\n".join(f"{i+1}. {r.get('title')}\n{r.get('url')}\n{(r.get('content') or '')[:300]}"
+                                       for i, r in enumerate(res[:n]))
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"tavily: {e}")
+        provider = self.cfg.get("search", {}).get("provider", "auto")
+        if provider in ("auto", "mmx") and shutil.which("mmx"):
+            try:
+                out = self._mmx(query, n)
+                if out:
+                    return out
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"mmx: {e}")
+        for fn in (self._ddg, self._bing):
+            try:
+                out = fn(query, n)
+                if out:
+                    return out
+            except Exception as e:  # noqa: BLE001
+                errors.append(f"{fn.__name__}: {e}")
+        return "搜索失败或没有结果（" + "; ".join(errors or ["无结果"]) + "）。如实告诉哥没查到，不要编。"
+
+    def _mmx(self, query: str, n: int) -> str:
+        """MiniMax web search through the user's own `mmx` CLI login."""
+        r = subprocess.run(["mmx", "search", "query", "--q", query, "--output", "json", "--quiet"],
+                           capture_output=True, text=True, timeout=40)
+        if r.returncode != 0:
+            raise RuntimeError((r.stderr or r.stdout)[:200])
+        data = json.loads(r.stdout[r.stdout.find("{"):])
+        res = data.get("organic") or data.get("results") or []
+        return "\n\n".join(f"{i+1}. {x.get('title')}\n{x.get('link') or x.get('url')}\n{re.sub(r'\s+', ' ', x.get('snippet') or '')[:300]}"
+                           for i, x in enumerate(res[:n]))
+
+    def _ddg(self, query: str, n: int) -> str:
+        body = urllib.parse.urlencode({"q": query, "kl": "cn-zh"}).encode()
+        page, _ = _http_get("https://html.duckduckgo.com/html/", data=body, timeout=12)
+        results = []
+        for m in re.finditer(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>.*?'
+                             r'class="result__snippet"[^>]*>(.*?)</a>', page, re.S):
+            href, title, snip = m.groups()
+            if "uddg=" in href:
+                href = urllib.parse.unquote(href.split("uddg=")[1].split("&")[0])
+            results.append((html_to_text(title), href, html_to_text(snip)))
+            if len(results) >= n:
+                break
+        return "\n\n".join(f"{i+1}. {t}\n{u}\n{s[:300]}" for i, (t, u, s) in enumerate(results))
+
+    def _bing(self, query: str, n: int) -> str:
+        page, _ = _http_get("https://cn.bing.com/search?" + urllib.parse.urlencode({"q": query}), timeout=12)
+        results = []
+        for block in re.findall(r'<li class="b_algo"(.*?)</li>', page, re.S):
+            m = re.search(r'<h2[^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+            if not m:
+                continue
+            snip = re.search(r'<p[^>]*>(.*?)</p>', block, re.S)
+            results.append((html_to_text(m.group(2)), html.unescape(m.group(1)),
+                            html_to_text(snip.group(1)) if snip else ""))
+            if len(results) >= n:
+                break
+        return "\n\n".join(f"{i+1}. {t}\n{u}\n{s[:300]}" for i, (t, u, s) in enumerate(results))
+
+
+def _parse_due(s: str) -> datetime:
+    s = s.strip()
+    m = re.fullmatch(r"\+(\d+)\s*([mhd])", s)
+    if m:
+        n, unit = int(m.group(1)), m.group(2)
+        delta = {"m": timedelta(minutes=n), "h": timedelta(hours=n), "d": timedelta(days=n)}[unit]
+        return (datetime.now() + delta).replace(second=0, microsecond=0)
+    s = s.replace("T", " ").replace("/", "-")
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            d = datetime.strptime(s, fmt)
+            return d.replace(hour=9) if fmt == "%Y-%m-%d" else d
+        except ValueError:
+            continue
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})", s)
+    if m:
+        d = datetime.now().replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
+        return d if d > datetime.now() else d + timedelta(days=1)
+    raise ValueError(f"看不懂的时间格式: {s}")

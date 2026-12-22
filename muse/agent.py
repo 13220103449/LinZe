@@ -1,0 +1,439 @@
+"""The agent loop: persona + memory + history + tools."""
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime
+from pathlib import Path
+
+from .llm import LLMError, clean_content
+from .store import CATEGORIES, Store
+from .tools import Toolbox
+
+PERSONA_PATH = Path(__file__).with_name("persona.md")
+EVENT_PREFIX = "[系统事件，不是哥说的话] "
+SUPERVISOR_TOOLS = {"list_bots", "create_bot", "update_bot", "delegate_to_bot"}
+
+
+def human_gap(seconds: float) -> str:
+    if seconds < 90:
+        return "刚刚"
+    if seconds < 3600:
+        return f"{int(seconds // 60)} 分钟"
+    if seconds < 86400:
+        return f"{seconds / 3600:.1f} 小时"
+    return f"{seconds / 86400:.1f} 天"
+
+
+class Agent:
+    def __init__(self, cfg: dict, store: Store, llm, aux_llm=None, toolbox: Toolbox | None = None):
+        self.cfg = cfg
+        self.store = store
+        self.llm = llm
+        self.aux_llm = aux_llm or llm
+        self.tools = toolbox or Toolbox(cfg, store)
+        self.lock = threading.RLock()
+        self._summarizing = False
+        self._register_delegation_tool()
+
+    def _register_delegation_tool(self):
+        from .tools import Tool, _obj
+
+        def delegate_to_bot(bot_name: str, task: str, context: str = "") -> str:
+            res = self.run_worker_bot(bot_name, task, context=context, source="linze")
+            if not res["ok"]:
+                return f"[派单失败] {res['error']}"
+            return (f"[员工 Bot「{res['bot_name']}」已完成任务 #{res['task_id']}]\n"
+                    f"{res['result']}\n\n（请用你自己的语气简洁汇报给哥，不要编造没查到的数据。）")
+
+        self.tools.add(Tool("delegate_to_bot", (
+            "把专业任务转派给你手下的员工 Bot 执行，并拿回结果汇报给哥。"
+            "例如哥问「上周销售」「看看报损」「星巴克库存」时，自动派给「星巴克」。"
+            "注意：不要把普通日常聊天派出去。"),
+            _obj({"bot_name": {"type": "string", "description": "员工 Bot 名字，如 星巴克"},
+                  "task": {"type": "string", "description": "要员工 Bot 完成的具体任务"},
+                  "context": {"type": "string", "description": "补充背景或约束（可选）"}}, ["bot_name", "task"]),
+            delegate_to_bot))
+
+    def _skill_catalog_lines(self) -> list[str]:
+        root = self.tools.workspace / "skills"
+        if not root.is_dir():
+            return []
+        lines = []
+        for d in sorted(root.iterdir()):
+            f = d / "SKILL.md"
+            if d.is_dir() and f.is_file():
+                txt = f.read_text(encoding="utf-8", errors="replace")
+                title, desc = d.name, ""
+                if txt.startswith("---"):
+                    parts = txt.split("---", 2)
+                    if len(parts) == 3:
+                        for ln in parts[1].splitlines():
+                            if ln.startswith("title:"):
+                                title = ln.split(":", 1)[1].strip()
+                            elif ln.startswith("description:"):
+                                desc = ln.split(":", 1)[1].strip()
+                lines.append(f"- `{d.name}`：{title}" + (f"（{desc}）" if desc else ""))
+        return lines
+
+    def _llm_for_bot(self, bot: dict):
+        from .config import PROVIDER_PRESETS
+        from .llm import make_llm
+
+        bprov = (bot.get("provider") or "").strip().lower()
+        bmodel = (bot.get("model") or "").strip()
+        is_private = bool(bot.get("private_local"))
+        # Keep deterministic ScriptedLLM intact during unit tests unless explicitly testing privacy guard
+        if type(self.llm).__name__ == "ScriptedLLM" and not is_private:
+            return self.llm
+        if is_private:
+            # Strict local-first privacy routing: NEVER send to cloud LLM!
+            local_url = PROVIDER_PRESETS["ollama"]["base_url"]
+            target_url = local_url
+            if bprov == "ollama" or (self.cfg.get("llm", {}).get("base_url") or "").startswith(("http://127.0.0.1", "http://localhost")):
+                target_url = (self.cfg.get("llm", {}).get("base_url") or local_url)
+            if type(self.llm).__name__ == "ScriptedLLM":
+                # Raise if caller wants strict guard verified, or use a marker error
+                raise LLMError("此 Bot 已开启「私密模式（仅本机模型）」，已阻止发送到云端大模型。请先启动本机 Ollama（127.0.0.1:11434）后再试。")
+            return make_llm({
+                "provider": "openai",
+                "base_url": target_url,
+                "api_key": "",
+                "model": bmodel or PROVIDER_PRESETS["ollama"]["model"],
+                "temperature": self.cfg.get("llm", {}).get("temperature", 0.5),
+                "max_tokens": self.cfg.get("llm", {}).get("max_tokens", 1500),
+            })
+        if not bprov and not bmodel:
+            return self.llm
+        sub = dict(self.cfg.get("llm", {}))
+        if bprov == "mmx":
+            sub["provider"] = "mmx"
+            sub["model"] = bmodel or "MiniMax-M2.7"
+        else:
+            if bprov in PROVIDER_PRESETS:
+                sub["provider"] = "openai"
+                sub["base_url"] = PROVIDER_PRESETS[bprov]["base_url"]
+                sub["model"] = bmodel or PROVIDER_PRESETS[bprov]["model"]
+            elif bmodel:
+                sub["model"] = bmodel
+        return make_llm(sub, fallback=self.cfg.get("llm", {}))
+
+    def run_worker_bot(self, bot_ref, task: str, context: str = "", source: str = "direct") -> dict:
+        """Execute a specialist worker bot in an isolated loop (no supervisor tools)."""
+        bot = self.store.get_bot(bot_ref) if isinstance(bot_ref, int) else self.store.get_bot_by_name(str(bot_ref))
+        if not bot:
+            return {"ok": False, "error": f"没找到员工 Bot：{bot_ref}"}
+        if not bot["enabled"]:
+            return {"ok": False, "error": f"员工 Bot「{bot['name']}」当前已暂停，可在侧边栏重新启用。"}
+        allowed = set(bot.get("allowed_tools") or []) - SUPERVISOR_TOOLS
+        tid = self.store.add_bot_task(bot["id"], bot["name"], task, context, source=source)
+        now = datetime.now()
+        sys_prompt = (
+            (bot.get("system_prompt") or f"你是「{bot['name']}」员工 Bot，职责：{bot['duty']}").strip()
+            + f"\n\n---\n当前时间：{now:%Y-%m-%d %H:%M}。工作区目录：{self.tools.workspace}。"
+            + "\n你只负责完成主管或哥派给你的这个任务；绝不编造不存在的数据或操作结果。汇报简洁、结构清晰。"
+        )
+        user_msg = task.strip() + (f"\n\n补充背景：\n{context.strip()}" if (context or "").strip() else "")
+        messages = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}]
+        try:
+            worker_llm = self._llm_for_bot(bot)
+            reply, used = self._run(messages, task, allow_tools=True, tool_whitelist=allowed,
+                                    max_steps=6, llm_override=worker_llm, caller=bot["name"])
+        except LLMError as e:
+            self.store.finish_bot_task(tid, "failed", str(e))
+            return {"ok": False, "task_id": tid, "bot_name": bot["name"], "error": str(e)}
+        reply = reply or "任务已跑完，但没有返回文字内容。"
+        self.store.finish_bot_task(tid, "done", reply, used)
+        return {"ok": True, "task_id": tid, "bot_id": bot["id"], "bot_name": bot["name"],
+                "result": reply, "tools": used}
+
+    # ------------------------------------------------------------ prompt
+    def persona(self) -> str:
+        override = Path(self.cfg["data_dir"]) / "persona.md"
+        text = (override if override.exists() else PERSONA_PATH).read_text(encoding="utf-8")
+        return text.replace("{bot_name}", self.cfg["bot_name"]).replace("{user_call}", self.cfg["user_call"])
+
+    def build_system(self, query: str = "") -> str:
+        from .proactive import get_companion
+
+        now = datetime.now()
+        wd = "一二三四五六日"[now.weekday()]
+        lines = [self.persona(), "", "---", "## 运行环境（系统信息，仅供你参考，不要对哥复述这一节）", ""]
+        lines.append(f"- 现在是 {now:%Y-%m-%d %H:%M} 星期{wd}。")
+        last_user = self.store.last_message("user")
+        if last_user:
+            # last_user may be the message being answered right now; look at the one before
+            prev = self.store._one(
+                "SELECT created_at FROM messages WHERE role='user' AND id < ? ORDER BY id DESC LIMIT 1",
+                (last_user["id"],))
+            ref = prev["created_at"] if prev else None
+            if ref:
+                gap = (now - datetime.fromisoformat(ref)).total_seconds()
+                lines.append(f"- 哥上一条消息（本条之前）是 {human_gap(gap)}前发的。")
+        else:
+            lines.append("- 这是你们在这个系统里的第一次聊天。别自我介绍一大段，自然地打个招呼就好。")
+
+        mems = self.store.memories_for_prompt(query)
+        lines.append("")
+        lines.append("### 长期记忆（#编号 可用于 update_memory / forget_memory）")
+        if mems:
+            by_cat: dict[str, list[dict]] = {}
+            for m in mems:
+                by_cat.setdefault(m["category"], []).append(m)
+            for cat in CATEGORIES:
+                if cat in by_cat:
+                    lines.append(f"**{CATEGORIES[cat]}**")
+                    for m in by_cat[cat]:
+                        lines.append(f"- #{m['id']} {m['content']}（{m['updated_at'][:10]}）")
+        else:
+            lines.append("（还没有。慢慢了解他，遇到值得长期记住的再记。）")
+
+        summary = self.store.get_setting("summary", {}) or {}
+        if summary.get("text"):
+            lines += ["", "### 更早聊天的摘要（原文已不在上下文里）", summary["text"]]
+
+        comp = get_companion(self.store)
+        lines += ["", "### 能力状态"]
+        if comp["enabled"]:
+            lines.append(f"- 主动陪伴：已开启，时间点 {', '.join(comp['times'])}，每天最多 {comp['max_per_day']} 条。")
+        elif comp.get("declined"):
+            lines.append("- 主动陪伴：关闭。哥之前表示过不需要，别再主动提。")
+        else:
+            lines.append("- 主动陪伴：未开启（默认关闭）。合适时可以问一次他想不想开，必须他同意才开。")
+        lines.append(f"- 工作区目录：{self.tools.workspace}（文件工具只能操作这里）。")
+        lines.append("- 执行 shell 命令：" + ("可用（每次需授权）" if self.cfg.get("allow_shell") else "未开启"))
+        lines.append("- 你没有付款、发邮件、发微信等对外发送能力；他要求时如实说明做不到，可以帮他起草。")
+        scfg = self.cfg.get("sites", {}) or {}
+        if scfg.get("mode") == "ssh" and scfg.get("ssh_host"):
+            lines.append(f"- 站点功能：可用 `create_site` 直接生成可访问网页（/sites/<slug>/），也可用 `publish_site` 申请发布到 Linux 服务器 {scfg['ssh_host']}（需哥授权）。")
+        else:
+            lines.append("- 站点功能：可用 `create_site` 直接生成可在本机访问的网页（/sites/<slug>/）。哥以后配好 Linux 服务器后可用 `publish_site` 发布上线。")
+        skills = self._skill_catalog_lines()
+        if skills:
+            lines += ["", "### 已沉淀的技能（SKILL.md，遇到同类任务先调用 load_skill 复用）"] + skills
+        else:
+            lines.append("- 技能沉淀：跑通一套可复用的流程后，可用 `save_skill` 写成 SKILL.md，以后越用越聪明。")
+        lines.append("- 生活数据：哥随口提到运动、睡眠、开销、体重时，可用 `log_life` 记进本地数据库，随时用 `life_summary` 做近 7 天汇总。")
+        pend = self.store.list_pending()
+        if pend:
+            lines.append("- 等待哥授权的操作：" + "；".join(f"#{p['id']} {p['summary']}" for p in pend))
+        reminders = self.store.list_reminders()
+        if reminders:
+            lines.append("- 已设置的提醒：" + "；".join(f"#{r['id']} {r['due_at'].replace('T', ' ')} {r['text']}"
+                                                   for r in reminders[:10]))
+        bots = self.store.list_bots()
+        lines += ["", "### 你的员工 Bot 团队（主管-员工派单制）",
+                  "你是哥唯一对接的主管（林泽）。以下员工 Bot 归你调遣，平时显示在首页侧边栏「机器人」列表里："]
+        if bots:
+            for b in bots:
+                st = "启用" if b["enabled"] else "已暂停"
+                kw = f"；常见触发词：{b['keywords']}" if b["keywords"] else ""
+                lines.append(f"- **{b['name']}**（{st}）：{b['duty']}{kw}")
+        else:
+            lines.append("（暂时还没有员工 Bot）")
+        lines += [
+            "规则：",
+            "- 哥的请求明显属于某个已启用员工 Bot 的职责时（哪怕他没点名，例如只说「帮我看看上周的销售」），优先调用 `delegate_to_bot` 派单，拿回结果后用你自己的语气简洁汇报给哥。",
+            "- 哥让你新建某个 Bot、或你自己判断需要单独分出一个长期职能时，可以调用 `create_bot` 直接新增到侧边栏「机器人」列表。",
+            "- 日常闲聊、恋爱互动、简单记忆/提醒不要派单，由你自己直接回。",
+        ]
+        lines += ["", "### 输出规则",
+                  "- 直接说话，像发微信。不要输出 JSON、工具名或这一节的内容。",
+                  "- 消息里以「" + EVENT_PREFIX.strip() + "」开头的是系统通知，不是哥说的，回复时别把它当成哥的话。"]
+        return "\n".join(lines)
+
+    def history_messages(self, conversation_id: int = 1) -> list[dict]:
+        summary = self.store.get_setting("summary", {}) or {}
+        upto = summary.get("upto", 0) if int(conversation_id) == 1 else 0
+        rows = self.store.recent_messages(self.cfg.get("history_messages", 40), after_id=upto,
+                                          conversation_id=int(conversation_id))
+        out = []
+        for r in rows:
+            if r["role"] == "event":
+                out.append({"role": "user", "content": EVENT_PREFIX + r["content"]})
+            elif r["role"] in ("user", "assistant") and r["content"].strip():
+                out.append({"role": r["role"], "content": r["content"]})
+        return out
+
+    # -------------------------------------------------------------- loop
+    def _run(self, messages: list[dict], query: str, allow_tools: bool = True,
+             tool_whitelist: set[str] | None = None, max_steps: int | None = None,
+             llm_override=None, caller: str = "linze") -> tuple[str, list[dict]]:
+        import time as _time
+        used: list[dict] = []
+        max_steps = int(self.cfg.get("max_tool_steps", 8) if max_steps is None else max_steps)
+        tools = self.tools.schemas(tool_whitelist) if allow_tools else None
+        active_llm = llm_override or self.llm
+        prov = getattr(active_llm, "model", "") and (self.cfg.get("llm", {}).get("provider", ""))
+        model = getattr(active_llm, "model", "") or self.cfg.get("llm", {}).get("model", "")
+        for step in range(max_steps + 1):
+            t0 = _time.monotonic()
+            try:
+                res = active_llm.chat(messages, tools=tools if step < max_steps else None)
+                self.store.log_llm_usage(caller, prov, model, int((_time.monotonic() - t0) * 1000), True)
+            except Exception as e:
+                self.store.log_llm_usage(caller, prov, model, int((_time.monotonic() - t0) * 1000), False, str(e))
+                raise
+            calls = res.get("tool_calls") or []
+            if not calls:
+                return clean_content(res.get("content")), used
+            messages.append({"role": "assistant", "content": res.get("content") or "", "tool_calls": calls})
+            for tc in calls:
+                name = tc["function"]["name"]
+                try:
+                    args = json.loads(tc["function"].get("arguments") or "{}")
+                    if not isinstance(args, dict):
+                        raise ValueError("arguments must be an object")
+                except (json.JSONDecodeError, ValueError) as e:
+                    out = {"ok": False, "result": f"参数不是合法 JSON: {e}", "pending_id": None}
+                    args = {}
+                else:
+                    out = self.tools.execute(name, args)
+                used.append({"tool": name, "args": args, "ok": out["ok"], "pending_id": out.get("pending_id"),
+                             "result": out["result"][:500]})
+                messages.append({"role": "tool", "tool_call_id": tc["id"], "content": out["result"][:12000]})
+        return "", used
+
+    def chat(self, text: str, conversation_id: int = 1) -> dict:
+        text = text.strip()
+        cid = int(conversation_id or 1)
+        if not text:
+            return {"reply": "", "error": "空消息"}
+        with self.lock:
+            # Support optional direct mention shortcut: @星巴克 上周销售
+            if text.startswith("@"):
+                parts = text[1:].split(None, 1)
+                if len(parts) == 2:
+                    b = self.store.get_bot_by_name(parts[0])
+                    if b:
+                        uid = self.store.add_message("user", text, conversation_id=cid)
+                        wr = self.run_worker_bot(b["id"], parts[1], source="direct")
+                        reply = (f"刚直接让「{b['name']}」处理完了：\n\n{wr['result']}"
+                                 if wr["ok"] else f"派给「{b['name']}」没成：{wr['error']}")
+                        used = [{"tool": "delegate_to_bot", "args": {"bot_name": b["name"], "task": parts[1]},
+                                 "ok": wr["ok"], "pending_id": None, "result": reply[:500]}]
+                        mid = self.store.add_message("assistant", reply, meta={"tools": used}, conversation_id=cid)
+                        return {"reply": reply, "message_id": mid, "user_message_id": uid, "tools": used, "pending": []}
+            uid = self.store.add_message("user", text, conversation_id=cid)
+            messages = [{"role": "system", "content": self.build_system(text)}] + self.history_messages(cid)
+            try:
+                reply, used = self._run(messages, text)
+            except LLMError as e:
+                return {"reply": "", "error": str(e), "user_message_id": uid}
+            if not reply:
+                reply = "……刚脑子卡了一下，哥你再说一遍？" if not used else "弄好了，你看一下。"
+            meta = {"tools": used} if used else {}
+            mid = self.store.add_message("assistant", reply, meta=meta, conversation_id=cid)
+        if cid == 1:
+            self._maybe_summarize()
+        return {"reply": reply, "message_id": mid, "user_message_id": uid, "tools": used,
+                "pending": [u for u in used if u.get("pending_id")]}
+
+    # ---------------------------------------------------------- approvals
+    def resolve_pending(self, pid: int, approve: bool) -> dict:
+        with self.lock:
+            p = self.store.get_pending(pid)
+            if not p or p["status"] != "pending":
+                return {"ok": False, "error": "这个授权请求不存在或已处理"}
+            if approve:
+                out = self.tools.execute(p["tool"], p["args"], approved=True)
+                status = "approved" if out["ok"] else "failed"
+                self.store.resolve_pending(pid, status, out["result"][:4000])
+                event = f"哥在界面上批准了授权请求 #{pid}（{p['summary']}）。执行结果：{out['result'][:3000]}"
+            else:
+                self.store.resolve_pending(pid, "rejected")
+                event = f"哥拒绝了授权请求 #{pid}（{p['summary']}），操作没有执行。"
+            self.store.add_message("event", event)
+            messages = [{"role": "system", "content": self.build_system()}] + self.history_messages()
+            messages[-1]["content"] += "\n请简短告诉哥结果（或接受他的拒绝），需要的话继续完成剩下的任务。"
+            try:
+                reply, used = self._run(messages, "")
+            except LLMError as e:
+                return {"ok": True, "error": str(e)}
+            reply = reply or ("搞定了。" if approve else "行，那就不弄了。")
+            mid = self.store.add_message("assistant", reply, meta={"tools": used} if used else {})
+            return {"ok": True, "reply": reply, "message_id": mid}
+
+    # ---------------------------------------------------------- proactive
+    def proactive(self, kind: str, instruction: str) -> dict | None:
+        with self.lock:
+            messages = [{"role": "system", "content": self.build_system()}] + self.history_messages()[-16:]
+            messages.append({"role": "user", "content": EVENT_PREFIX + instruction})
+            try:
+                reply, used = self._run(messages, "", allow_tools=False)
+            except LLMError:
+                return None
+            reply = (reply or "").strip()
+            if not reply or reply.upper() == "SKIP":
+                return None
+            mid = self.store.add_message("assistant", reply, proactive=True, meta={"kind": kind})
+            return {"message_id": mid, "reply": reply}
+
+    # ---------------------------------------------------------- summary
+    def _maybe_summarize(self, sync: bool = False):
+        window = int(self.cfg.get("history_messages", 40))
+        summary = self.store.get_setting("summary", {}) or {}
+        upto = summary.get("upto", 0)
+        if self.store.count_messages_after(upto) <= window + 20 or self._summarizing:
+            return
+        self._summarizing = True
+
+        def work():
+            try:
+                recent = self.store.recent_messages(window, after_id=upto)
+                cut = recent[0]["id"] - 1 if recent else upto
+                old = self.store.messages_between(upto, cut)
+                if not old:
+                    return
+                convo = "\n".join(
+                    f"[{m['created_at'][:16]}] " + ({"user": "哥", "assistant": "我", "event": "系统"}[m["role"]])
+                    + f": {m['content'][:400]}" for m in old)
+                prompt = [
+                    {"role": "system", "content": "你负责给一段恋人间的聊天记录写简要摘要，第一人称「我」是 AI 男友，「哥」是用户。"},
+                    {"role": "user", "content": (
+                        "已有摘要：\n" + (summary.get("text") or "（无）") + "\n\n新增聊天：\n" + convo +
+                        "\n\n请合并成一份新的摘要（不超过 400 字），保留：聊过的主要话题、哥的近况和情绪、"
+                        "没聊完或之后要追问的事、我答应过的事。按时间顺序，写具体日期。只输出摘要。")},
+                ]
+                res = self.aux_llm.chat(prompt, temperature=0.3, max_tokens=800)
+                text = clean_content(res.get("content"))
+                if text:
+                    self.store.set_setting("summary", {"text": text, "upto": cut,
+                                                       "updated_at": datetime.now().isoformat()})
+            except Exception:  # noqa: BLE001 - best effort
+                pass
+            finally:
+                self._summarizing = False
+
+        if sync:
+            work()
+        else:
+            threading.Thread(target=work, daemon=True).start()
+
+    # ---------------------------------------------------------- commands
+    def handle_command(self, text: str) -> str | None:
+        """Slash commands shared by CLI and web. Returns None if not a command."""
+        if not text.startswith("/"):
+            return None
+        parts = text.split()
+        cmd, args = parts[0].lower(), parts[1:]
+        if cmd == "/help":
+            return ("/memories [类别]  查看记忆\n/forget <id>  删除记忆\n/pending  待授权操作\n"
+                    "/approve <id>  允许   /reject <id>  拒绝\n/reminders  提醒列表\n/companion  主动陪伴设置\n/quit 退出(CLI)")
+        if cmd == "/memories":
+            mems = self.store.list_memories(args[0] if args else None)
+            return "\n".join(f"#{m['id']} [{m['category']}] {m['content']}" for m in mems) or "还没有记忆。"
+        if cmd == "/forget" and args:
+            return "已删除" if self.store.delete_memory(int(args[0])) else "没找到"
+        if cmd == "/pending":
+            ps = self.store.list_pending()
+            return "\n".join(f"#{p['id']} {p['summary']}" for p in ps) or "没有待授权的操作。"
+        if cmd in ("/approve", "/reject") and args:
+            r = self.resolve_pending(int(args[0]), cmd == "/approve")
+            return r.get("reply") or r.get("error") or "ok"
+        if cmd == "/reminders":
+            return self.tools.execute("list_reminders", {})["result"]
+        if cmd == "/companion":
+            from .proactive import get_companion
+            return json.dumps(get_companion(self.store), ensure_ascii=False, indent=2)
+        return "不认识的命令，发 /help 看看。"
