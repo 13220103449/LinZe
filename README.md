@@ -14,6 +14,10 @@
 
 [Windows 便携包](https://github.com/13220103449/LinZe/releases/download/v0.33.0a3/LinZe-Windows-x64.zip)　·　[下载 0.33.0a3 服务端](https://github.com/13220103449/LinZe/releases/download/v0.33.0a3/linze.pyz)　·　[安装指南](GUIDE.md)　·　[这一版改了什么](releases/v0.33.0a3/NOTES.md)
 
+> **全新林泽 v2.0.0 已发布（`v2` 分支）**　零第三方依赖重构，支持 **主管 → 员工 Bot 自动派单与内联交接卡片**、**每 Bot 独立模型 & 私密模式（仅本机 Ollama）**、**`linze-team.md` 便携团队包导入导出**、**本机 / Linux SSH 站点托管与一键回滚**、**`SKILL.md` 技能库**、**本地生活数据 & 账单 CSV 导入**、**语音朗读（TTS）**、**多会话 / 附件 / 今日简报 / 5 分钟下一步 / 快照备份**、**Mac 开机自启**，以及 **原生安卓 App v2.0.0（含后台提醒通知）**。
+>
+> [**下载 v2.0.0 安卓 APK**](https://github.com/13220103449/LinZe/releases/download/v2.0.0/muse-agent.apk)　·　[**查看 v2.0.0 Release**](https://github.com/13220103449/LinZe/releases/tag/v2.0.0)　·　[**浏览 v2 分支源码**](https://github.com/13220103449/LinZe/tree/v2)
+
 **新功能**　对林泽说「创建 Bot 周报编辑，负责整理项目进度」，再用「@周报编辑」加上记录派单。[查看创建方法与权限范围](docs/bots/README.md)
 
 [![新版对话与团队进度 · 隔离预演截图](docs/clients/team-panel.png)](docs/clients/README.md)
