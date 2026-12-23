@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.5.0-2563EB?style=for-the-badge" alt="Release v3.5.0"/></a>
+  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.6.0-2563EB?style=for-the-badge" alt="Release v3.6.0"/></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B%20零第三方依赖-10B981?style=for-the-badge&logo=python&logoColor=white" alt="Python Zero Deps"/>
-  <img src="https://img.shields.io/badge/Android-纯原生%2077KB%20零%20WebView-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Native Android"/>
-  <img src="https://img.shields.io/badge/Tests-78%2F78%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
+  <img src="https://img.shields.io/badge/Android-纯原生%2081KB%20零%20WebView-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Native Android"/>
+  <img src="https://img.shields.io/badge/Tests-81%2F81%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
 </p>
 
 <p align="center">
@@ -135,7 +135,7 @@ python3 -m muse serve --port 8765
 
 | 端 | 获取方式 | 说明 |
 | :--- | :--- | :--- |
-| **Android（推荐）** | [下载 `linze-native-v3.3.0.apk`](https://github.com/13220103449/LinZe/releases/latest) | **77 KB 纯原生 Java（零 WebView）**，正式签名，支持附件上传、语音通话、自主审批设置 |
+| **Android（推荐）** | [下载 `linze-native-v3.6.0.apk`](https://github.com/13220103449/LinZe/releases/latest) | **纯原生 Java（零 WebView）**，正式签名，支持附件上传、语音通话、自主审批、后台任务队列与跨 Agent 交接抽屉 |
 | **网页端** | 浏览器直开主机地址或你的 Tunnel 域名 | 自适应手机与桌面，无需安装 |
 | **Windows** | 查看 `windows/` 目录或对应 Release | 基于 Edge/Chrome 的轻量桌面网页应用启动器（非独立原生 Win32 GUI） |
 | **终端 CLI** | `python3 -m muse chat` | 纯命令行交互 |
@@ -193,6 +193,7 @@ LinZe/
 
 | 版本 | 核心更新 |
 | :--- | :--- |
+| **`v3.6.0`** | **多会话独立压缩归档（`/compact` + 单条超长历史折叠）**、拆分 `muse/routes_ops.py` 路由模块（`server.py` 精简 ~130 行）、安卓纯原生 5×2 功能中心新增 **「后台任务」**（查看/取消/重试）与 **「跨 Agent 交接」**（扫描/异步入队）抽屉及「压缩归档当前会话」按钮 |
 | **`v3.5.0`** | **持久化后台任务队列**（`muse/jobs.py`）：SQLite 落盘、非阻塞异步派单、崩溃/重启自动恢复、取消/重试、完成通知回会话；新增 `dispatch_bot_async` / `list_jobs` 与 `/api/jobs*` REST 接口 |
 | **`v3.4.0`** | **安全审计 5 项修复**：员工 Bot 工具白名单执行期强校验、私密模式硬锁回环地址、收紧 Shell 只读白名单、修复无 token 时密码鉴权失效并新增 CSRF 防护、未配模型时 0 Token 本地回复 |
 | **`v3.3.0`** | 风险分级自主审批引擎、开启 Shell 安全受控执行、安卓自主审批策略与留痕抽屉；**修复**交接扫描漏扫技能、员工 Bot 达步数上限无收尾总结、补充 `scan_local_agents` / `handover_agent` 对话工具 |
