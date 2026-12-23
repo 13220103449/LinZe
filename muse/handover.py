@@ -17,16 +17,19 @@ KNOWN_AGENTS = [
     {"id": "openmaus", "name": "OpenMausBot", "bins": ["openmausbot", "maus"], "dirs": ["~/.openmausbot"]},
 ]
 
-# Strictly skip sensitive files/folders during handover inspection
+# Strictly skip sensitive files/folders and noisy runtime bloat during handover inspection
 SKIP_NAMES = {
-    ".git", "node_modules", "__pycache__", ".venv", "venv", "Cache", "cache",
+    ".git", "node_modules", "__pycache__", ".venv", "venv", "ocr_venv", "pg_venv",
+    "Cache", "cache", "backups", "logs", "log", "tmp", "browser", "media",
+    "openclaw-weixin", "processes", "state", "sessions", "sandboxes", "cron",
+    "delivery-queue-media", ".pytest_cache", ".secret", ".secrets",
     "IndexedDB", "Local Storage", "Session Storage", "Cookies",
 }
 SKIP_SECRET_PAT = re.compile(
-    r"(token|secret|password|passwd|apikey|api_key|credential|auth|key\.pem|id_rsa|id_ed25519|hosts\.yml|\.env$|\.keystore$)",
+    r"(token|secret|password|passwd|apikey|api_key|credential|auth|email_creds|openclaw\.json|trajectory\.jsonl|key\.pem|id_rsa|id_ed25519|hosts\.yml|\.env$|\.keystore$|\.bak)",
     re.I,
 )
-INTERESTING_DOCS = {"readme.md", "soul.md", "agents.md", "memory.md", "skill.md", "persona.md", "heartbeat.md", "tools.md"}
+INTERESTING_DOCS = {"readme.md", "soul.md", "agents.md", "memory.md", "skill.md", "persona.md", "heartbeat.md", "tools.md", "session-state.md", "user.md"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS handovers (
@@ -79,46 +82,78 @@ def detect_existing_agents() -> list[dict]:
     return found
 
 
-def safe_scan_dirs(dirs: list[str], max_files: int = 120) -> dict:
-    """Read-only scan collecting structure, SKILL/MEMORY/SOUL docs count & safe titles. Zero secrets read."""
+def safe_scan_dirs(dirs: list[str], max_files: int = 400) -> dict:
+    """Read-only scan prioritizing workspace/skills/agents/memory first. Zero secrets read."""
     doc_files: list[str] = []
     skill_files: list[str] = []
+    sub_agents: list[str] = []
     top_entries: list[str] = []
     total_seen = 0
     skipped_sensitive = 0
+    seen_rels: set[str] = set()
+    priority_subs = ("workspace/agents", "workspace", "skills", "agents", "memory", "plugin-skills")
+
     for d in dirs:
         root = Path(d).expanduser()
         if not root.is_dir():
             continue
         try:
-            for item in sorted(root.iterdir(), key=lambda x: x.name)[:30]:
+            for item in sorted(root.iterdir(), key=lambda x: x.name)[:40]:
                 if item.name not in SKIP_NAMES and not SKIP_SECRET_PAT.search(item.name):
                     top_entries.append(f"{root.name}/{item.name}" + ("/" if item.is_dir() else ""))
         except PermissionError:
             continue
-        try:
-            for p in root.rglob("*"):
-                if total_seen >= max_files:
-                    break
-                if any(part in SKIP_NAMES for part in p.parts):
-                    continue
-                if not p.is_file():
-                    continue
-                if SKIP_SECRET_PAT.search(p.name):
-                    skipped_sensitive += 1
-                    continue
-                total_seen += 1
-                low = p.name.lower()
-                if low == "skill.md":
-                    skill_files.append(str(p.relative_to(root)))
-                elif low in INTERESTING_DOCS:
-                    doc_files.append(str(p.relative_to(root)))
-        except PermissionError:
-            continue
+
+        for sub_name in ("workspace/agents", "agents"):
+            sp = root / sub_name
+            if sp.is_dir():
+                try:
+                    for a in sorted(sp.iterdir(), key=lambda x: x.name):
+                        if a.is_dir() and not a.name.startswith(".") and a.name not in SKIP_NAMES:
+                            sub_agents.append(f"{sub_name}/{a.name}")
+                except PermissionError:
+                    pass
+
+        scan_roots = [root / s for s in priority_subs if (root / s).is_dir()] + [root]
+        for sroot in scan_roots:
+            sub_seen = 0
+            sub_cap = 200 if sroot.name == "skills" else 160
+            try:
+                if sroot.name == "skills":
+                    # Grab SKILL.md directly first so large folders don't starve skill discovery
+                    candidates = list(sroot.glob("*/SKILL.md")) + list(sroot.rglob("*.md"))
+                elif sroot != root:
+                    candidates = sroot.rglob("*")
+                else:
+                    candidates = root.glob("*")
+                for p in candidates:
+                    if total_seen >= max_files * 2 or sub_seen >= sub_cap:
+                        break
+                    if any(part in SKIP_NAMES for part in p.parts):
+                        continue
+                    if not p.is_file():
+                        continue
+                    if SKIP_SECRET_PAT.search(p.name):
+                        skipped_sensitive += 1
+                        continue
+                    rel = str(p.relative_to(root))
+                    if rel in seen_rels:
+                        continue
+                    seen_rels.add(rel)
+                    total_seen += 1
+                    sub_seen += 1
+                    low = p.name.lower()
+                    if low == "skill.md":
+                        skill_files.append(rel)
+                    elif low in INTERESTING_DOCS:
+                        doc_files.append(rel)
+            except PermissionError:
+                continue
     return {
         "top_entries": top_entries[:25],
-        "doc_files": doc_files[:30],
-        "skill_files": skill_files[:30],
+        "sub_agents": sorted(set(sub_agents))[:30],
+        "doc_files": doc_files[:40],
+        "skill_files": skill_files[:50],
         "files_scanned": total_seen,
         "sensitive_skipped": skipped_sensitive,
         "scanned_at": _now(),

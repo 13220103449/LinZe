@@ -153,7 +153,8 @@ class Toolbox:
     _SECRET_FILE_NAMES = {
         "vault.key", "github_token", "keystore_pass", "config.json",
         "credentials.json", "auth_profiles.json", ".netrc", ".env",
-        "id_rsa", "id_ed25519", "id_ecdsa",
+        "id_rsa", "id_ed25519", "id_ecdsa", ".email_creds", "passwords.md",
+        "openclaw.json", "openclaw.json.last-good",
     }
     _SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore", ".jks")
 
@@ -355,6 +356,45 @@ class Toolbox:
 
         self.add(Tool("delete_file", "删除工作区里的文件或空目录（需要哥授权）。", _obj({"path": {"type": "string"}}, ["path"]),
                       delete_file, sensitive=True, summarize=lambda a: f"删除 {a.get('path')}"))
+
+        # ---- agent handover tools (read-only secret-safe cross-agent takeover)
+        def scan_local_agents() -> str:
+            from .handover import scan_and_register
+            items = scan_and_register(self.store)
+            if not items:
+                return "未检测到其他本地 Agent。"
+            lines = []
+            for it in items:
+                rep = it.get("report") or {}
+                subs = rep.get("sub_agents") or []
+                lines.append(
+                    f"- {it['agent_name']} (`{it['agent_id']}`)：目录 {it['found_dirs']}；"
+                    f"技能 {len(rep.get('skill_files') or [])} 份，文档 {len(rep.get('doc_files') or [])} 份"
+                    + (f"，子 Agent：{', '.join(subs[:12])}" if subs else "")
+                )
+            return "\n".join(lines)
+
+        self.add(Tool("scan_local_agents",
+                      "探测本机安装的其他 Agent（如 OpenClaw、Hermes、OpenCode、Claude Code），只读扫描其技能、文档和子 Agent 列表（自动跳过密钥）。",
+                      _obj({}), scan_local_agents))
+
+        def handover_agent(agent_id: str) -> str:
+            from .handover import auto_assign_handover, run_handover_digest, scan_and_register
+            aid = (agent_id or "").strip().lower()
+            scan_and_register(self.store)
+            dig = run_handover_digest(self.store, aid)
+            if not dig.get("ok"):
+                return dig.get("error", "交接摘要失败")
+            asg = auto_assign_handover(self.store, aid)
+            if not asg.get("ok"):
+                return f"已生成摘要（{dig['skills_count']} 份技能，{dig['docs_count']} 份文档），但自动分配失败：{asg.get('error')}"
+            return (f"已完成「{aid}」只读脱敏交接：{dig['skills_count']} 份技能、{dig['docs_count']} 份人设/记忆文档已写入手账和长期记忆，"
+                    f"并已自动分配给 Bot「{asg['bot_name']}」（{asg.get('auto_reason', '完成')}）。")
+
+        self.add(Tool("handover_agent",
+                      "对指定本机 Agent（如 openclaw、hermes、opencode）执行只读脱敏交接：提取其技能和记忆文档并自动分配给对应员工 Bot。",
+                      _obj({"agent_id": {"type": "string", "description": "openclaw / hermes / opencode / claude / codex / gemini"}}, ["agent_id"]),
+                      handover_agent))
 
         # ---- shell (disabled unless allow_shell)
         def run_shell(command: str, timeout: int = 60) -> str:

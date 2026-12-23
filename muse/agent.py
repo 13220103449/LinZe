@@ -136,9 +136,14 @@ class Agent:
         allowed = set(bot.get("allowed_tools") or []) - SUPERVISOR_TOOLS
         tid = self.store.add_bot_task(bot["id"], bot["name"], task, context, source=source)
         now = datetime.now()
+        from .approval import MODE_LABELS, get_policy
+        ap_mode = get_policy(self.store)
         sys_prompt = (
             (bot.get("system_prompt") or f"你是「{bot['name']}」员工 Bot，职责：{bot['duty']}").strip()
-            + f"\n\n---\n当前时间：{now:%Y-%m-%d %H:%M}。工作区目录：{self.tools.workspace}。"
+            + f"\n\n---\n当前时间：{now:%Y-%m-%d %H:%M}。"
+            + f"\n工作区目录（可写/删）：{self.tools.workspace}。"
+            + "\n文件读取权限：除工作区外，`list_files`/`read_file` 可直接只读访问用户主目录 `~/` 下非敏感目录（如 `~/.openclaw/workspace/`、`~/.openclaw/workspace/agents/starbucks/`、`~/.openclaw/skills/`、`~/.agents/skills/` 等），会自动跳过密钥/凭据文件。"
+            + (f"\nShell 权限：已开启（策略：{MODE_LABELS.get(ap_mode, ap_mode)}）。" if self.cfg.get("allow_shell") else "")
             + "\n你只负责完成主管或哥派给你的这个任务；绝不编造不存在的数据或操作结果。汇报简洁、结构清晰。"
         )
         user_msg = task.strip() + (f"\n\n补充背景：\n{context.strip()}" if (context or "").strip() else "")
@@ -146,7 +151,7 @@ class Agent:
         try:
             worker_llm = self._llm_for_bot(bot)
             reply, used = self._run(messages, task, allow_tools=True, tool_whitelist=allowed,
-                                    max_steps=6, llm_override=worker_llm, caller=bot["name"])
+                                    max_steps=12, llm_override=worker_llm, caller=bot["name"])
         except LLMError as e:
             self.store.finish_bot_task(tid, "failed", str(e))
             return {"ok": False, "task_id": tid, "bot_name": bot["name"], "error": str(e)}
@@ -306,15 +311,27 @@ class Agent:
                 model = picked["model"]
         for step in range(max_steps + 1):
             t0 = _time.monotonic()
+            final_wrap = (step == max_steps)
+            if final_wrap and used:
+                messages.append({
+                    "role": "user",
+                    "content": "工具调用次数已达上限，请不要再调用任何工具。请直接用中文完整总结上面已经实际查到的文件路径、内容和关键结论；没有查到的内容如实说明。",
+                })
             try:
-                res = active_llm.chat(messages, tools=tools if step < max_steps else None)
+                res = active_llm.chat(messages, tools=None if final_wrap else tools)
                 self.store.log_llm_usage(caller, prov, model, int((_time.monotonic() - t0) * 1000), True)
             except Exception as e:
                 self.store.log_llm_usage(caller, prov, model, int((_time.monotonic() - t0) * 1000), False, str(e))
                 raise
             calls = res.get("tool_calls") or []
-            if not calls:
-                return clean_content(res.get("content")), used
+            if not calls or final_wrap:
+                txt = clean_content(res.get("content"))
+                if txt:
+                    return txt, used
+                if used:
+                    bullets = "\n".join(f"- {u['tool']}({u['args'].get('path', u['args'].get('command', ''))}): {u['result'][:160]}" for u in used[-6:])
+                    return f"已实际执行 {len(used)} 步检查，但模型未生成总结，最近几步原始结果：\n{bullets}", used
+                return "", used
             messages.append({"role": "assistant", "content": res.get("content") or "", "tool_calls": calls})
             for tc in calls:
                 name = tc["function"]["name"]

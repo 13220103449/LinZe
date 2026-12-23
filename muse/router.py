@@ -8,12 +8,15 @@ from datetime import datetime
 CORE_TOOLS = {
     "remember", "search_memory", "get_current_time",
     "list_bots", "create_bot", "delegate_to_bot",
+    "scan_local_agents", "handover_agent",
 }
 
 TOOL_GROUPS = {
     "web": ({"web_search", "fetch_url"}, r"搜|查一下|网上|新闻|官网|链接|http|天气|价格|最新"),
+    "handover": ({"scan_local_agents", "handover_agent", "list_files", "read_file", "run_shell"},
+                 r"交接|接管|接手|openclaw|hermes|爱马仕|opencode|claude|codex|探测|本机.*agent|其他.*agent"),
     "files": ({"list_files", "read_file", "write_file", "delete_file", "run_shell"},
-              r"文件|目录|代码|读取|写入|保存|删除|工作区|报表|csv|xlsx|脚本|上传|uploads"),
+              r"文件|目录|代码|读取|写入|保存|删除|工作区|报表|csv|xlsx|脚本|上传|uploads|memory|记忆|销售|报损|库存"),
     "memory_adv": ({"update_memory", "forget_memory", "search_history"},
                    r"改一下记忆|更新记忆|忘掉|删掉记忆|之前说过|历史记录|搜记录"),
     "schedule": ({"set_reminder", "list_reminders", "cancel_reminder", "configure_companion"},
