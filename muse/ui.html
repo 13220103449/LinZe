@@ -481,27 +481,26 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
 /* ===== Mobile Responsive ===== */
 @media (max-width:860px){
   .rail{display:none}
-  .subside{position:fixed;top:0;bottom:0;left:0;z-index:45;box-shadow:0 12px 40px rgba(0,0,0,.22)}
+  .subside{position:fixed;top:0;bottom:0;left:0;z-index:45;box-shadow:0 12px 40px rgba(0,0,0,.22);padding-top:max(12px,env(safe-area-inset-top))}
   .subside.closed{width:0;padding:0}
-  .chat-topbar{padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top))}
+  .chat-topbar{
+    position:fixed;top:0;left:0;right:0;z-index:25;
+    padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));
+    background:var(--panel);border-bottom:1px solid var(--line);
+    backdrop-filter:blur(12px);
+  }
   .pill-btn.desktop-label span{display:none}
   .pill-btn.desktop-label{width:38px;padding:0;justify-content:center}
   .floating-chip{display:flex !important}
-  .chat-scroll{padding:98px 12px 142px}
-  .composer-wrap{bottom:58px;padding:8px 10px 10px}
+  .chat-scroll{padding:70px 12px 84px}
+  .composer-wrap{
+    left:0;right:0;bottom:0 !important;
+    padding:8px 10px max(10px,env(safe-area-inset-bottom));
+    background:var(--bg);border-top:1px solid var(--line);
+  }
   .bubble{max-width:84%}
-  .page-scroll{padding:20px 14px 86px}
-  .bottom-nav{
-    display:flex;position:fixed;left:0;right:0;bottom:0;z-index:30;
-    height:calc(58px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);
-    background:var(--panel);border-top:1px solid var(--line);align-items:center;justify-content:space-around;
-  }
-  .bn-btn{
-    flex:1;height:52px;border:0;background:transparent;color:var(--sub);
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;
-  }
-  .bn-btn.active{color:var(--text);font-weight:600}
-  .bn-btn svg{width:22px;height:22px}
+  .page-scroll{padding:16px 14px max(28px,env(safe-area-inset-bottom))}
+  .bottom-nav{display:none !important}
   .drawer-right{
     position:fixed;left:0;right:0;bottom:0;top:auto;width:100% !important;height:82vh;
     border-left:0;border-top:1px solid var(--line);border-radius:24px 24px 0 0;z-index:46;
@@ -3091,7 +3090,7 @@ function openSettingsModal(tab='general'){
         };
       } else {
         pane.innerHTML = `<div class="set-card"><h4>版本与检测更新</h4>
-          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v2.6.2</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
+          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v2.6.3</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button class="btn primary" id="verCheckBtn">检查更新</button>
             <a class="btn" id="verApk" style="display:none;text-decoration:none" target="_blank" rel="noopener">📱 下载安卓 APK</a>
