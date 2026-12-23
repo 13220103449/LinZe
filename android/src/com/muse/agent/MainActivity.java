@@ -534,6 +534,21 @@ public class MainActivity extends Activity {
                 public void stopSpeech() {
                     stopNativeSpeech();
                 }
+
+                @JavascriptInterface
+                public void requestMicPermission() {
+                    runOnUiThread(() -> {
+                        if (Build.VERSION.SDK_INT >= 23
+                                && checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, REQ_RECORD_AUDIO);
+                        } else {
+                            // Open App settings so user can toggle Mic permission directly
+                            Intent i = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                            i.setData(Uri.fromParts("package", getPackageName(), null));
+                            startActivity(i);
+                        }
+                    });
+                }
             }, "MuseNative");
 
             webView.setWebViewClient(new WebViewClient() {
@@ -565,7 +580,13 @@ public class MainActivity extends Activity {
             webView.setWebChromeClient(new WebChromeClient() {
                 @Override
                 public void onPermissionRequest(PermissionRequest request) {
-                    runOnUiThread(() -> request.grant(request.getResources()));
+                    runOnUiThread(() -> {
+                        if (Build.VERSION.SDK_INT >= 23
+                                && checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, REQ_RECORD_AUDIO);
+                        }
+                        request.grant(request.getResources());
+                    });
                 }
 
                 @Override

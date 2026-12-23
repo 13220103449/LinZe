@@ -1862,11 +1862,14 @@ async function _startMicMeter(){
   } catch(e){}
 }
 function _callErrText(code){
+  const isApp = !!window.MuseNative;
   const map = {
-    'not-allowed': '没有麦克风权限：请在浏览器地址栏左侧点锁头 → 允许麦克风',
-    'service-not-allowed': '浏览器禁止了语音识别服务',
-    'audio-capture': '没检测到麦克风设备，请检查插线或系统输入设备',
-    'network': '浏览器语音识别连不上识别服务器（Chrome/Edge 需联网访问谷歌语音服务，可改用打字或检查代理）',
+    'not-allowed': isApp
+      ? 'App 还没有麦克风权限：请在手机「设置 → 应用管理 → 林泽 → 权限 → 麦克风」设为允许，或点下方「打断 / 重说」重试'
+      : '没有麦克风权限：请在浏览器地址栏左侧点锁头 → 允许麦克风',
+    'service-not-allowed': '系统禁止了语音识别服务',
+    'audio-capture': '没检测到麦克风设备，请检查系统权限',
+    'network': '语音识别连不上识别服务器，可改用下方打字对他说',
     'no-speech': '没听到说话，再说一次吧…',
     'aborted': '',
   };
@@ -1967,6 +1970,9 @@ function startCallTurn(){
       const code = (ev && ev.error) || '';
       const msg = _callErrText(code);
       if (msg) $('#callState').textContent = msg;
+      if (code === 'not-allowed' && window.MuseNative && MuseNative.requestMicPermission){
+        try { MuseNative.requestMicPermission(); } catch(e){}
+      }
       if (code === 'no-speech' && callActive){
         setTimeout(() => { if (callActive && !callGotResult) startCallTurn(); }, 400);
       }
@@ -3259,7 +3265,7 @@ function openSettingsModal(tab='general'){
         };
       } else {
         pane.innerHTML = `<div class="set-card"><h4>版本与检测更新</h4>
-          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v2.6.5</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
+          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v2.6.6</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button class="btn primary" id="verCheckBtn">检查更新</button>
             <a class="btn" id="verApk" style="display:none;text-decoration:none" target="_blank" rel="noopener">📱 下载安卓 APK</a>
