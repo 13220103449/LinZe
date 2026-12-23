@@ -574,11 +574,7 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (webView != null && webView.getParent() != null) {
             webView.evaluateJavascript(
-                    "(function(){var m=document.getElementById('modalMask');"
-                            + "if(m&&m.classList.contains('open')){m.classList.remove('open');return true;}"
-                            + "var sh=document.getElementById('shell');"
-                            + "if(sh&&window.innerWidth<=860&&!sh.classList.contains('drawer-closed')){sh.classList.add('drawer-closed');document.getElementById('sheetScrim').classList.remove('open');return true;}"
-                            + "return false;})()",
+                    "(function(){if(window.__handleBack)return !!window.__handleBack();return false;})()",
                     value -> {
                         if (!"true".equals(value)) {
                             if (webView.canGoBack()) {

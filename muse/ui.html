@@ -1146,27 +1146,60 @@ function nearBottom(){ const el = $('#chatScroll'); return el.scrollHeight - el.
 function isMobile(){ return window.innerWidth <= 860; }
 function setDrawerOpen(open){
   $('#shell').classList.toggle('drawer-closed', !open);
-  $('#sheetScrim').classList.toggle('open', open && isMobile());
+  if (open && isMobile()) setSubsideOpen(false);
+  const leftOpen = isMobile() && !$('#subside').classList.contains('closed');
+  $('#sheetScrim').classList.toggle('open', (open && isMobile()) || leftOpen);
 }
 function setSubsideOpen(open){
   $('#subside').classList.toggle('closed', !open);
   $('#shell').classList.toggle('subside-open', open);
+  if (open && isMobile()) $('#shell').classList.add('drawer-closed');
+  const rightOpen = isMobile() && !$('#shell').classList.contains('drawer-closed');
+  $('#sheetScrim').classList.toggle('open', (open && isMobile()) || rightOpen);
 }
 if (isMobile()) { setDrawerOpen(false); setSubsideOpen(false); }
 $('#drClose').onclick = () => setDrawerOpen(false);
-$('#sheetScrim').onclick = () => setDrawerOpen(false);
+$('#sheetScrim').onclick = () => { setDrawerOpen(false); setSubsideOpen(false); };
 $('#floatingChip').onclick = () => setDrawerOpen(true);
 $('#btnPanelToggle').onclick = () => setDrawerOpen($('#shell').classList.contains('drawer-closed'));
 $('#btnSubside').onclick = () => setSubsideOpen($('#subside').classList.contains('closed'));
 $('#subsideClose').onclick = () => setSubsideOpen(false);
 const railAv = $('#railAvatar'); if (railAv) railAv.onclick = () => switchView('chat');
 
-function switchView(v){
+const _viewHistory = [];
+window.__handleBack = function(){
+  // 1. Close fullscreen voice call
+  const cm = $('#callMask');
+  if (cm && cm.classList.contains('open')){ $('#callHangup').click(); return true; }
+  // 2. Close open modal
+  const mm = $('#modalMask');
+  if (mm && mm.classList.contains('open')){ closeModal(); return true; }
+  // 3. Close mobile left sidebar
+  if (isMobile() && !$('#subside').classList.contains('closed')){ setSubsideOpen(false); return true; }
+  // 4. Close mobile right companion drawer
+  if (isMobile() && !$('#shell').classList.contains('drawer-closed')){ setDrawerOpen(false); return true; }
+  // 5. Return to previous view (or main chat)
+  if (currentView !== 'chat'){
+    const prev = _viewHistory.pop() || 'chat';
+    if (prev === 'chat'){ activeBotId = null; activeGroupId = null; }
+    switchView(prev, true);
+    return true;
+  }
+  return false;
+};
+function switchView(v, fromBack){
+  if (!fromBack && currentView && currentView !== v){
+    _viewHistory.push(currentView);
+    if (_viewHistory.length > 20) _viewHistory.shift();
+  }
   currentView = v;
   $$('.view').forEach(el => el.classList.toggle('active', el.id === 'view-' + v));
   $$('[data-view]').forEach(el => el.classList.toggle('active', el.dataset.view === v));
   $('#shell').classList.toggle('not-chat', v !== 'chat');
-  if (isMobile() && v !== 'chat') setDrawerOpen(false);
+  if (isMobile()){
+    setSubsideOpen(false);
+    if (v !== 'chat') setDrawerOpen(false);
+  }
   if (v === 'feed') loadFeed();
   if (v === 'ideas') renderIdeas();
   if (v === 'goals') loadGoals();
@@ -3058,7 +3091,7 @@ function openSettingsModal(tab='general'){
         };
       } else {
         pane.innerHTML = `<div class="set-card"><h4>版本与检测更新</h4>
-          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v2.6.1</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
+          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v2.6.2</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button class="btn primary" id="verCheckBtn">检查更新</button>
             <a class="btn" id="verApk" style="display:none;text-decoration:none" target="_blank" rel="noopener">📱 下载安卓 APK</a>
