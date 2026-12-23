@@ -1676,43 +1676,97 @@ $('#btnPingTest').onclick = async () => {
   else alert(r.error || '试发失败');
 };
 
-/* ===== Fullscreen Live Voice Call (with interrupt) ===== */
-let callActive = false, callRec = null;
+/* ===== Fullscreen Live Voice Call (with interrupt & clear error diagnostics) ===== */
+let callActive = false, callRec = null, callGotResult = false;
+function _callErrText(code){
+  const map = {
+    'not-allowed': '没有麦克风权限：请在浏览器地址栏左侧点锁头 → 允许麦克风',
+    'service-not-allowed': '浏览器禁止了语音识别服务',
+    'audio-capture': '没检测到麦克风设备，请检查插线或系统输入设备',
+    'network': '浏览器语音识别连不上识别服务器（Chrome/Edge 需联网访问谷歌语音服务，可改用打字或检查代理）',
+    'no-speech': '没听到说话，再说一次吧…',
+    'aborted': '',
+  };
+  return map[code] !== undefined ? map[code] : ('语音识别出错：' + (code || '未知错误'));
+}
 function startCallTurn(){
   if (!callActive) return;
+  if (callRec){ try { callRec.onend = null; callRec.abort(); } catch(e){} callRec = null; }
   const SR2 = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR2){ $('#callState').textContent = '当前浏览器不支持语音识别，可改用系统语音输入'; return; }
+  if (!SR2){ $('#callState').textContent = '当前浏览器不支持语音识别（请用 Chrome / Edge 或 Safari）'; return; }
+  callGotResult = false;
   $('#callState').textContent = '正在听你说…';
-  callRec = new SR2(); callRec.lang = 'zh-CN'; callRec.interimResults = false;
-  callRec.onresult = async e => {
-    const heard = e.results[0][0].transcript;
-    $('#callCaption').textContent = '你：' + heard;
-    $('#callState').textContent = '林泽正在思考…';
-    const res = await api('/api/chat', { text: heard, conversation_id: currentCid });
-    const reply = res.reply || res.error || '……';
-    $('#callCaption').textContent = reply;
-    if (!callActive) return;
-    $('#callState').textContent = '林泽正在说话…';
-    try {
-      const hdr = { 'Content-Type': 'application/json' };
-      if (TOKEN) hdr['X-Muse-Token'] = TOKEN;
-      const r = await fetch('/api/tts', { method:'POST', credentials:'same-origin', headers: hdr, body:JSON.stringify({text:reply}) });
-      if (!r.ok) throw new Error('fb');
-      const burl = URL.createObjectURL(await r.blob());
-      const a = new Audio(burl);
-      activeAudio = a;
-      a.onended = a.onerror = () => { URL.revokeObjectURL(burl); if (callActive) startCallTurn(); };
-      await a.play();
-    } catch(err){
-      if ('speechSynthesis' in window){
-        const u = new SpeechSynthesisUtterance(reply.replace(/[*_`#]/g,'')); u.lang = 'zh-CN';
-        u.onend = () => { if (callActive) startCallTurn(); };
-        speechSynthesis.speak(u);
-      } else if (callActive) setTimeout(startCallTurn, 1200);
-    }
-  };
-  callRec.onerror = () => { if (callActive) $('#callState').textContent = '没听清，点「打断 / 重说」再试一次'; };
-  callRec.start();
+  try {
+    callRec = new SR2();
+    callRec.lang = 'zh-CN';
+    callRec.interimResults = true;
+    callRec.maxAlternatives = 1;
+    let finalText = '';
+    callRec.onresult = async e => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++){
+        const tr = e.results[i][0].transcript;
+        if (e.results[i].isFinal) finalText += tr;
+        else interim += tr;
+      }
+      if (interim && !finalText){
+        $('#callCaption').textContent = '你（识别中）：' + interim;
+        return;
+      }
+      const heard = (finalText || interim).trim();
+      if (!heard || callGotResult) return;
+      callGotResult = true;
+      try { callRec.stop(); } catch(err){}
+      $('#callCaption').textContent = '你：' + heard;
+      $('#callState').textContent = '林泽正在思考…';
+      let reply = '……';
+      try {
+        const res = await api('/api/chat', { text: heard, conversation_id: currentCid });
+        reply = res.reply || res.error || '……';
+      } catch(err){
+        reply = '对话请求失败：' + (err.message || '网络异常');
+      }
+      $('#callCaption').textContent = reply;
+      if (!callActive) return;
+      $('#callState').textContent = '林泽正在说话…';
+      try {
+        const hdr = { 'Content-Type': 'application/json' };
+        if (TOKEN) hdr['X-Muse-Token'] = TOKEN;
+        const r = await fetch('/api/tts', { method:'POST', credentials:'same-origin', headers: hdr, body:JSON.stringify({text:reply}) });
+        if (!r.ok) throw new Error('fb');
+        const burl = URL.createObjectURL(await r.blob());
+        const a = new Audio(burl);
+        activeAudio = a;
+        a.onended = a.onerror = () => { URL.revokeObjectURL(burl); if (callActive) startCallTurn(); };
+        await a.play();
+      } catch(err){
+        if ('speechSynthesis' in window){
+          const u = new SpeechSynthesisUtterance(reply.replace(/[*_`#]/g,'')); u.lang = 'zh-CN';
+          u.onend = u.onerror = () => { if (callActive) startCallTurn(); };
+          speechSynthesis.speak(u);
+        } else if (callActive) setTimeout(startCallTurn, 1200);
+      }
+    };
+    callRec.onerror = ev => {
+      if (!callActive) return;
+      const code = (ev && ev.error) || '';
+      const msg = _callErrText(code);
+      if (msg) $('#callState').textContent = msg;
+      if (code === 'no-speech' && callActive){
+        setTimeout(() => { if (callActive && !callGotResult) startCallTurn(); }, 400);
+      }
+    };
+    callRec.onend = () => {
+      if (callActive && !callGotResult){
+        // Don't leave UI frozen silently if browser ended recognition without error/result
+        const st = $('#callState').textContent;
+        if (st === '正在听你说…') $('#callState').textContent = '没收到语音，点「打断 / 重说」再试一次';
+      }
+    };
+    callRec.start();
+  } catch(err){
+    $('#callState').textContent = '无法启动麦克风：' + (err.message || err);
+  }
 }
 $('#btnCall').onclick = () => {
   callActive = true;
