@@ -92,7 +92,7 @@ def safe_scan_dirs(dirs: list[str], max_files: int = 120) -> dict:
             continue
         try:
             for item in sorted(root.iterdir(), key=lambda x: x.name)[:30]:
-                if item.name not in SKIP_NAMES:
+                if item.name not in SKIP_NAMES and not SKIP_SECRET_PAT.search(item.name):
                     top_entries.append(f"{root.name}/{item.name}" + ("/" if item.is_dir() else ""))
         except PermissionError:
             continue

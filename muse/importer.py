@@ -91,8 +91,7 @@ def _extract_markdown(text: str) -> list[dict]:
     }]
 
 
-def preview_import(raw_text: str, filename: str = "") -> dict:
-    """Parse pasted or uploaded AI export data and return a safe preview without writing DB."""
+def _parse_items(raw_text: str, filename: str = "") -> tuple[str, list[dict]]:
     txt = (raw_text or "").lstrip("\ufeff").strip()
     if not txt:
         raise ValueError("导入内容为空")
@@ -108,7 +107,12 @@ def preview_import(raw_text: str, filename: str = "") -> dict:
             items = _extract_generic_json(data)
     else:
         items = _extract_markdown(txt)
+    return fmt, items
 
+
+def preview_import(raw_text: str, filename: str = "") -> dict:
+    """Parse pasted or uploaded AI export data and return a safe preview without writing DB."""
+    fmt, items = _parse_items(raw_text, filename)
     return {
         "format": fmt,
         "total_conversations": len(items),
@@ -178,7 +182,13 @@ def commit_import(store, raw_text: str, filename: str = "", save_memories: bool 
     """Import conversations into `notes` (+ optional `memories`) and auto-assign or explicitly assign to a bot."""
     from .journal import add_note
 
-    parsed = preview_import(raw_text, filename)
+    fmt, all_items = _parse_items(raw_text, filename)
+    parsed = {
+        "format": fmt,
+        "total_conversations": len(all_items),
+        "total_messages": sum(i["message_count"] for i in all_items),
+        "preview": all_items[:200],  # import up to 200 conversations instead of silently dropping after 25
+    }
     notes_added = 0
     memories_added = 0
     existing_mem = {m["content"] for m in store.list_memories()}

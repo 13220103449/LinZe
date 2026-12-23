@@ -25,8 +25,8 @@ CREATE TABLE IF NOT EXISTS bot_group_messages (
 );
 """
 
-_INVITE_RE = re.compile(r"\[INVITE\s*:\s*([^|\]]+?)(?:\s*\|\s*([^\]]*))?\]", re.I)
-_LEAVE_RE = re.compile(r"\[LEAVE\s*(?::\s*([^\]]*))?\]", re.I)
+_INVITE_RE = re.compile(r"\[INVITE\s*[:：]\s*([^|｜\]]+?)(?:\s*[|｜]\s*([^\]]*))?\]", re.I)
+_LEAVE_RE = re.compile(r"\[LEAVE\s*(?:[:：]\s*([^\]]*))?\]", re.I)
 
 
 def _now() -> str:

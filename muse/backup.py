@@ -1,6 +1,7 @@
 """Automatic daily SQLite snapshot backup with rotation (commercial-grade safety net)."""
 from __future__ import annotations
 
+import os
 import secrets
 import sqlite3
 import zipfile
@@ -21,6 +22,9 @@ def create_snapshot(store, cfg: dict, workspace: Path, prefix: str = "linze-auto
     try:
         with zipfile.ZipFile(zpath, "w", zipfile.ZIP_DEFLATED) as zf:
             zf.write(tmp_db, "muse.db")
+            vkey = Path(cfg["data_dir"]) / "vault.key"
+            if vkey.is_file():
+                zf.write(vkey, "vault.key")
             cpath = Path(cfg.get("_config_path") or (Path(__file__).resolve().parent.parent / "config.json"))
             if cpath.exists():
                 zf.write(cpath, "config.json")
@@ -29,6 +33,10 @@ def create_snapshot(store, cfg: dict, workspace: Path, prefix: str = "linze-auto
                 for f in skdir.rglob("*"):
                     if f.is_file():
                         zf.write(f, "skills/" + str(f.relative_to(skdir)))
+        try:
+            os.chmod(zpath, 0o600)
+        except OSError:
+            pass
     finally:
         tmp_db.unlink(missing_ok=True)
     return {"file": fname, "path": str(zpath), "size": zpath.stat().st_size}

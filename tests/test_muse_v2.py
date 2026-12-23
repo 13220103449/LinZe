@@ -244,6 +244,8 @@ class HandoverAndImporterTests(unittest.TestCase):
             self.assertEqual(rep["files_scanned"], 3)
             self.assertEqual(rep["sensitive_skipped"], 3)
             self.assertNotIn("ghp_should_never_be_read", json.dumps(rep))
+            self.assertNotIn(".env", json.dumps(rep["top_entries"]))
+            self.assertNotIn("github_token.txt", json.dumps(rep["top_entries"]))
 
     def test_scan_and_status_lifecycle(self):
         from unittest.mock import patch
@@ -350,6 +352,19 @@ class HandoverAndImporterTests(unittest.TestCase):
             self.assertTrue(res["ok"])
             self.assertEqual(res["notes_added"], 1)
             self.assertEqual(res["memories_added"], 1)
+
+    def test_import_does_not_truncate_at_25(self):
+        from muse.importer import commit_import
+        convs = [
+            {"title": f"对话主题 {i}", "mapping": {"n1": {"message": {"author": {"role": "user"}, "content": {"parts": [f"内容 {i}"]}}}}}
+            for i in range(30)
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            st = Store(Path(td) / "big.db")
+            r = commit_import(st, json.dumps(convs, ensure_ascii=False), "conversations.json",
+                              save_memories=False, auto_assign=False)
+            self.assertEqual(r["total_conversations"], 30)
+            self.assertEqual(r["notes_added"], 30)
 
 
 class AuthTests(unittest.TestCase):
@@ -465,6 +480,11 @@ class GroupChatTests(unittest.TestCase):
         self.assertEqual(clean, "我先看报表。")
         self.assertEqual(inv, [("程序员", "需要写接口")])
         self.assertEqual(lv, ["跑错群了"])
+        # Fullwidth Chinese punctuation must also parse cleanly
+        c2, i2, l2 = parse_group_actions("好的\n[INVITE：程序员｜写后端]\n[LEAVE：不对口]")
+        self.assertEqual(c2, "好的")
+        self.assertEqual(i2, [("程序员", "写后端")])
+        self.assertEqual(l2, ["不对口"])
 
         ag = make_agent([
             "业务流程我熟，技术要拉程序员来。\n[INVITE: 程序员 | 小程序开发]",

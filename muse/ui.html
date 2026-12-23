@@ -1276,9 +1276,12 @@ async function playTTS(text, btn){
   }
   activeTtsBtn = btn; btn.classList.add('playing'); setLbl('合成中…');
   try {
+    const hdr = { 'Content-Type': 'application/json' };
+    if (TOKEN) hdr['X-Muse-Token'] = TOKEN;
     const r = await fetch('/api/tts', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Muse-Token': TOKEN },
+      credentials: 'same-origin',
+      headers: hdr,
       body: JSON.stringify({ text })
     });
     if (!r.ok) throw new Error('fallback');
@@ -1391,7 +1394,7 @@ async function sendMessage(overrideText){
     await poll();
     if (r.error) showErr(r.error);
     loadOverview();
-  } catch(e){ showTyping(false); showErr(e.message); }
+  } catch(e){ tmp.remove(); showTyping(false); showErr(e.message); }
   busy = false; scrollBottom();
 }
 function autosize(){ const ta = $('#input'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 132) + 'px'; }
@@ -1491,7 +1494,7 @@ function openVaultModal(){
         const r = await api('/api/vault/reveal', { id });
         if (r.ok){
           codeEl.textContent = r.secret; codeEl.dataset.open = '1'; b.textContent = '隐藏';
-          try { await navigator.clipboard.writeText(r.secret); } catch(e){}
+          try { await navigator.clipboard.writeText(r.secret); const old = b.textContent; b.textContent = '已复制'; setTimeout(() => { if (codeEl.dataset.open === '1') b.textContent = old; }, 1200); } catch(e){}
         }
       });
       root.querySelectorAll('[data-vdel]').forEach(b => b.onclick = async () => {
@@ -1691,11 +1694,14 @@ function startCallTurn(){
     if (!callActive) return;
     $('#callState').textContent = '林泽正在说话…';
     try {
-      const r = await fetch('/api/tts', { method:'POST', headers:{'Content-Type':'application/json','X-Muse-Token':TOKEN}, body:JSON.stringify({text:reply}) });
+      const hdr = { 'Content-Type': 'application/json' };
+      if (TOKEN) hdr['X-Muse-Token'] = TOKEN;
+      const r = await fetch('/api/tts', { method:'POST', credentials:'same-origin', headers: hdr, body:JSON.stringify({text:reply}) });
       if (!r.ok) throw new Error('fb');
-      const a = new Audio(URL.createObjectURL(await r.blob()));
+      const burl = URL.createObjectURL(await r.blob());
+      const a = new Audio(burl);
       activeAudio = a;
-      a.onended = a.onerror = () => { if (callActive) startCallTurn(); };
+      a.onended = a.onerror = () => { URL.revokeObjectURL(burl); if (callActive) startCallTurn(); };
       await a.play();
     } catch(err){
       if ('speechSynthesis' in window){
@@ -2605,7 +2611,7 @@ function openSettingsModal(tab='general'){
             email: $('#auEmail').value.trim(),
           });
           $('#auMsg').textContent = r.ok ? '已保存，下次可直接用账号密码登录！' : (r.error || '保存失败');
-          if (r.ok) $('#auPass').value = '';
+          if (r.ok){ $('#auPass').value = ''; setTimeout(() => show('general'), 600); }
         };
         $('#auLogoutBtn').onclick = async () => {
           await fetch('/api/auth/logout', { method:'POST', credentials:'same-origin' });
@@ -3207,7 +3213,30 @@ function renderGroupMessages(g, msgs){
     <div style="font-weight:600;font-size:14px">${esc(g.name)}${g.topic?` <span class="hint" style="font-weight:400">· ${esc(g.topic)}</span>`:''}</div>
     <div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px">${chips}</div>
   </div>
-  <button class="btn" id="grpDelBtn" style="padding:4px 10px;font-size:11px;color:var(--danger);flex-shrink:0">删群</button>`;
+  <div style="display:flex;gap:6px;flex-shrink:0">
+    <button class="btn" id="grpMemBtn" style="padding:4px 10px;font-size:11px">成员</button>
+    <button class="btn" id="grpDelBtn" style="padding:4px 10px;font-size:11px;color:var(--danger)">删群</button>
+  </div>`;
+  $('#grpMemBtn').onclick = () => {
+    const curIds = new Set((g.members||[]).map(m => m.id));
+    openModal(`管理群成员 · ${g.name}`, root => {
+      root.innerHTML = `<div class="set-card" style="margin-top:0">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          ${(bots||[]).map(b => `<label style="display:inline-flex;align-items:center;gap:5px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;cursor:pointer;font-size:13px">
+            <input type="checkbox" value="${b.id}" class="gm-mem" ${curIds.has(b.id)?'checked':''}>
+            <span style="width:8px;height:8px;border-radius:50%;background:${esc(b.color||'#64748b')}"></span>${esc(b.name)}
+          </label>`).join('')}
+        </div>
+        <button class="btn primary" id="gmSaveBtn">保存成员</button> <span class="hint" id="gmMsg"></span>
+      </div>`;
+      root.querySelector('#gmSaveBtn').onclick = async () => {
+        const ids = [...root.querySelectorAll('.gm-mem:checked')].map(x => +x.value);
+        const r = await api('/api/groups/members', { id: g.id, member_ids: ids });
+        if (!r.ok){ root.querySelector('#gmMsg').textContent = r.error || '保存失败'; return; }
+        groups = r.groups || groups; closeModal(); renderGroupRoster(); openGroup(g.id);
+      };
+    }, true);
+  };
   $('#grpDelBtn').onclick = async () => {
     if (!confirm(`确定删除群聊「${g.name}」？`)) return;
     const r = await api('/api/groups/delete', { id: g.id });
@@ -3276,11 +3305,21 @@ async function sendGroupMsg(){
   const sc = $('#groupScroll'); sc.scrollTop = sc.scrollHeight;
   try {
     const r = await api('/api/groups/send', { id: activeGroupId, text });
+    wait.remove();
     if (r.ok){
       groups = r.groups || groups;
       renderGroupRoster();
       renderGroupMessages(r.group, r.messages);
-    } else alert(r.error || '发送失败');
+    } else {
+      const err = document.createElement('div'); err.className = 'event-chip';
+      err.style.color = 'var(--danger)'; err.textContent = r.error || '发送失败';
+      st.appendChild(err);
+    }
+  } catch(e){
+    wait.remove();
+    const err = document.createElement('div'); err.className = 'event-chip';
+    err.style.color = 'var(--danger)'; err.textContent = '发送失败：' + (e.message || '网络异常');
+    st.appendChild(err);
   } finally {
     busy = false; $('#grpSendBtn').disabled = false;
   }
@@ -3399,9 +3438,15 @@ function showLogin(info){
 }
 async function boot(){
   try {
-    const authSt = await fetch('/api/auth/status', { credentials:'same-origin', headers: TOKEN ? {'X-Muse-Token': TOKEN} : {} }).then(x => x.json());
-    if (!authSt.authenticated){ showLogin(authSt); return; }
-  } catch(e){}
+    const res = await fetch('/api/auth/status', { credentials:'same-origin', headers: TOKEN ? {'X-Muse-Token': TOKEN} : {} });
+    if (res.ok){
+      const authSt = await res.json();
+      if (!authSt.authenticated){ showLogin(authSt); return; }
+    }
+  } catch(e){
+    showErr('暂时无法连接服务，请稍后刷新重试。');
+    return;
+  }
   try { state = await api('/api/state?cid=' + currentCid); } catch(e){ if (e.message !== '需要登录') showErr(e.message); return; }
   bots = state.bots || [];
   conversations = state.conversations || [];

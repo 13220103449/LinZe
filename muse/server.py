@@ -169,11 +169,27 @@ def make_handler(agent, cfg):
                     return True
             return False
 
+        def _qint(self, q: dict, name: str, default: int = 0) -> int:
+            try:
+                raw = (q.get(name) or [str(default)])[0]
+                return int(raw) if raw != "" else default
+            except (ValueError, TypeError):
+                return default
+
         def _body(self) -> dict:
-            n = int(self.headers.get("Content-Length") or 0)
+            raw_len = self.headers.get("Content-Length") or "0"
+            try:
+                n = int(raw_len)
+            except ValueError as e:
+                raise json.JSONDecodeError("invalid content-length", raw_len, 0) from e
+            if n < 0 or n > 160 * 1024 * 1024:
+                raise json.JSONDecodeError("body too large", "", 0)
             if not n:
                 return {}
-            return json.loads(self.rfile.read(n).decode("utf-8"))
+            try:
+                return json.loads(self.rfile.read(n).decode("utf-8"))
+            except UnicodeDecodeError as e:
+                raise json.JSONDecodeError("invalid utf-8", "", 0) from e
 
         def _state(self, after: int = 0, cid: int | None = None) -> dict:
             return {
@@ -238,7 +254,7 @@ def make_handler(agent, cfg):
             if not self._authed():
                 return self._send(401, {"error": "需要访问令牌"})
             if path == "/api/state":
-                cid = int((q.get("cid") or ["1"])[0] or 1)
+                cid = self._qint(q, "cid", 1)
                 st = self._state(cid=cid)
                 profile = store.get_setting("profile", {}) or {}
                 st.update({"bot_name": profile.get("bot_name") or cfg["bot_name"],
@@ -315,7 +331,7 @@ def make_handler(agent, cfg):
                 return self._send(200, {"skills": items})
             if path == "/api/life":
                 kind = (q.get("kind") or [""])[0].strip() or None
-                days = int((q.get("days") or ["7"])[0])
+                days = max(1, min(365, self._qint(q, "days", 7)))
                 return self._send(200, {
                     "summary": store.life_summary(days),
                     "logs": store.list_life_logs(kind=kind, days=None, limit=80),
@@ -379,8 +395,8 @@ def make_handler(agent, cfg):
             if path == "/api/events":
                 # Real-time Server-Sent Events (SSE) stream pushing messages, approvals, and bot status
                 import time as _time
-                after = int((q.get("after") or ["0"])[0] or 0)
-                cid = int((q.get("cid") or ["1"])[0] or 1)
+                after = self._qint(q, "after", 0)
+                cid = self._qint(q, "cid", 1)
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 self.send_header("Cache-Control", "no-cache, no-store")
@@ -389,7 +405,7 @@ def make_handler(agent, cfg):
                 self.end_headers()
                 last_sig = ""
                 last_ping = _time.monotonic()
-                max_loops = int((q.get("max_loops") or ["0"])[0] or 0)  # test helper
+                max_loops = self._qint(q, "max_loops", 0)  # test helper
                 loops = 0
                 try:
                     while True:
@@ -420,8 +436,8 @@ def make_handler(agent, cfg):
                     pass
                 return
             if path == "/api/poll":
-                after = int((q.get("after") or ["0"])[0])
-                cid = int((q.get("cid") or ["1"])[0] or 1)
+                after = self._qint(q, "after", 0)
+                cid = self._qint(q, "cid", 1)
                 return self._send(200, self._state(after, cid=cid))
             if path == "/api/conversations":
                 return self._send(200, {"conversations": store.list_conversations()})
@@ -448,7 +464,7 @@ def make_handler(agent, cfg):
                     "top_goals": goals,
                 })
             if path == "/api/usage":
-                days = int((q.get("days") or ["7"])[0] or 7)
+                days = max(1, min(365, self._qint(q, "days", 7)))
                 return self._send(200, store.usage_summary(days))
             if path == "/api/snapshots":
                 sdir = Path(cfg["data_dir"]) / "snapshots"
@@ -491,7 +507,7 @@ def make_handler(agent, cfg):
                 return self._send(200, {"books": list_books(store)})
             if path == "/api/echo/recap":
                 from .echo_api import anti_spoiler_recap
-                rec = anti_spoiler_recap(store, int((q.get("book_id") or ["0"])[0]))
+                rec = anti_spoiler_recap(store, self._qint(q, "book_id", 0))
                 return self._send(200 if rec else 404, rec or {"error": "书籍不存在"})
             if path == "/api/external_ais":
                 from .ext_tools import detect_external_ais
@@ -540,7 +556,7 @@ def make_handler(agent, cfg):
                 return self._send(200, {"groups": list_groups(store)})
             if path == "/api/groups/messages":
                 from .groups import get_group, get_group_messages
-                gid = int((q.get("id") or ["0"])[0] or 0)
+                gid = self._qint(q, "id", 0)
                 return self._send(200, {"group": get_group(store, gid), "messages": get_group_messages(store, gid)})
             if path == "/api/memories":
                 return self._send(200, {"memories": store.list_memories(include_deleted="all" in q),
