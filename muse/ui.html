@@ -475,6 +475,32 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
 .mem-row .mc[contenteditable=true]{outline:1.5px solid var(--accent);border-radius:6px;padding:4px}
 .hint{font-size:12px;color:var(--sub);line-height:1.5}
 
+.call-orb-wrap{position:relative;width:180px;height:180px;display:grid;place-items:center}
+.call-orb-ring{
+  position:absolute;inset:0;border-radius:50%;
+  background:radial-gradient(circle,rgba(56,189,248,.34) 0%,rgba(56,189,248,0) 70%);
+  transform:scale(var(--orb-scale,1));transition:transform .08s ease-out,background .3s ease;
+  pointer-events:none;
+}
+.call-orb{
+  width:118px;height:118px;border-radius:50%;position:relative;z-index:2;
+  background:radial-gradient(circle at 32% 28%,#7dd3fc 0%,#2563eb 55%,#1e1b4b 100%);
+  box-shadow:0 0 36px rgba(56,189,248,.45),inset 0 0 24px rgba(255,255,255,.28);
+  display:grid;place-items:center;font-size:44px;
+  transform:scale(var(--orb-scale,1));transition:transform .08s ease-out,background .3s ease,box-shadow .3s ease;
+}
+.call-orb.thinking{
+  background:radial-gradient(circle at 32% 28%,#c4b5fd 0%,#6366f1 55%,#1e1b4b 100%);
+  box-shadow:0 0 42px rgba(139,92,246,.55),inset 0 0 24px rgba(255,255,255,.28);
+  animation:orbBreath 1.2s ease-in-out infinite;
+}
+.call-orb.speaking{
+  background:radial-gradient(circle at 32% 28%,#6ee7b7 0%,#0ea5e9 55%,#1e3a8a 100%);
+  box-shadow:0 0 46px rgba(16,185,129,.55),inset 0 0 24px rgba(255,255,255,.3);
+  animation:orbSpeak .65s ease-in-out infinite alternate;
+}
+@keyframes orbBreath{0%,100%{transform:scale(.96)}50%{transform:scale(1.08)}}
+@keyframes orbSpeak{0%{transform:scale(.98)}100%{transform:scale(1.14)}}
 /* Bottom Navigation (mobile only) */
 .bottom-nav,.sheet-scrim,.sheet-handle{display:none}
 
@@ -925,18 +951,25 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
 </div>
 
 <!-- Live Voice Call Overlay -->
-<div class="mask" id="callMask" style="background:rgba(12,14,18,.92);color:#fff;flex-direction:column;gap:18px;backdrop-filter:blur(18px)">
-  <div style="width:112px;height:112px;border-radius:50%;background:linear-gradient(145deg,#1d4ed8,#38bdf8);display:grid;place-items:center;font-size:48px;box-shadow:0 12px 40px rgba(29,78,216,.45)">🏀</div>
+<div class="mask" id="callMask" style="background:rgba(12,14,18,.94);color:#fff;flex-direction:column;gap:16px;backdrop-filter:blur(18px)">
+  <div class="call-orb-wrap" id="callOrbWrap">
+    <div class="call-orb-ring" id="callOrbRing"></div>
+    <div class="call-orb" id="callOrb">🏀</div>
+  </div>
   <div style="text-align:center">
     <div style="font-size:22px;font-weight:700" id="callName">林泽</div>
-    <div style="font-size:13.5px;color:rgba(255,255,255,.72);margin-top:4px" id="callState">正在听你说…</div>
+    <div style="font-size:13.5px;color:rgba(255,255,255,.78);margin-top:4px;max-width:300px;line-height:1.4" id="callState">正在听你说…</div>
   </div>
-  <div id="callCaption" style="max-width:480px;padding:0 24px;text-align:center;font-size:14px;color:rgba(255,255,255,.86);min-height:42px;line-height:1.5"></div>
-  <div style="display:flex;gap:14px;margin-top:8px">
-    <button class="btn" id="callInterrupt" style="background:rgba(255,255,255,.16);color:#fff;padding:12px 20px">打断 / 重说</button>
-    <button class="btn" id="callHangup" style="background:#dc2626;color:#fff;padding:12px 24px">挂断</button>
+  <div id="callCaption" style="max-width:480px;padding:0 24px;text-align:center;font-size:14px;color:rgba(255,255,255,.9);min-height:42px;line-height:1.5"></div>
+  <div style="display:flex;gap:8px;width:min(88vw,340px)">
+    <input id="callTextInput" placeholder="识别不了？直接在这里打字对他说…" style="flex:1;border:1px solid rgba(255,255,255,.22);border-radius:999px;background:rgba(255,255,255,.1);color:#fff;padding:8px 14px;font-size:13px;outline:none">
+    <button class="btn" id="callTextSend" style="background:#2563eb;color:#fff;border-radius:999px;padding:8px 14px;font-size:13px;white-space:nowrap">发送</button>
   </div>
-  <div style="font-size:12px;color:rgba(255,255,255,.5)">支持蓝牙耳机免提；通话中派单会在后台照常执行</div>
+  <div style="display:flex;gap:14px;margin-top:4px">
+    <button class="btn" id="callInterrupt" style="background:rgba(255,255,255,.16);color:#fff;padding:12px 20px;border-radius:999px">打断 / 重说</button>
+    <button class="btn" id="callHangup" style="background:#dc2626;color:#fff;padding:12px 24px;border-radius:999px">挂断</button>
+  </div>
+  <div style="font-size:12px;color:rgba(255,255,255,.5)">说话时中间的光球会随声音大小跳动</div>
 </div>
 
 <!-- Bot Contact Context Menu -->
@@ -1781,8 +1814,52 @@ $('#btnPingTest').onclick = async () => {
   else alert(r.error || '试发失败');
 };
 
-/* ===== Fullscreen Live Voice Call (with interrupt & clear error diagnostics) ===== */
-let callActive = false, callRec = null, callGotResult = false;
+/* ===== Fullscreen Live Voice Call (with reactive voice orb & interrupt) ===== */
+let callActive = false, callRec = null, callGotResult = false, callMicStream = null, callAudioCtx = null, callRaf = 0;
+function _setOrbMode(mode){
+  const orb = $('#callOrb'), wrap = $('#callOrbWrap');
+  if (!orb) return;
+  orb.classList.remove('thinking', 'speaking');
+  if (mode === 'thinking') orb.classList.add('thinking');
+  else if (mode === 'speaking') orb.classList.add('speaking');
+  if (wrap) wrap.style.setProperty('--orb-scale', '1');
+}
+window.__onCallVolume = (level) => {
+  const wrap = $('#callOrbWrap');
+  if (!wrap || !callActive) return;
+  const lv = Math.max(0, Math.min(1, Number(level) || 0));
+  wrap.style.setProperty('--orb-scale', (1 + lv * 0.42).toFixed(3));
+};
+function _stopMicMeter(){
+  if (callRaf){ cancelAnimationFrame(callRaf); callRaf = 0; }
+  if (callMicStream){ callMicStream.getTracks().forEach(t => t.stop()); callMicStream = null; }
+  if (callAudioCtx){ try { callAudioCtx.close(); } catch(e){} callAudioCtx = null; }
+}
+async function _startMicMeter(){
+  _stopMicMeter();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+  try {
+    callMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    callAudioCtx = new AC();
+    const src = callAudioCtx.createMediaStreamSource(callMicStream);
+    const an = callAudioCtx.createAnalyser();
+    an.fftSize = 256;
+    src.connect(an);
+    const buf = new Uint8Array(an.frequencyBinCount);
+    const tick = () => {
+      if (!callActive){ _stopMicMeter(); return; }
+      an.getByteTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++){ const v = (buf[i] - 128) / 128; sum += v * v; }
+      const rms = Math.sqrt(sum / buf.length);
+      window.__onCallVolume(Math.min(1, rms * 5.2));
+      callRaf = requestAnimationFrame(tick);
+    };
+    tick();
+  } catch(e){}
+}
 function _callErrText(code){
   const map = {
     'not-allowed': '没有麦克风权限：请在浏览器地址栏左侧点锁头 → 允许麦克风',
@@ -1801,6 +1878,8 @@ async function _handleCallHeard(heard){
   if (window.MuseNative && MuseNative.stopSpeech){ try { MuseNative.stopSpeech(); } catch(err){} }
   $('#callCaption').textContent = '你：' + heard;
   $('#callState').textContent = '林泽正在思考…';
+  _setOrbMode('thinking');
+  _stopMicMeter();
   let reply = '……';
   try {
     const res = await api('/api/chat', { text: heard, conversation_id: currentCid });
@@ -1811,6 +1890,7 @@ async function _handleCallHeard(heard){
   $('#callCaption').textContent = reply;
   if (!callActive) return;
   $('#callState').textContent = '林泽正在说话…';
+  _setOrbMode('speaking');
   try {
     const hdr = { 'Content-Type': 'application/json' };
     if (TOKEN) hdr['X-Muse-Token'] = TOKEN;
@@ -1851,12 +1931,14 @@ function startCallTurn(){
   if (!callActive) return;
   if (callRec){ try { callRec.onend = null; callRec.abort(); } catch(e){} callRec = null; }
   callGotResult = false;
+  _setOrbMode('listening');
   // Prefer Android native SpeechRecognizer when running inside LinZe Android App
   if (window.MuseNative && MuseNative.startSpeech && MuseNative.hasNativeSpeech && MuseNative.hasNativeSpeech()){
     $('#callState').textContent = '正在听你说…（系统原生语音识别）';
     try { MuseNative.startSpeech(); } catch(err){ $('#callState').textContent = '无法启动系统语音识别：' + err; }
     return;
   }
+  _startMicMeter();
   const SR2 = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR2){ $('#callState').textContent = '当前浏览器不支持语音识别（请用 Chrome / Edge 或 Safari）'; return; }
   $('#callState').textContent = '正在听你说…';
@@ -1915,6 +1997,8 @@ $('#callInterrupt').onclick = () => {
 };
 $('#callHangup').onclick = () => {
   callActive = false;
+  _stopMicMeter();
+  _setOrbMode('listening');
   if (activeAudio){ activeAudio.pause(); activeAudio = null; }
   if (window.speechSynthesis) speechSynthesis.cancel();
   if (callRec) try { callRec.stop(); } catch(e){}
@@ -1922,6 +2006,17 @@ $('#callHangup').onclick = () => {
   $('#callMask').classList.remove('open');
   poll();
 };
+$('#callTextSend').onclick = () => {
+  const inp = $('#callTextInput');
+  const txt = (inp.value || '').trim();
+  if (!txt) return;
+  inp.value = '';
+  callGotResult = false;
+  _handleCallHeard(txt);
+};
+$('#callTextInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.isComposing){ e.preventDefault(); $('#callTextSend').click(); }
+});
 
 function renderIdeas(){
   $('#ideasList').innerHTML = IDEAS.map(g => `
@@ -3163,7 +3258,7 @@ function openSettingsModal(tab='general'){
         };
       } else {
         pane.innerHTML = `<div class="set-card"><h4>版本与检测更新</h4>
-          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v2.6.4</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
+          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v2.6.5</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button class="btn primary" id="verCheckBtn">检查更新</button>
             <a class="btn" id="verApk" style="display:none;text-decoration:none" target="_blank" rel="noopener">📱 下载安卓 APK</a>

@@ -279,7 +279,15 @@ public class MainActivity extends Activity {
             speechRecognizer.setRecognitionListener(new RecognitionListener() {
                 @Override public void onReadyForSpeech(Bundle params) {}
                 @Override public void onBeginningOfSpeech() {}
-                @Override public void onRmsChanged(float rmsdB) {}
+                @Override public void onRmsChanged(float rmsdB) {
+                    if (webView == null) return;
+                    // Map typical speech rmsdB (-2..12) to 0..1 for reactive voice orb
+                    float lv = Math.max(0f, Math.min(1f, (rmsdB + 2f) / 14f));
+                    final String js = "window.__onCallVolume&&window.__onCallVolume(" + lv + ")";
+                    runOnUiThread(() -> {
+                        if (webView != null) webView.evaluateJavascript(js, null);
+                    });
+                }
                 @Override public void onBufferReceived(byte[] buffer) {}
                 @Override public void onEndOfSpeech() {}
                 @Override public void onEvent(int eventType, Bundle params) {}
