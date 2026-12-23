@@ -758,28 +758,45 @@ def make_handler(agent, cfg):
                     cdir.mkdir(parents=True, exist_ok=True)
                     api_url = str(tcfg.get("api_url") or "").strip()
                     if api_url:
-                        api_key = str(tcfg.get("api_key") or "").strip()
+                        candidates = [(
+                            api_url,
+                            str(tcfg.get("api_key") or "").strip(),
+                            str(tcfg.get("ref_audio_path") or "").strip(),
+                            str(tcfg.get("prompt_text") or "").strip(),
+                            str(tcfg.get("prompt_lang") or "zh").strip(),
+                        )]
+                        fb_url = str(tcfg.get("fallback_api_url") or "").strip()
+                        if fb_url:
+                            candidates.append((fb_url, str(tcfg.get("fallback_api_key") or "").strip(), "", "", "zh"))
                         lang = str(tcfg.get("text_lang") or "zh")
-                        key = _hl.sha256(f"http|{api_url}|{lang}|{speed}|{txt}".encode("utf-8")).hexdigest()[:24]
-                        wav = cdir / f"{key}.wav"
-                        if wav.is_file() and wav.stat().st_size > 0:
-                            return self._send(200, wav.read_bytes(), "audio/wav")
-                        payload = json.dumps({"text": txt, "text_lang": lang, "speed_factor": speed}).encode("utf-8")
-                        hdrs = {"Content-Type": "application/json"}
-                        if api_key:
-                            hdrs["Authorization"] = f"Bearer {api_key}"
-                        try:
-                            req = _ur.Request(api_url, data=payload, headers=hdrs, method="POST")
-                            with _ur.urlopen(req, timeout=45) as resp:
-                                audio_bytes = resp.read()
-                                ct = resp.headers.get("Content-Type") or "audio/wav"
-                            if audio_bytes:
-                                if "wav" in ct:
-                                    wav.write_bytes(audio_bytes)
-                                return self._send(200, audio_bytes, ct)
-                        except Exception as e:
-                            if not _sh.which("mmx"):
-                                return self._send(502, {"error": f"自定义 TTS 合成失败: {str(e)[:180]}"})
+                        last_err = ""
+                        for cur_url, cur_key, ref_wav, p_text, p_lang in candidates:
+                            key = _hl.sha256(f"http|{cur_url}|{lang}|{speed}|{ref_wav}|{txt}".encode("utf-8")).hexdigest()[:24]
+                            wav = cdir / f"{key}.wav"
+                            if wav.is_file() and wav.stat().st_size > 0:
+                                return self._send(200, wav.read_bytes(), "audio/wav")
+                            body_obj = {"text": txt, "text_lang": lang, "speed_factor": speed}
+                            if ref_wav:
+                                body_obj["ref_audio_path"] = ref_wav
+                                body_obj["prompt_text"] = p_text
+                                body_obj["prompt_lang"] = p_lang
+                            payload = json.dumps(body_obj).encode("utf-8")
+                            hdrs = {"Content-Type": "application/json"}
+                            if cur_key:
+                                hdrs["Authorization"] = f"Bearer {cur_key}"
+                            try:
+                                req = _ur.Request(cur_url, data=payload, headers=hdrs, method="POST")
+                                with _ur.urlopen(req, timeout=60) as resp:
+                                    audio_bytes = resp.read()
+                                    ct = resp.headers.get("Content-Type") or "audio/wav"
+                                if audio_bytes:
+                                    if "wav" in ct:
+                                        wav.write_bytes(audio_bytes)
+                                    return self._send(200, audio_bytes, ct)
+                            except Exception as e:
+                                last_err = str(e)[:180]
+                        if not _sh.which("mmx"):
+                            return self._send(502, {"error": f"自定义 TTS 合成失败: {last_err}"})
                     if not _sh.which("mmx"):
                         return self._send(503, {"error": "本机未找到 mmx，且未配置自定义 TTS 接口"})
                     voice = str(body.get("voice") or tcfg.get("voice") or "junlang_nanyou")
