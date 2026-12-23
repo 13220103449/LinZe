@@ -176,7 +176,7 @@ def login_with_password(store, username: str, password: str, ip: str = "") -> di
     acc = get_account(store)
     if not (acc.get("username") and acc.get("password_hash")):
         return {"ok": False, "error": "尚未设置账号密码，请先用「令牌登录」进入设置页创建"}
-    u_ok = hmac.compare_digest((username or "").strip(), acc["username"])
+    u_ok = hmac.compare_digest((username or "").strip().encode("utf-8"), acc["username"].encode("utf-8"))
     p_ok = verify_password(password or "", acc["password_hash"])
     if not (u_ok and p_ok):
         _record_fail(ip)
@@ -188,7 +188,7 @@ def login_with_password(store, username: str, password: str, ip: str = "") -> di
 def login_with_token(store, given: str, server_token: str, ip: str = "") -> dict:
     if not _check_fail_limit(ip):
         return {"ok": False, "error": "尝试次数过多，请 5 分钟后再试"}
-    if not server_token or not secrets.compare_digest((given or "").strip(), server_token):
+    if not server_token or not secrets.compare_digest((given or "").strip().encode("utf-8"), server_token.encode("utf-8")):
         _record_fail(ip)
         return {"ok": False, "error": "访问令牌错误"}
     _clear_fails(ip)
@@ -204,7 +204,7 @@ def request_email_code(store, cfg: dict, email: str, ip: str = "") -> dict:
     acc = get_account(store)
     em_cfg = (cfg or {}).get("email") or {}
     allowed = (acc.get("email") or em_cfg.get("to_email") or "").strip().lower()
-    if not allowed or not hmac.compare_digest(email, allowed):
+    if not allowed or not hmac.compare_digest(email.encode("utf-8"), allowed.encode("utf-8")):
         # Generic response prevents email enumeration while still blocking unauthorized emails
         return {"ok": True, "message": "如果该邮箱已绑定，验证码已发送（10 分钟内有效）"}
     now_ts = time.time()

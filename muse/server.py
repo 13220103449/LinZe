@@ -160,7 +160,7 @@ def make_handler(agent, cfg):
                 return True
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             got = self.headers.get("X-Muse-Token") or (q.get("token") or [""])[0]
-            if got and secrets.compare_digest(got, token):
+            if got and secrets.compare_digest(got.encode("utf-8"), token.encode("utf-8")):
                 return True
             sid = self._cookie("linze_session")
             if sid:
@@ -243,11 +243,11 @@ def make_handler(agent, cfg):
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "2.6.6"})
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.1.0"})
             if path == "/api/version":
                 import time as _t
                 import urllib.request as _ur
-                cur = "2.6.6"
+                cur = "3.1.0"
                 now_ts = _t.time()
                 cache = getattr(make_handler, "_ver_cache", None)
                 force = "force" in q

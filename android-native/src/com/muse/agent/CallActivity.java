@@ -162,7 +162,9 @@ public class CallActivity extends Activity {
             return;
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            stateTv.setText("这台手机未安装系统语音识别引擎，请用上方文字框输入");
+            stateTv.setText("未检测到系统语音识别引擎\n（点下方「打断 / 重说」查看开启/安装指引，或用下方文字框输入）");
+            stateTv.setOnClickListener(v -> showSpeechGuide());
+            showSpeechGuide();
             return;
         }
         stopListen();
@@ -272,6 +274,22 @@ public class CallActivity extends Activity {
             }
         } catch (Exception ignored) {}
         runOnUiThread(() -> { busyTurn = false; if (active) handler.postDelayed(this::startListen, 1000); });
+    }
+
+    private void showSpeechGuide() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("如何开启手机语音识别")
+                .setMessage("Android 11+ 部分精简/国产系统需要启用或安装一次语音识别引擎：\n\n"
+                        + "1. 小米 / HyperOS：设置 → 更多设置 → 语言与输入法 → 语音识别引擎，选「小米语音 / 讯飞 / Google」；\n"
+                        + "2. 若列表为空：在应用商店搜索安装「讯飞语记」或「Speech Services by Google」；\n"
+                        + "3. 回到本页面点「打断 / 重说」即可实时说话。\n\n"
+                        + "（也可以直接用下方文字框给林泽发话，同样会有语音回复！）")
+                .setPositiveButton("打开系统输入设置", (d, w) -> {
+                    try { startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)); }
+                    catch (Exception ignored) { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
+                })
+                .setNegativeButton("知道了", null)
+                .show();
     }
 
     @Override
