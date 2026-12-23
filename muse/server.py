@@ -156,18 +156,33 @@ def make_handler(agent, cfg):
             return ("Set-Cookie", f"linze_session={sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}")
 
         def _authed(self) -> bool:
-            if not token:
-                return True
+            from .auth import get_account, verify_session
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             got = self.headers.get("X-Muse-Token") or (q.get("token") or [""])[0]
-            if got and secrets.compare_digest(got.encode("utf-8"), token.encode("utf-8")):
+            if token and got and secrets.compare_digest(got.encode("utf-8"), token.encode("utf-8")):
                 return True
             sid = self._cookie("linze_session")
-            if sid:
-                from .auth import verify_session
-                if verify_session(store, sid):
-                    return True
-            return False
+            if sid and verify_session(store, sid):
+                return True
+            # Require auth whenever EITHER access_token OR username/password account is configured!
+            acc = get_account(store) or {}
+            if token or (acc.get("username") and acc.get("password_hash")):
+                return False
+            return True
+
+        def _same_origin(self) -> bool:
+            """Block cross-origin CSRF writes unless caller presents explicit X-Muse-Token header."""
+            if self.headers.get("X-Muse-Token"):
+                return True
+            origin = (self.headers.get("Origin") or "").strip()
+            if not origin:
+                return True
+            try:
+                o_host = (urllib.parse.urlparse(origin).netloc or "").lower()
+            except Exception:
+                return False
+            host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").strip().lower()
+            return bool(o_host and host and o_host == host)
 
         def _qint(self, q: dict, name: str, default: int = 0) -> int:
             try:
@@ -243,11 +258,11 @@ def make_handler(agent, cfg):
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.3.0"})
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.4.0"})
             if path == "/api/version":
                 import time as _t
                 import urllib.request as _ur
-                cur = "3.3.0"
+                cur = "3.4.0"
                 now_ts = _t.time()
                 cache = getattr(make_handler, "_ver_cache", None)
                 force = "force" in q
@@ -291,6 +306,8 @@ def make_handler(agent, cfg):
                 return self._send(200, st)
             if not path.startswith("/api/"):
                 return self._send(404, {"error": "not found"})
+            if not self._same_origin():
+                return self._send(403, {"error": "拒绝跨站请求（CSRF 防护）"})
             if not self._authed():
                 return self._send(401, {"error": "需要访问令牌"})
             if path == "/api/state":
@@ -650,6 +667,8 @@ def make_handler(agent, cfg):
                     return self._send(401, res)
                 sid = res.pop("session")
                 return self._send(200, res, extra_headers=[self._session_cookie_header(sid)])
+            if not self._same_origin():
+                return self._send(403, {"error": "拒绝跨站请求（CSRF 防护）"})
             if not self._authed():
                 return self._send(401, {"error": "需要访问令牌"})
             try:
@@ -672,6 +691,17 @@ def make_handler(agent, cfg):
                     cmd = agent.handle_command(text)
                     if cmd is not None:
                         return self._send(200, {"command": True, "reply": cmd})
+                    # Allow 0-token local rules (time, quick remember/recall, briefing) EVEN with no LLM configured!
+                    if (cfg.get("routing") or {}).get("local_zero_token", True):
+                        from .router import local_reply
+                        lr = local_reply(text, store, cfg)
+                        if lr is not None:
+                            cid = int(body.get("conversation_id") or 1)
+                            uid = store.add_message("user", text, conversation_id=cid)
+                            store.log_llm_usage("local-0token", "local", "rule", 0, True)
+                            mid = store.add_message("assistant", lr["reply"], meta={"tier": "local-0token"}, conversation_id=cid)
+                            return self._send(200, {"reply": lr["reply"], "message_id": mid, "user_message_id": uid,
+                                                    "tools": [], "pending": [], "tier": "local-0token"})
                     if not (llm_ready(cfg) or getattr(agent, "_force_ready", False)):
                         return self._send(200, {"error": "还没配置模型：编辑 config.json 里的 llm.base_url / api_key / model 后重启。"})
                     return self._send(200, agent.chat(text, conversation_id=int(body.get("conversation_id") or 1)))

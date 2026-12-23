@@ -95,13 +95,20 @@ class Agent:
         if type(self.llm).__name__ == "ScriptedLLM" and not is_private:
             return self.llm
         if is_private:
-            # Strict local-first privacy routing: NEVER send to cloud LLM!
+            # Strict loopback-only privacy routing: NEVER send private bot data to a cloud URL!
+            import urllib.parse as _up
             local_url = PROVIDER_PRESETS["ollama"]["base_url"]
-            target_url = local_url
-            if bprov == "ollama" or (self.cfg.get("llm", {}).get("base_url") or "").startswith(("http://127.0.0.1", "http://localhost")):
-                target_url = (self.cfg.get("llm", {}).get("base_url") or local_url)
+            cfg_url = (self.cfg.get("llm", {}).get("base_url") or "").strip()
+            def _is_loopback(u: str) -> bool:
+                try:
+                    host = (_up.urlparse(u).hostname or "").lower()
+                    return host in ("127.0.0.1", "localhost", "::1")
+                except Exception:
+                    return False
+            target_url = cfg_url if (cfg_url and _is_loopback(cfg_url)) else local_url
+            if not _is_loopback(target_url):
+                raise LLMError("隐私安全拦截：私密模式 Bot 严禁连接非本机地址。")
             if type(self.llm).__name__ == "ScriptedLLM":
-                # Raise if caller wants strict guard verified, or use a marker error
                 raise LLMError("此 Bot 已开启「私密模式（仅本机模型）」，已阻止发送到云端大模型。请先启动本机 Ollama（127.0.0.1:11434）后再试。")
             return make_llm({
                 "provider": "openai",
@@ -343,7 +350,12 @@ class Agent:
                     out = {"ok": False, "result": f"参数不是合法 JSON: {e}", "pending_id": None}
                     args = {}
                 else:
-                    out = self.tools.execute(name, args)
+                    if tool_whitelist is not None and name not in tool_whitelist:
+                        out = {"ok": False, "result": f"权限拒绝：当前角色（{caller}）无权调用工具 `{name}`", "pending_id": None}
+                    elif caller != "linze" and name in SUPERVISOR_TOOLS:
+                        out = {"ok": False, "result": f"权限拒绝：员工 Bot 不能调用主管工具 `{name}`", "pending_id": None}
+                    else:
+                        out = self.tools.execute(name, args)
                 used.append({"tool": name, "args": args, "ok": out["ok"], "pending_id": out.get("pending_id"),
                              "result": out["result"][:500]})
                 messages.append({"role": "tool", "tool_call_id": tc["id"], "content": out["result"][:12000]})

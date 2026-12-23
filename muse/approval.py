@@ -26,10 +26,10 @@ MODE_LABELS = {
 
 _READONLY_CMDS = {
     "ls", "pwd", "whoami", "id", "date", "uname", "hostname", "sw_vers",
-    "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "awk",
-    "sort", "uniq", "cut", "tr", "stat", "file", "du", "df", "ps", "top",
+    "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg",
+    "sort", "uniq", "cut", "tr", "stat", "file", "du", "df", "ps",
     "which", "whereis", "echo", "printf", "basename", "dirname", "realpath",
-    "readlink", "md5", "shasum", "tree", "env", "printenv", "cal", "uptime",
+    "readlink", "md5", "shasum", "tree", "cal", "uptime",
 }
 _READONLY_SUBCMDS = {
     "git": {"status", "log", "diff", "show", "branch", "tag", "remote", "rev-parse"},
@@ -107,13 +107,30 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
         if not toks:
             return False, "空子命令"
         prog = Path(toks[0]).name
+        args = toks[1:]
+        # Block write/exec flags across read-only commands (e.g. sort -o out.txt, git diff --output=x, git -c)
+        if prog in ("sort", "git", "uniq", "grep", "egrep", "fgrep", "rg"):
+            for a in args:
+                if a in ("-o", "--output", "-T", "--temporary-directory", "--compress-program", "--files0-from", "--exec-path") \
+                        or a.startswith(("--output=", "--compress-program=", "--files0-from=", "--temporary-directory=", "--exec-path=")):
+                    return False, f"{prog} 含写入/输出/执行参数"
+                if prog == "git" and (a == "-c" or a.startswith("-c")):
+                    return False, "git -c 可能执行任意命令"
+                if prog == "sort" and a.startswith("-o"):
+                    return False, "sort 含 -o 输出参数"
+        if prog == "sort":
+            # Guard combined short flags like -ro / -no / -uo
+            if any(a.startswith("-") and not a.startswith("--") and ("o" in a[1:] or "T" in a[1:]) for a in args):
+                return False, "sort 含 -o/-T 输出参数"
+        if prog == "uniq":
+            # uniq INFILE OUTFILE writes to the 2nd positional argument
+            pos = [a for a in args if not a.startswith("-")]
+            if len(pos) >= 2:
+                return False, "uniq 含输出文件参数"
         if prog == "find":
-            if any(t in ("-delete", "-exec", "-execdir", "-ok", "-okdir") for t in toks[1:]):
+            bad_find = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls", "-fprint0")
+            if any(t in bad_find for t in args):
                 return False, "find 含写/执行参数"
-            continue
-        if prog == "awk":
-            if "system(" in st:
-                return False, "awk 含 system()"
             continue
         if prog in _READONLY_SUBCMDS:
             allowed_sub = _READONLY_SUBCMDS[prog]
