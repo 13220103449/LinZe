@@ -17,7 +17,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.text.InputType;
+import java.util.ArrayList;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.BufferedReader;
@@ -61,6 +65,8 @@ public class MainActivity extends Activity {
     private final Handler pollHandler = new Handler(Looper.getMainLooper());
     private boolean polling = false;
     private boolean reconnecting = false;
+    private SpeechRecognizer speechRecognizer;
+    private static final int REQ_RECORD_AUDIO = 1003;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -222,10 +228,97 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void emitSpeech(String text, boolean isFinal, String error) {
+        if (webView == null) return;
+        final String js = "window.__onNativeSpeech&&window.__onNativeSpeech("
+                + JSONObject.quote(text == null ? "" : text) + ","
+                + (isFinal ? "true" : "false") + ","
+                + JSONObject.quote(error == null ? "" : error) + ")";
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(js, null);
+        });
+    }
+
+    private void startNativeSpeech() {
+        runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT >= 23
+                    && checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, REQ_RECORD_AUDIO);
+                emitSpeech("", false, "需要麦克风权限，请在弹窗点击「允许」后重试");
+                return;
+            }
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                emitSpeech("", false, "本机未找到系统语音识别服务");
+                return;
+            }
+            stopNativeSpeech();
+            speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle params) {}
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float rmsdB) {}
+                @Override public void onBufferReceived(byte[] buffer) {}
+                @Override public void onEndOfSpeech() {}
+                @Override public void onEvent(int eventType, Bundle params) {}
+
+                @Override
+                public void onError(int error) {
+                    String msg;
+                    switch (error) {
+                        case SpeechRecognizer.ERROR_AUDIO: msg = "录音设备异常"; break;
+                        case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: msg = "缺少麦克风权限"; break;
+                        case SpeechRecognizer.ERROR_NETWORK:
+                        case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: msg = "系统语音识别网络超时"; break;
+                        case SpeechRecognizer.ERROR_NO_MATCH:
+                        case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: msg = "no-speech"; break;
+                        default: msg = "语音识别错误(" + error + ")"; break;
+                    }
+                    emitSpeech("", false, msg);
+                }
+
+                @Override
+                public void onPartialResults(Bundle partialResults) {
+                    ArrayList<String> list = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (list != null && !list.isEmpty() && !list.get(0).trim().isEmpty()) {
+                        emitSpeech(list.get(0).trim(), false, "");
+                    }
+                }
+
+                @Override
+                public void onResults(Bundle results) {
+                    ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (list != null && !list.isEmpty() && !list.get(0).trim().isEmpty()) {
+                        emitSpeech(list.get(0).trim(), true, "");
+                    } else {
+                        emitSpeech("", false, "no-speech");
+                    }
+                }
+            });
+            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN");
+            intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            speechRecognizer.startListening(intent);
+        });
+    }
+
+    private void stopNativeSpeech() {
+        runOnUiThread(() -> {
+            if (speechRecognizer != null) {
+                try { speechRecognizer.stopListening(); } catch (Exception ignored) {}
+                try { speechRecognizer.cancel(); } catch (Exception ignored) {}
+                try { speechRecognizer.destroy(); } catch (Exception ignored) {}
+                speechRecognizer = null;
+            }
+        });
+    }
+
     @Override
     protected void onDestroy() {
         polling = false;
         pollHandler.removeCallbacksAndMessages(null);
+        stopNativeSpeech();
         super.onDestroy();
     }
 
@@ -391,6 +484,25 @@ public class MainActivity extends Activity {
                 public void openServerSetup() {
                     runOnUiThread(() -> showSetup(false));
                 }
+
+                @JavascriptInterface
+                public boolean hasNativeSpeech() {
+                    try {
+                        return SpeechRecognizer.isRecognitionAvailable(MainActivity.this);
+                    } catch (Exception e) {
+                        return false;
+                    }
+                }
+
+                @JavascriptInterface
+                public void startSpeech() {
+                    startNativeSpeech();
+                }
+
+                @JavascriptInterface
+                public void stopSpeech() {
+                    stopNativeSpeech();
+                }
             }, "MuseNative");
 
             webView.setWebViewClient(new WebViewClient() {
@@ -473,7 +585,7 @@ public class MainActivity extends Activity {
                                 webView.goBack();
                             } else {
                                 new AlertDialog.Builder(this)
-                                        .setTitle("Muse")
+                                        .setTitle("林泽")
                                         .setItems(new String[]{"切换服务器地址", "刷新页面", "退出应用"}, (d, which) -> {
                                             if (which == 0) showSetup(false);
                                             else if (which == 1) webView.reload();
