@@ -767,7 +767,13 @@ def make_handler(agent, cfg):
                         )]
                         fb_url = str(tcfg.get("fallback_api_url") or "").strip()
                         if fb_url:
-                            candidates.append((fb_url, str(tcfg.get("fallback_api_key") or "").strip(), "", "", "zh"))
+                            candidates.append((
+                                fb_url,
+                                str(tcfg.get("fallback_api_key") or "").strip(),
+                                str(tcfg.get("fallback_ref_audio_path") or "").strip(),
+                                str(tcfg.get("fallback_prompt_text") or "").strip(),
+                                str(tcfg.get("fallback_prompt_lang") or "zh").strip(),
+                            ))
                         lang = str(tcfg.get("text_lang") or "zh")
                         last_err = ""
                         for cur_url, cur_key, ref_wav, p_text, p_lang in candidates:
