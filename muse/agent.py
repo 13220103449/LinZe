@@ -250,7 +250,7 @@ class Agent:
         else:
             lines.append("（还没有。慢慢了解他，遇到值得长期记住的再记。）")
 
-        summary = self.store.get_setting("summary", {}) or {}
+        summary = self.store.get_setting(self._summary_key(int(getattr(self, "_active_cid", 1) or 1)), {}) or {}
         if summary.get("text"):
             lines += ["", "### 更早聊天的摘要（原文已不在上下文里）", summary["text"]]
 
@@ -313,17 +313,27 @@ class Agent:
                   "- 消息里以「" + EVENT_PREFIX.strip() + "」开头的是系统通知，不是哥说的，回复时别把它当成哥的话。"]
         return "\n".join(lines)
 
+    def _summary_key(self, conversation_id: int = 1) -> str:
+        cid = int(conversation_id or 1)
+        return "summary" if cid == 1 else f"summary_cid_{cid}"
+
     def history_messages(self, conversation_id: int = 1) -> list[dict]:
-        summary = self.store.get_setting("summary", {}) or {}
-        upto = summary.get("upto", 0) if int(conversation_id) == 1 else 0
+        cid = int(conversation_id or 1)
+        summary = self.store.get_setting(self._summary_key(cid), {}) or {}
+        upto = summary.get("upto", 0)
+        max_per_msg = int(self.cfg.get("max_history_chars_per_msg", 3000))
         rows = self.store.recent_messages(self.cfg.get("history_messages", 40), after_id=upto,
-                                          conversation_id=int(conversation_id))
+                                          conversation_id=cid)
         out = []
-        for r in rows:
+        for idx, r in enumerate(rows):
+            is_latest = (idx == len(rows) - 1)
+            txt = r["content"]
+            if not is_latest and len(txt) > max_per_msg:
+                txt = txt[:max_per_msg] + f"\n…（已折叠 {len(r['content']) - max_per_msg} 字以节省 Token，原文已存数据库）"
             if r["role"] == "event":
-                out.append({"role": "user", "content": EVENT_PREFIX + r["content"]})
-            elif r["role"] in ("user", "assistant") and r["content"].strip():
-                out.append({"role": r["role"], "content": r["content"]})
+                out.append({"role": "user", "content": EVENT_PREFIX + txt})
+            elif r["role"] in ("user", "assistant") and txt.strip():
+                out.append({"role": r["role"], "content": txt})
         return out
 
     # -------------------------------------------------------------- loop
@@ -450,8 +460,7 @@ class Agent:
                 reply = "……刚脑子卡了一下，哥你再说一遍？" if not used else "弄好了，你看一下。"
             meta = {"tools": used} if used else {}
             mid = self.store.add_message("assistant", reply, meta=meta, conversation_id=cid)
-        if cid == 1:
-            self._maybe_summarize()
+        self._maybe_summarize(conversation_id=cid)
         return {"reply": reply, "message_id": mid, "user_message_id": uid, "tools": used,
                 "pending": [u for u in used if u.get("pending_id")]}
 
@@ -495,20 +504,58 @@ class Agent:
             mid = self.store.add_message("assistant", reply, proactive=True, meta={"kind": kind})
             return {"message_id": mid, "reply": reply}
 
-    # ---------------------------------------------------------- summary
-    def _maybe_summarize(self, sync: bool = False):
+    # ---------------------------------------------------------- summary & compaction
+    def compact_conversation(self, conversation_id: int = 1, keep_recent: int = 10) -> dict:
+        """Manually compress older messages of any conversation into a rolling summary to save tokens."""
+        cid = int(conversation_id or 1)
+        keep_recent = max(2, min(40, int(keep_recent or 10)))
+        key = self._summary_key(cid)
+        summary = self.store.get_setting(key, {}) or {}
+        upto = int(summary.get("upto") or 0)
+        recent = self.store.recent_messages(keep_recent, after_id=upto, conversation_id=cid)
+        if len(recent) < keep_recent:
+            return {"ok": False, "error": f"当前未归档消息不足 {keep_recent + 1} 条，暂不需要压缩"}
+        cut = recent[0]["id"] - 1
+        old = self.store.messages_between(upto, cut, conversation_id=cid)
+        if not old:
+            return {"ok": False, "error": "没有需要压缩归档的更早消息"}
+        convo = "\n".join(
+            f"[{m['created_at'][:16]}] " + ({"user": "哥", "assistant": "我", "event": "系统"}[m["role"]])
+            + f": {m['content'][:400]}" for m in old
+        )
+        prompt = [
+            {"role": "system", "content": "你负责把聊天记录压缩成精炼摘要，第一人称「我」是林泽，「哥」是用户。保留关键事实、决定、日期、未完成事项。"},
+            {"role": "user", "content": (
+                "已有摘要：\n" + (summary.get("text") or "（无）") + "\n\n新增聊天：\n" + convo +
+                "\n\n请合并成一份新的摘要（不超过 400 字）。只输出摘要正文。")},
+        ]
+        res = self.aux_llm.chat(prompt, temperature=0.3, max_tokens=800)
+        text = clean_content(res.get("content"))
+        if not text:
+            return {"ok": False, "error": "模型未生成有效摘要"}
+        self.store.set_setting(key, {
+            "text": text,
+            "upto": cut,
+            "archived_count": int(summary.get("archived_count") or 0) + len(old),
+            "updated_at": datetime.now().isoformat(),
+        })
+        return {"ok": True, "conversation_id": cid, "compressed": len(old), "summary": text, "upto": cut}
+
+    def _maybe_summarize(self, sync: bool = False, conversation_id: int = 1):
+        cid = int(conversation_id or 1)
         window = int(self.cfg.get("history_messages", 40))
-        summary = self.store.get_setting("summary", {}) or {}
-        upto = summary.get("upto", 0)
-        if self.store.count_messages_after(upto) <= window + 20 or self._summarizing:
+        key = self._summary_key(cid)
+        summary = self.store.get_setting(key, {}) or {}
+        upto = int(summary.get("upto") or 0)
+        if self.store.count_messages_after(upto, conversation_id=cid) <= window + 20 or self._summarizing:
             return
         self._summarizing = True
 
         def work():
             try:
-                recent = self.store.recent_messages(window, after_id=upto)
+                recent = self.store.recent_messages(window, after_id=upto, conversation_id=cid)
                 cut = recent[0]["id"] - 1 if recent else upto
-                old = self.store.messages_between(upto, cut)
+                old = self.store.messages_between(upto, cut, conversation_id=cid)
                 if not old:
                     return
                 convo = "\n".join(
@@ -524,8 +571,12 @@ class Agent:
                 res = self.aux_llm.chat(prompt, temperature=0.3, max_tokens=800)
                 text = clean_content(res.get("content"))
                 if text:
-                    self.store.set_setting("summary", {"text": text, "upto": cut,
-                                                       "updated_at": datetime.now().isoformat()})
+                    self.store.set_setting(key, {
+                        "text": text,
+                        "upto": cut,
+                        "archived_count": int(summary.get("archived_count") or 0) + len(old),
+                        "updated_at": datetime.now().isoformat(),
+                    })
             except Exception:  # noqa: BLE001 - best effort
                 pass
             finally:
@@ -544,8 +595,15 @@ class Agent:
         parts = text.split()
         cmd, args = parts[0].lower(), parts[1:]
         if cmd == "/help":
-            return ("/memories [类别]  查看记忆\n/forget <id>  删除记忆\n/pending  待授权操作\n"
+            return ("/compact [保留条数]  压缩归档当前会话省 Token\n/jobs  后台任务队列\n"
+                    "/memories [类别]  查看记忆\n/forget <id>  删除记忆\n/pending  待授权操作\n"
                     "/approve <id>  允许   /reject <id>  拒绝\n/reminders  提醒列表\n/companion  主动陪伴设置\n/quit 退出(CLI)")
+        if cmd == "/compact":
+            keep = int(args[0]) if args and args[0].isdigit() else 10
+            r = self.compact_conversation(int(getattr(self, "_active_cid", 1) or 1), keep_recent=keep)
+            return (f"✅ 已归档压缩 {r['compressed']} 条更早消息：\n{r['summary']}" if r.get("ok") else r.get("error", "暂不需要压缩"))
+        if cmd == "/jobs":
+            return self.tools.execute("list_jobs", {})["result"]
         if cmd == "/memories":
             mems = self.store.list_memories(args[0] if args else None)
             return "\n".join(f"#{m['id']} [{m['category']}] {m['content']}" for m in mems) or "还没有记忆。"

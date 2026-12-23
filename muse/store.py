@@ -250,7 +250,11 @@ class Store:
                 (after_id, int(conversation_id)))]
         return [self._msg(r) for r in self._all("SELECT * FROM messages WHERE id > ? ORDER BY id", (after_id,))]
 
-    def messages_between(self, after_id: int, upto_id: int) -> list[dict]:
+    def messages_between(self, after_id: int, upto_id: int, conversation_id: int | None = None) -> list[dict]:
+        if conversation_id is not None:
+            return [self._msg(r) for r in self._all(
+                "SELECT * FROM messages WHERE id > ? AND id <= ? AND COALESCE(conversation_id,1) = ? ORDER BY id",
+                (after_id, upto_id, int(conversation_id)))]
         return [self._msg(r) for r in self._all(
             "SELECT * FROM messages WHERE id > ? AND id <= ? ORDER BY id", (after_id, upto_id))]
 
@@ -261,7 +265,11 @@ class Store:
             r = self._one("SELECT * FROM messages WHERE role != 'event' ORDER BY id DESC LIMIT 1")
         return self._msg(r) if r else None
 
-    def count_messages_after(self, after_id: int) -> int:
+    def count_messages_after(self, after_id: int, conversation_id: int | None = None) -> int:
+        if conversation_id is not None:
+            return self._one(
+                "SELECT COUNT(*) AS n FROM messages WHERE id > ? AND COALESCE(conversation_id,1) = ?",
+                (after_id, int(conversation_id)))["n"]
         return self._one("SELECT COUNT(*) AS n FROM messages WHERE id > ?", (after_id,))["n"]
 
     def proactive_count_on(self, day: str) -> int:

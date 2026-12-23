@@ -1,0 +1,169 @@
+"""Modular route handlers extracted from server.py (jobs, approval, compaction, handover, vault)."""
+from __future__ import annotations
+
+import base64
+import json
+
+
+def _qint(q: dict, name: str, default: int = 0) -> int:
+    try:
+        raw = (q.get(name) or [str(default)])[0]
+        return int(raw) if raw != "" else default
+    except (ValueError, TypeError):
+        return default
+
+
+def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, dict] | None:
+    """Return (http_code, payload) if path belongs to ops routes, else None."""
+    if path == "/api/jobs":
+        from .jobs import list_jobs, queue_stats
+        status = (q.get("status") or [""])[0]
+        limit = max(1, min(200, _qint(q, "limit", 40)))
+        return 200, {"ok": True, "stats": queue_stats(store), "jobs": list_jobs(store, status, limit)}
+    if path == "/api/jobs/get":
+        from .jobs import get_job
+        j = get_job(store, _qint(q, "id", 0))
+        return (200, {"ok": True, "job": j}) if j else (404, {"ok": False, "error": "任务不存在"})
+    if path == "/api/approval":
+        from .approval import MODE_LABELS, get_logs, get_policy
+        mode = get_policy(store)
+        return 200, {
+            "ok": True,
+            "mode": mode,
+            "label": MODE_LABELS.get(mode, mode),
+            "modes": [{"id": k, "label": v} for k, v in MODE_LABELS.items()],
+            "logs": get_logs(store, 30),
+        }
+    if path == "/api/handover":
+        from .handover import list_handovers
+        return 200, {"handovers": list_handovers(store)}
+    if path == "/api/vault":
+        from .vault import list_items
+        return 200, {"items": list_items(store)}
+    return None
+
+
+def handle_ops_post(path: str, body: dict, cfg: dict, store, agent) -> tuple[int, dict] | None:
+    """Return (http_code, payload) if path belongs to ops POST routes, else None."""
+    if path == "/api/jobs/enqueue":
+        from .jobs import enqueue, queue_stats
+        kind = str(body.get("kind") or "bot_task").strip()
+        cid = int(body.get("conversation_id") or 1)
+        if kind == "bot_task":
+            ref = body.get("bot_id") if body.get("bot_id") is not None else body.get("bot_name")
+            if isinstance(ref, (int, float)) or (isinstance(ref, str) and ref.isdigit()):
+                b = store.get_bot(int(ref))
+            else:
+                b = store.get_bot_by_name(str(ref or ""))
+            if not b:
+                return 404, {"ok": False, "error": "目标 Bot 不存在"}
+            task = str(body.get("task") or "").strip()
+            if not task:
+                return 400, {"ok": False, "error": "任务不能为空"}
+            job = enqueue(
+                store, "bot_task", str(body.get("title") or task[:80]),
+                {"bot_name": b["name"], "task": task, "context": str(body.get("context") or "")},
+                conversation_id=cid, bot_id=b["id"], bot_name=b["name"],
+            )
+        elif kind == "handover":
+            aid = str(body.get("agent_id") or "").strip().lower()
+            if not aid:
+                return 400, {"ok": False, "error": "缺少 agent_id"}
+            job = enqueue(
+                store, "handover", f"交接本机 Agent：{aid}",
+                {"agent_id": aid}, conversation_id=cid, bot_name=aid,
+            )
+        else:
+            return 400, {"ok": False, "error": f"不支持的任务类型：{kind}"}
+        jw = getattr(agent, "job_worker", None)
+        if jw is not None:
+            jw.wake()
+        return 200, {"ok": True, "job": job, "stats": queue_stats(store)}
+    if path == "/api/jobs/cancel":
+        from .jobs import cancel_job, queue_stats
+        res = cancel_job(store, int(body["id"]))
+        return (200 if res.get("ok") else 400), {**res, "stats": queue_stats(store)}
+    if path == "/api/jobs/retry":
+        from .jobs import queue_stats, retry_job
+        res = retry_job(store, int(body["id"]))
+        jw = getattr(agent, "job_worker", None)
+        if res.get("ok") and jw is not None:
+            jw.wake()
+        return (200 if res.get("ok") else 400), {**res, "stats": queue_stats(store)}
+    if path == "/api/approval/set":
+        from .approval import set_policy
+        res = set_policy(store, str(body.get("mode") or ""))
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/conversations/compact":
+        cid = int(body.get("conversation_id") or body.get("id") or 1)
+        keep = int(body.get("keep_recent") or 10)
+        res = agent.compact_conversation(cid, keep_recent=keep)
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/handover/scan":
+        from .handover import scan_and_register
+        return 200, {"ok": True, "handovers": scan_and_register(store)}
+    if path == "/api/handover/status":
+        from .handover import list_handovers, set_handover_status
+        ok = set_handover_status(store, str(body.get("agent_id") or ""), str(body.get("status") or ""))
+        return (200 if ok else 400), {"ok": ok, "handovers": list_handovers(store)}
+    if path == "/api/handover/digest":
+        from .handover import run_handover_digest
+        res = run_handover_digest(store, str(body.get("agent_id") or ""))
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/handover/assign":
+        from .handover import assign_handover_to_bot, auto_assign_handover
+        aid = str(body.get("agent_id") or "")
+        if body.get("auto"):
+            res = auto_assign_handover(store, aid)
+        else:
+            bid = int(body["bot_id"]) if body.get("bot_id") else None
+            res = assign_handover_to_bot(store, aid, bid, str(body.get("new_bot_name") or ""))
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/import/preview":
+        from .importer import preview_import, preview_import_zip
+        try:
+            fname = str(body.get("filename") or "")
+            if body.get("content_b64"):
+                raw = base64.b64decode(body["content_b64"])
+                return 200, preview_import_zip(raw, fname)
+            return 200, preview_import(str(body.get("content") or ""), fname)
+        except (ValueError, json.JSONDecodeError) as e:
+            return 400, {"error": f"解析失败：{e}"}
+    if path == "/api/import/commit":
+        from .importer import commit_import, commit_import_zip
+        try:
+            fname = str(body.get("filename") or "")
+            save_m = bool(body.get("save_memories", True))
+            t_bid = int(body["target_bot_id"]) if body.get("target_bot_id") else None
+            new_b = str(body.get("create_bot_name") or "").strip()
+            auto_a = bool(body.get("auto_assign", True))
+            if body.get("content_b64"):
+                raw = base64.b64decode(body["content_b64"])
+                return 200, commit_import_zip(store, raw, fname, save_m, t_bid, new_b, auto_a)
+            return 200, commit_import(
+                store, str(body.get("content") or ""), fname, save_m, t_bid, new_b, auto_a)
+        except (ValueError, json.JSONDecodeError) as e:
+            return 400, {"error": f"导入失败：{e}"}
+    if path == "/api/vault/add":
+        from .vault import add_item, list_items
+        res = add_item(store, cfg["data_dir"], str(body.get("name") or ""),
+                       str(body.get("secret") or ""), str(body.get("category") or "password"),
+                       str(body.get("username") or ""), str(body.get("note") or ""))
+        if not res.get("ok"):
+            return 400, res
+        if body.get("notify_chat"):
+            uname = f"，账号：{res['username']}" if res.get("username") else ""
+            store.add_message(
+                "assistant",
+                f"🔒 已安全存入凭据保险箱：「{res['name']}」{uname}（密码/密钥已加密保存，未进入对话记录或大模型）",
+                conversation_id=int(body.get("conversation_id") or 1),
+            )
+        return 200, {**res, "items": list_items(store)}
+    if path == "/api/vault/reveal":
+        from .vault import reveal_item
+        res = reveal_item(store, cfg["data_dir"], int(body["id"]))
+        return (200 if res.get("ok") else 404), res
+    if path == "/api/vault/delete":
+        from .vault import delete_item, list_items
+        return 200, {"ok": delete_item(store, int(body["id"])), "items": list_items(store)}
+    return None

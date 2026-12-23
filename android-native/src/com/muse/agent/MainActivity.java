@@ -450,8 +450,12 @@ public class MainActivity extends Activity {
                 });
         addAppCard(grid, IconView.Kind.CHAT, UiKit.TEAL_SOFT, UiKit.TEAL,
                 "会话列表", "切换或新建对话", v -> showConversationSheet());
+        addAppCard(grid, IconView.Kind.CALENDAR, Color.parseColor("#E0F2FE"), Color.parseColor("#0284C7"),
+                "后台任务", "队列、取消与重试", v -> showJobsSheet());
+        addAppCard(grid, IconView.Kind.SERVER, UiKit.OK_SOFT, UiKit.OK,
+                "跨 Agent 交接", "扫描与后台接管", v -> showHandoverSheet());
         addAppCard(grid, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前 v3.3.0", v -> checkUpdateSheet());
+                "检查更新", "当前 v3.6.0", v -> checkUpdateSheet());
         addAppCard(grid, IconView.Kind.SETTINGS, UiKit.SUBTLE, UiKit.TEXT,
                 "账号与设置", "地址、密码与退出", v -> showSettingsSheet());
 
@@ -1188,6 +1192,23 @@ public class MainActivity extends Activity {
                         }));
             }
         }
+        h.body.addView(Sheet.primaryBtn(this, "压缩归档当前会话（省 Token）", UiKit.ACCENT_SOFT, UiKit.ACCENT, v -> {
+            h.dismiss();
+            Toast.makeText(this, "正在压缩归档更早消息…", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject();
+                    b.put("conversation_id", currentCid);
+                    b.put("keep_recent", 10);
+                    ApiClient.Resp r = api.postJson("/api/conversations/compact", b, 90000);
+                    runOnUiThread(() -> Toast.makeText(this,
+                            r.ok() ? ("已压缩 " + r.json.optInt("compressed", 0) + " 条消息") : r.json.optString("error", "暂不需要压缩"),
+                            Toast.LENGTH_LONG).show());
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(this, "压缩失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+                }
+            }).start();
+        }));
         h.body.addView(Sheet.primaryBtn(this, "+  新建会话", UiKit.TEXT, Color.WHITE, v -> {
             h.dismiss();
             new Thread(() -> {
@@ -1680,7 +1701,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/version?force=1");
-                String cur = "3.3.0";
+                String cur = "3.6.0";
                 String latest = r.json.optString("latest", cur);
                 String dl = r.json.optString("android_apk", "");
                 String page = r.json.optString("html_url", "https://github.com/13220103449/LinZe/releases");
@@ -1698,6 +1719,147 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "检查失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
+    private void showJobsSheet() {
+        new Thread(() -> {
+            try {
+                ApiClient.Resp r = api.getJson("/api/jobs?limit=25");
+                JSONObject st = r.ok() ? (r.json.optJSONObject("stats") != null ? r.json.optJSONObject("stats") : new JSONObject()) : new JSONObject();
+                JSONArray jobs = r.ok() ? (r.json.optJSONArray("jobs") != null ? r.json.optJSONArray("jobs") : new JSONArray()) : new JSONArray();
+                String sub = "排队 " + st.optInt("queued", 0) + " · 执行中 " + st.optInt("running", 0)
+                        + " · 完成 " + st.optInt("done", 0) + " · 失败 " + st.optInt("failed", 0);
+                runOnUiThread(() -> {
+                    Sheet.Handle h = Sheet.create(this, "后台任务队列", sub, false, jobs.length() > 3);
+                    if (jobs.length() == 0) {
+                        h.body.addView(Sheet.emptyState(this, IconView.Kind.CALENDAR, "暂无后台任务",
+                                "耗时任务异步入队执行，不阻塞当前对话且重启可恢复"));
+                    } else {
+                        for (int i = 0; i < jobs.length(); i++) {
+                            JSONObject j = jobs.optJSONObject(i);
+                            if (j == null) continue;
+                            int jid = j.optInt("id", 0);
+                            String status = j.optString("status", "queued");
+                            int bg = "done".equals(status) ? UiKit.OK_SOFT
+                                    : ("failed".equals(status) ? UiKit.DANGER_SOFT
+                                    : ("running".equals(status) ? UiKit.ACCENT_SOFT : UiKit.SUBTLE));
+                            int fg = "done".equals(status) ? UiKit.OK
+                                    : ("failed".equals(status) ? UiKit.DANGER
+                                    : ("running".equals(status) ? UiKit.ACCENT : UiKit.SUB));
+                            String title = "#" + jid + " · " + j.optString("title", "任务");
+                            String desc = status + " · " + j.optString("bot_name", j.optString("kind", ""));
+                            h.body.addView(Sheet.row(this, "done".equals(status) ? IconView.Kind.CHECK : IconView.Kind.CALENDAR,
+                                    bg, fg, title, desc, true, v -> {
+                                        h.dismiss();
+                                        showJobDetailSheet(j);
+                                    }));
+                        }
+                    }
+                    h.body.addView(Sheet.primaryBtn(this, "刷新队列", UiKit.SUBTLE, UiKit.TEXT, v -> {
+                        h.dismiss();
+                        showJobsSheet();
+                    }));
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "加载失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
+    private void showJobDetailSheet(JSONObject j) {
+        int jid = j.optInt("id", 0);
+        String status = j.optString("status", "");
+        Sheet.Handle h = Sheet.create(this, "任务 #" + jid, status + " · " + j.optString("bot_name", j.optString("kind", "")));
+        String detail = j.optString("result", "");
+        if (detail.isEmpty()) detail = j.optString("error", "暂无输出内容");
+        TextView tv = new TextView(this);
+        tv.setText(formatMd(detail));
+        tv.setTextSize(14);
+        tv.setLineSpacing(UiKit.dp(this, 3), 1f);
+        tv.setTextColor(UiKit.TEXT);
+        tv.setTextIsSelectable(true);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tp.bottomMargin = UiKit.dp(this, 14);
+        h.body.addView(tv, tp);
+        if ("queued".equals(status)) {
+            h.body.addView(Sheet.primaryBtn(this, "取消任务", UiKit.DANGER_SOFT, UiKit.DANGER, v -> {
+                h.dismiss();
+                new Thread(() -> {
+                    try {
+                        JSONObject b = new JSONObject(); b.put("id", jid);
+                        api.postJson("/api/jobs/cancel", b);
+                        runOnUiThread(this::showJobsSheet);
+                    } catch (Exception ignored) {}
+                }).start();
+            }));
+        } else if ("failed".equals(status) || "cancelled".equals(status)) {
+            h.body.addView(Sheet.primaryBtn(this, "重新排队重试", UiKit.ACCENT, Color.WHITE, v -> {
+                h.dismiss();
+                new Thread(() -> {
+                    try {
+                        JSONObject b = new JSONObject(); b.put("id", jid);
+                        api.postJson("/api/jobs/retry", b);
+                        runOnUiThread(this::showJobsSheet);
+                    } catch (Exception ignored) {}
+                }).start();
+            }));
+        }
+    }
+
+    private void showHandoverSheet() {
+        new Thread(() -> {
+            try {
+                ApiClient.Resp r = api.getJson("/api/handover");
+                JSONArray list = r.ok() ? (r.json.optJSONArray("handovers") != null ? r.json.optJSONArray("handovers") : new JSONArray()) : new JSONArray();
+                runOnUiThread(() -> {
+                    Sheet.Handle h = Sheet.create(this, "跨 Agent 交接", "自动脱敏读取技能/文档并分配员工 Bot", false, list.length() > 3);
+                    if (list.length() == 0) {
+                        h.body.addView(Sheet.emptyState(this, IconView.Kind.SERVER, "尚未扫描本机", "点击下方按钮探测 OpenClaw / Hermes / OpenCode"));
+                    } else {
+                        for (int i = 0; i < list.length(); i++) {
+                            JSONObject it = list.optJSONObject(i);
+                            if (it == null) continue;
+                            String aid = it.optString("agent_id", "");
+                            JSONObject rep = it.optJSONObject("report");
+                            int sc = rep != null && rep.optJSONArray("skill_files") != null ? rep.optJSONArray("skill_files").length() : 0;
+                            int dc = rep != null && rep.optJSONArray("doc_files") != null ? rep.optJSONArray("doc_files").length() : 0;
+                            String assigned = rep != null && rep.optJSONObject("assigned_bot") != null
+                                    ? (" · 已分配：" + rep.optJSONObject("assigned_bot").optString("name")) : "";
+                            h.body.addView(Sheet.row(this, IconView.Kind.SERVER, UiKit.OK_SOFT, UiKit.OK,
+                                    it.optString("agent_name", aid),
+                                    "技能 " + sc + " · 文档 " + dc + assigned, true, v -> {
+                                        h.dismiss();
+                                        Toast.makeText(this, "已加入后台交接队列：" + aid, Toast.LENGTH_SHORT).show();
+                                        new Thread(() -> {
+                                            try {
+                                                JSONObject b = new JSONObject();
+                                                b.put("kind", "handover");
+                                                b.put("agent_id", aid);
+                                                b.put("conversation_id", currentCid);
+                                                ApiClient.Resp er = api.postJson("/api/jobs/enqueue", b);
+                                                runOnUiThread(() -> Toast.makeText(this,
+                                                        er.ok() ? "已入队后台交接，完成后通知对话" : "入队失败", Toast.LENGTH_SHORT).show());
+                                            } catch (Exception ignored) {}
+                                        }).start();
+                                    }));
+                        }
+                    }
+                    h.body.addView(Sheet.primaryBtn(this, "扫描本机其他 Agent", UiKit.ACCENT, Color.WHITE, v -> {
+                        h.dismiss();
+                        Toast.makeText(this, "正在扫描本机…", Toast.LENGTH_SHORT).show();
+                        new Thread(() -> {
+                            try {
+                                api.postJson("/api/handover/scan", new JSONObject());
+                                runOnUiThread(this::showHandoverSheet);
+                            } catch (Exception ignored) {}
+                        }).start();
+                    }));
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "加载失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
             }
         }).start();
     }
@@ -1767,7 +1929,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSettingsSheet() {
-        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.3.0");
+        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.6.0");
         h.body.addView(Sheet.row(this, IconView.Kind.SHIELD, UiKit.OK_SOFT, UiKit.OK,
                 "自主审批策略", "控制低风险自动放行与高危人工确认", true, v -> { h.dismiss(); showApprovalSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.SERVER, UiKit.ACCENT_SOFT, UiKit.ACCENT,
@@ -1807,7 +1969,7 @@ public class MainActivity extends Activity {
                     }));
                 }));
         h.body.addView(Sheet.row(this, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前版本 v3.3.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
+                "检查更新", "当前版本 v3.6.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.LOGOUT, UiKit.DANGER_SOFT, UiKit.DANGER,
                 "退出登录", "清除本地会话并返回登录页", false, v -> {
                     h.dismiss();
