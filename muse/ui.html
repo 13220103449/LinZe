@@ -485,14 +485,36 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
   .subside.closed{width:0;padding:0}
   .chat-topbar{
     position:fixed;top:0;left:0;right:0;z-index:25;
-    padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));
+    height:calc(52px + env(safe-area-inset-top));
+    padding:env(safe-area-inset-top) 12px 0;
+    align-items:center;justify-content:space-between;
     background:var(--panel);border-bottom:1px solid var(--line);
     backdrop-filter:blur(12px);
   }
-  .pill-btn.desktop-label span{display:none}
-  .pill-btn.desktop-label{width:38px;padding:0;justify-content:center}
-  .floating-chip{display:flex !important}
-  .chat-scroll{padding:70px 14px 142px}
+  .chat-topbar .pill-btn{
+    width:36px;height:36px;padding:0;justify-content:center;
+    box-shadow:none;background:var(--bg);border:1px solid var(--line);
+  }
+  .chat-topbar .pill-btn.desktop-label span{display:none}
+  .chat-topbar .top-right{gap:0}
+  .chat-topbar .top-right #btnQuickMem,
+  .chat-topbar .top-right #btnPanelToggle{display:none !important}
+  .chat-topbar .floating-chip{
+    display:inline-flex !important;flex-direction:row;align-items:center;gap:7px;
+    position:absolute;left:50%;transform:translateX(-50%);margin:0;
+    background:var(--bg);border:1px solid var(--line);border-radius:999px;
+    padding:4px 12px 4px 5px;box-shadow:none;
+  }
+  .chat-topbar .floating-chip .fc-ava{
+    width:26px;height:26px;font-size:14px;margin:0;border:0;box-shadow:none;
+  }
+  .chat-topbar .floating-chip .fc-pill{
+    background:transparent;border:0;box-shadow:none;backdrop-filter:none;
+    padding:0;min-width:0;max-width:140px;text-align:left;
+  }
+  .chat-topbar .floating-chip .fc-pill b{font-size:14px;line-height:1}
+  .chat-topbar .floating-chip .fc-pill small{display:none}
+  .chat-scroll{padding:64px 14px 142px}
   .composer-wrap{
     left:0;right:0;bottom:58px !important;
     padding:6px 12px 8px;
