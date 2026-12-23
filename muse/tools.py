@@ -786,6 +786,40 @@ class Toolbox:
                   "description": {"type": "string"}, "content": {"type": "string"},
                   "reason": {"type": "string"}}, ["slug", "title", "content"]), propose_skill))
 
+        # ---- Smart two-tier macOS desktop control (Tier 1 AppleScript/hotkeys -> Tier 2 screenshot + vision)
+        def desktop_app_action(app_name: str = "", hotkey: str = "", text: str = "", press_enter: bool = False) -> str:
+            from .computer import tier1_app_action
+            return json.dumps(tier1_app_action(app_name, hotkey, text, press_enter), ensure_ascii=False)
+
+        self.add(Tool("desktop_app_action", (
+            "方案1（轻量省 Token）：用 macOS AppleScript 打开/切换 App、发送快捷键（如 cmd+n）、粘贴文字（支持中文）并可选回车发送。需哥点允许后才执行。"),
+            _obj({"app_name": {"type": "string", "description": "App 名称，如 Z Code、微信、备忘录"},
+                  "hotkey": {"type": "string", "description": "快捷键，如 cmd+n、cmd+l、enter"},
+                  "text": {"type": "string", "description": "要粘贴输入的文本（支持中文）"},
+                  "press_enter": {"type": "boolean", "description": "输入后是否回车发送"}}, []),
+            desktop_app_action, sensitive=True))
+
+        def desktop_smart_action(goal: str, app_name: str = "", hotkey: str = "",
+                                 text: str = "", press_enter: bool = False) -> str:
+            from .computer import smart_desktop_action
+            return json.dumps(smart_desktop_action(goal, self.store, self.cfg, app_name, hotkey, text, press_enter),
+                              ensure_ascii=False)
+
+        self.add(Tool("desktop_smart_action", (
+            "智能桌面操控（1 优先 → 2 兜底）：先尝试 AppleScript 快捷键/粘贴；若无法完成再自动截屏并用视觉模型识图点击。需哥点允许后才执行。"),
+            _obj({"goal": {"type": "string", "description": "操作目标描述，如「在 Z Code 新建会话并发送您好」"},
+                  "app_name": {"type": "string"}, "hotkey": {"type": "string"},
+                  "text": {"type": "string"}, "press_enter": {"type": "boolean"}}, ["goal"]),
+            desktop_smart_action, sensitive=True))
+
+        def desktop_screenshot() -> str:
+            from .computer import take_screenshot
+            ok, out = take_screenshot(self.cfg["data_dir"])
+            return json.dumps({"ok": ok, "path" if ok else "error": out}, ensure_ascii=False)
+
+        self.add(Tool("desktop_screenshot", "截取当前 Mac 屏幕保存到工作数据目录（需哥点允许后才执行）。",
+                      _obj({}), desktop_screenshot, sensitive=True))
+
     # ------------------------------------------------------------ search
     def _web_search(self, query: str, n: int) -> str:
         key = self.cfg.get("search", {}).get("tavily_api_key")

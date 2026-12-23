@@ -33,6 +33,8 @@ TOOL_GROUPS = {
              r"书|阅读|回响|echo|读到|章节|剧透|高亮|划线|书架|poke"),
     "roundtable": ({"roundtable", "list_external_ais"},
                    r"圆桌|多模型|对比一下|codex|claude|opencode|gemini|外部\s*ai"),
+    "desktop": ({"desktop_smart_action", "desktop_app_action", "desktop_screenshot"},
+                r"操控电脑|打开\s*app|打开软件|截屏|截图|点击|桌面|快捷键|新建会话|z\s*code|zcode|微信|备忘录|屏幕"),
 }
 
 

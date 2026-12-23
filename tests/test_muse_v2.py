@@ -511,5 +511,36 @@ class GroupChatTests(unittest.TestCase):
         self.assertIsNone(get_group(st, cg["id"]))
 
 
+class DesktopControlTests(unittest.TestCase):
+    def test_hotkey_builder_and_smart_routing(self):
+        from unittest.mock import patch
+        from muse.computer import build_hotkey_applescript, smart_desktop_action
+        self.assertIn('keystroke "n" using {command down}', build_hotkey_applescript("cmd+n"))
+        self.assertIn("key code 36", build_hotkey_applescript("enter"))
+        with self.assertRaises(ValueError):
+            build_hotkey_applescript("unsupported_key")
+        ag = make_agent([])
+        # Tier 1 succeeds -> MUST NOT call Tier 2 vision (saves tokens!)
+        with patch("muse.computer.tier1_app_action", return_value={"ok": True, "tier": "tier1_applescript", "steps": ["done"]}) as t1, \
+             patch("muse.computer.tier2_vision_click") as t2:
+            r = smart_desktop_action("在 Z Code 发消息", ag.store, ag.cfg, app_name="Z Code", hotkey="cmd+n", text="您好", press_enter=True)
+            self.assertTrue(r["ok"])
+            self.assertEqual(r["tier"], "tier1_applescript")
+            t1.assert_called_once()
+            t2.assert_not_called()
+        # Tier 1 fails (non-permission) -> automatically falls back to Tier 2 vision!
+        with patch("muse.computer.tier1_app_action", return_value={"ok": False, "tier": "tier1_applescript", "error": "no shortcut"}), \
+             patch("muse.computer.tier2_vision_click", return_value={"ok": True, "tier": "tier2_vision"}) as t2:
+            r2 = smart_desktop_action("点击发送按钮", ag.store, ag.cfg, hotkey="cmd+shift+z")
+            self.assertEqual(r2["tier"], "tier2_vision")
+            t2.assert_called_once()
+        # All desktop tools must require approval
+        for tname in ("desktop_app_action", "desktop_smart_action", "desktop_screenshot"):
+            self.assertTrue(ag.tools.tools[tname].needs_approval({}))
+        # Lazy router wakes up desktop tools on relevant query
+        wl = select_tool_names("去 z code 新建会话并发送您好", set(ag.tools.tools.keys()))
+        self.assertIn("desktop_smart_action", wl)
+
+
 if __name__ == "__main__":
     unittest.main()
