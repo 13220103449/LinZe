@@ -198,12 +198,19 @@ class Toolbox:
 
         # ---- memory
         def remember(category: str, content: str, importance: int = 3) -> str:
+            import re as _re
             dup = [m for m in self.store.search_memories(content, limit=3)
                    if m["content"].strip() == content.strip()]
             if dup:
                 return f"已有相同记忆 #{dup[0]['id']}，没有重复保存。"
+            # Supersede older fact sharing the same exact subject ("X是Y" / "X：Y" / "X=Y")
+            superseded = 0
+            m_subj = _re.match(r"^([^\s是改为：:=＝]{2,20})\s*(?:[:：=＝]|是|为|改为|改成)\s*\S", content.strip())
+            if m_subj and category == "fact":
+                from .router import _supersede_matching_memories
+                superseded = _supersede_matching_memories(self.store, m_subj.group(1))
             mid = self.store.add_memory(category, content, importance)
-            return f"已记住 #{mid}"
+            return f"已记住 #{mid}" + (f"（已覆盖旧记忆 {superseded} 条）" if superseded else "")
 
         self.add(Tool("remember", (
             "把值得长期记住的信息存入长期记忆。只存长期有用的：目标计划、沟通偏好、专属梗、重要经历、"

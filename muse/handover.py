@@ -129,7 +129,11 @@ def safe_scan_dirs(dirs: list[str], max_files: int = 400) -> dict:
                 for p in candidates:
                     if total_seen >= max_files * 2 or sub_seen >= sub_cap:
                         break
-                    if any(part in SKIP_NAMES for part in p.parts):
+                    try:
+                        rel_parts = p.relative_to(root).parts
+                    except ValueError:
+                        continue
+                    if any(part in SKIP_NAMES for part in rel_parts[:-1]):
                         continue
                     if not p.is_file():
                         continue

@@ -80,16 +80,17 @@ class TestJobQueue(unittest.TestCase):
             worker.stop()
             td.cleanup()
 
-    def test_crash_recovery_requeues_or_fails_interrupted(self):
+    def test_crash_recovery_fails_interrupted_without_duplicate_write(self):
         td, cfg, store, agent, _ = self._make()
         try:
-            j1 = enqueue(store, "bot_task", "可恢复", {"task": "a"}, max_attempts=2)
-            j2 = enqueue(store, "bot_task", "超限", {"task": "b"}, max_attempts=1)
+            j1 = enqueue(store, "bot_task", "中断1", {"task": "a"}, max_attempts=2)
+            j2 = enqueue(store, "bot_task", "中断2", {"task": "b"}, max_attempts=1)
             store._exec("UPDATE jobs SET status='running', attempts=1 WHERE id IN (?,?)", (j1["id"], j2["id"]))
             rec = recover_interrupted(store)
-            self.assertEqual(rec, {"requeued": 1, "failed": 1})
-            self.assertEqual(get_job(store, j1["id"])["status"], "queued")
+            self.assertEqual(rec, {"requeued": 0, "failed": 2})
+            self.assertEqual(get_job(store, j1["id"])["status"], "failed")
             self.assertEqual(get_job(store, j2["id"])["status"], "failed")
+            self.assertIn("防止重复写入", get_job(store, j1["id"])["error"])
         finally:
             td.cleanup()
 

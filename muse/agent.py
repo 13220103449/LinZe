@@ -14,6 +14,31 @@ PERSONA_PATH = Path(__file__).with_name("persona.md")
 EVENT_PREFIX = "[系统事件，不是哥说的话] "
 SUPERVISOR_TOOLS = {"list_bots", "create_bot", "update_bot", "delegate_to_bot", "dispatch_bot_async", "list_jobs"}
 
+_INCOMPLETE_MARKERS = (
+    "没有返回文字内容", "尚未完成", "未完成", "待补充", "暂缺", "无法生成",
+    "未能获取", "尚未获取", "未获取", "需要补充", "请稍后重试", "TODO",
+)
+
+
+def _head_tail_excerpt(text: str, head: int = 240, tail: int = 240) -> str:
+    s = (text or "").strip()
+    if len(s) <= head + tail + 20:
+        return s
+    return f"{s[:head]}\n…[中间省略]…\n{s[-tail:]}"
+
+
+def _qa_check_worker_output(reply: str, pending_tools: list[dict]) -> tuple[str, str]:
+    """Supervisor QA gate: never silently mark awaiting-approval or clearly incomplete work as done."""
+    if pending_tools:
+        ids = "、".join(f"#{p.get('pending_id')}" for p in pending_tools)
+        return "awaiting_approval", f"涉及敏感操作（授权请求 {ids}），等待人工批准"
+    txt = (reply or "").strip()
+    if not txt:
+        return "needs_review", "员工 Bot 返回内容为空"
+    if any(mk in txt for mk in _INCOMPLETE_MARKERS):
+        return "needs_review", "输出包含明显未完成/缺失标识，主管质检拦截"
+    return "passed", ""
+
 
 def human_gap(seconds: float) -> str:
     if seconds < 90:
@@ -43,6 +68,16 @@ class Agent:
             res = self.run_worker_bot(bot_name, task, context=context, source="linze")
             if not res["ok"]:
                 return f"[派单失败] {res['error']}"
+            if res.get("private_local"):
+                return (f"[隐私保护] 员工 Bot「{res['bot_name']}」已开启私密模式，任务 #{res['task_id']} "
+                        "已仅在本机完成并保存在其任务记录里，原始结果不会回传给云端主管。请提示哥在 App/网页该 Bot 详情里查看。")
+            qa = res.get("qa_status", "passed")
+            if qa == "awaiting_approval":
+                return (f"[等待人工批准 · 任务 #{res['task_id']}]\n{res['result']}\n\n"
+                        "（注意：涉及敏感操作尚未真正执行，请明确提醒哥去审批，绝不能说已完成。）")
+            if qa == "needs_review":
+                return (f"[⚠️ 未通过主管质检 · 任务 #{res['task_id']}] {res.get('qa_note', '结果不完整')}\n"
+                        f"{res['result']}\n\n（请诚实告诉哥哪些部分没完成、需要补充什么，不要谎称已完成。）")
             return (f"[员工 Bot「{res['bot_name']}」已完成任务 #{res['task_id']}]\n"
                     f"{res['result']}\n\n（请用你自己的语气简洁汇报给哥，不要编造没查到的数据。）")
 
@@ -205,9 +240,23 @@ class Agent:
             self.store.finish_bot_task(tid, "failed", str(e))
             return {"ok": False, "task_id": tid, "bot_name": bot["name"], "error": str(e)}
         reply = reply or "任务已跑完，但没有返回文字内容。"
-        self.store.finish_bot_task(tid, "done", reply, used)
-        return {"ok": True, "task_id": tid, "bot_id": bot["id"], "bot_name": bot["name"],
-                "result": reply, "tools": used}
+        pending_tools = [u for u in (used or []) if u.get("pending_id")]
+        qa_status, qa_note = _qa_check_worker_output(reply, pending_tools)
+        task_status = ("awaiting_approval" if qa_status == "awaiting_approval"
+                       else ("needs_review" if qa_status == "needs_review" else "done"))
+        self.store.finish_bot_task(tid, task_status, reply, used)
+        return {
+            "ok": True,
+            "task_id": tid,
+            "bot_id": bot["id"],
+            "bot_name": bot["name"],
+            "private_local": bool(bot.get("private_local")),
+            "pending": pending_tools,
+            "qa_status": qa_status,
+            "qa_note": qa_note,
+            "result": reply,
+            "tools": used,
+        }
 
     # ------------------------------------------------------------ prompt
     def persona(self) -> str:
@@ -402,7 +451,9 @@ class Agent:
                     out = {"ok": False, "result": f"参数不是合法 JSON: {e}", "pending_id": None}
                     args = {}
                 else:
-                    if tool_whitelist is not None and name not in tool_whitelist:
+                    if not allow_tools:
+                        out = {"ok": False, "result": f"权限拒绝：当前模式禁用所有工具调用（阻止 `{name}`）", "pending_id": None}
+                    elif tool_whitelist is not None and name not in tool_whitelist:
                         out = {"ok": False, "result": f"权限拒绝：当前角色（{caller}）无权调用工具 `{name}`", "pending_id": None}
                     elif caller != "linze" and name in SUPERVISOR_TOOLS:
                         out = {"ok": False, "result": f"权限拒绝：员工 Bot 不能调用主管工具 `{name}`", "pending_id": None}
@@ -521,10 +572,10 @@ class Agent:
             return {"ok": False, "error": "没有需要压缩归档的更早消息"}
         convo = "\n".join(
             f"[{m['created_at'][:16]}] " + ({"user": "哥", "assistant": "我", "event": "系统"}[m["role"]])
-            + f": {m['content'][:400]}" for m in old
+            + f": {_head_tail_excerpt(m['content'])}" for m in old
         )
         prompt = [
-            {"role": "system", "content": "你负责把聊天记录压缩成精炼摘要，第一人称「我」是林泽，「哥」是用户。保留关键事实、决定、日期、未完成事项。"},
+            {"role": "system", "content": "你负责把聊天记录压缩成精炼摘要，第一人称「我」是林泽，「哥」是用户。务必保留关键事实、决定、日期、截止时间与未完成事项。"},
             {"role": "user", "content": (
                 "已有摘要：\n" + (summary.get("text") or "（无）") + "\n\n新增聊天：\n" + convo +
                 "\n\n请合并成一份新的摘要（不超过 400 字）。只输出摘要正文。")},
@@ -560,7 +611,7 @@ class Agent:
                     return
                 convo = "\n".join(
                     f"[{m['created_at'][:16]}] " + ({"user": "哥", "assistant": "我", "event": "系统"}[m["role"]])
-                    + f": {m['content'][:400]}" for m in old)
+                    + f": {_head_tail_excerpt(m['content'])}" for m in old)
                 prompt = [
                     {"role": "system", "content": "你负责给一段恋人间的聊天记录写简要摘要，第一人称「我」是 AI 男友，「哥」是用户。"},
                     {"role": "user", "content": (
@@ -588,20 +639,21 @@ class Agent:
             threading.Thread(target=work, daemon=True).start()
 
     # ---------------------------------------------------------- commands
-    def handle_command(self, text: str) -> str | None:
+    def handle_command(self, text: str, conversation_id: int | None = None) -> str | None:
         """Slash commands shared by CLI and web. Returns None if not a command."""
         if not text.startswith("/"):
             return None
         parts = text.split()
         cmd, args = parts[0].lower(), parts[1:]
+        cid = int(conversation_id if conversation_id is not None else (getattr(self, "_active_cid", 1) or 1))
         if cmd == "/help":
             return ("/compact [保留条数]  压缩归档当前会话省 Token\n/jobs  后台任务队列\n"
                     "/memories [类别]  查看记忆\n/forget <id>  删除记忆\n/pending  待授权操作\n"
                     "/approve <id>  允许   /reject <id>  拒绝\n/reminders  提醒列表\n/companion  主动陪伴设置\n/quit 退出(CLI)")
         if cmd == "/compact":
             keep = int(args[0]) if args and args[0].isdigit() else 10
-            r = self.compact_conversation(int(getattr(self, "_active_cid", 1) or 1), keep_recent=keep)
-            return (f"✅ 已归档压缩 {r['compressed']} 条更早消息：\n{r['summary']}" if r.get("ok") else r.get("error", "暂不需要压缩"))
+            r = self.compact_conversation(cid, keep_recent=keep)
+            return (f"✅ 已归档压缩会话 #{cid} 的 {r['compressed']} 条更早消息：\n{r['summary']}" if r.get("ok") else r.get("error", "暂不需要压缩"))
         if cmd == "/jobs":
             return self.tools.execute("list_jobs", {})["result"]
         if cmd == "/memories":

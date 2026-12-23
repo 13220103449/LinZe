@@ -37,6 +37,9 @@ def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, di
     if path == "/api/handover":
         from .handover import list_handovers
         return 200, {"handovers": list_handovers(store)}
+    if path == "/api/a2a":
+        from .a2a import list_tasks
+        return 200, {"ok": True, "tasks": list_tasks(store, (q.get("status") or [""])[0])}
     if path == "/api/vault":
         from .vault import list_items
         return 200, {"items": list_items(store)}
@@ -144,6 +147,19 @@ def handle_ops_post(path: str, body: dict, cfg: dict, store, agent) -> tuple[int
                 store, str(body.get("content") or ""), fname, save_m, t_bid, new_b, auto_a)
         except (ValueError, json.JSONDecodeError) as e:
             return 400, {"error": f"导入失败：{e}"}
+    if path == "/api/a2a/dispatch":
+        from .a2a import create_task
+        t = create_task(store, str(body.get("target_agent") or ""), str(body.get("objective") or ""),
+                        str(body.get("constraints") or ""), str(body.get("acceptance_criteria") or ""))
+        return 200, {"ok": True, "task": t}
+    if path == "/api/a2a/submit":
+        from .a2a import submit_result
+        res = submit_result(store, int(body["id"]), str(body.get("result_summary") or ""), body.get("artifacts") or [])
+        return (200 if res.get("ok") else 404), res
+    if path == "/api/a2a/verify":
+        from .a2a import verify_task
+        res = verify_task(store, int(body["id"]), bool(body.get("accepted")), str(body.get("verification_note") or ""))
+        return (200 if res.get("ok") else 404), res
     if path == "/api/vault/add":
         from .vault import add_item, list_items
         res = add_item(store, cfg["data_dir"], str(body.get("name") or ""),

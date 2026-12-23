@@ -122,21 +122,26 @@ class Scheduler:
             print(f"[backup] {e}", file=sys.stderr)
         comp = get_companion(self.store)
         # 1) reminders: explicit user requests, always delivered (even in quiet hours)
+        # Mark status='fired' ONLY AFTER successful delivery so transient exceptions retry on next tick!
         for r in self.store.due_reminders(now.strftime("%Y-%m-%dT%H:%M")):
-            self.store.set_reminder_status(r["id"], "fired")
             late = now - datetime.fromisoformat(r["due_at"])
             if late > timedelta(hours=12):
+                self.store.set_reminder_status(r["id"], "fired")
                 self.store.add_message("event", f"提醒 #{r['id']}「{r['text']}」原定 {r['due_at']}，"
                                                 "因为程序没运行而错过了。")
                 continue
-            res = self.agent.proactive("reminder", REMINDER_INSTRUCTION.format(
-                now=now.strftime("%H:%M"), text=r["text"]))
-            if not res:  # LLM failed: still deliver plainly
-                mid = self.store.add_message("assistant", f"哥，提醒你一下：{r['text']}", proactive=True,
-                                             meta={"kind": "reminder"})
-                res = {"message_id": mid, "reply": f"哥，提醒你一下：{r['text']}"}
-            self._emit(res, comp.get("notify_mac", True))
-            fired.append(res)
+            try:
+                res = self.agent.proactive("reminder", REMINDER_INSTRUCTION.format(
+                    now=now.strftime("%H:%M"), text=r["text"]))
+                if not res:  # LLM failed: still deliver plainly
+                    mid = self.store.add_message("assistant", f"哥，提醒你一下：{r['text']}", proactive=True,
+                                                 meta={"kind": "reminder"})
+                    res = {"message_id": mid, "reply": f"哥，提醒你一下：{r['text']}"}
+                self._emit(res, comp.get("notify_mac", True))
+                self.store.set_reminder_status(r["id"], "fired")
+                fired.append(res)
+            except Exception as e:  # noqa: BLE001 - keep reminder pending for retry on next tick!
+                print(f"[scheduler] reminder #{r['id']} failed (will retry): {e}", file=sys.stderr)
 
         # 2) companion messages: only if opted in
         if comp["enabled"]:

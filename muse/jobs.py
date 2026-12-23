@@ -95,7 +95,7 @@ def get_job(store, job_id: int) -> dict | None:
 def list_jobs(store, status: str = "", limit: int = 40) -> list[dict]:
     init_schema(store)
     st = (status or "").strip().lower()
-    if st in ("queued", "running", "done", "failed", "cancelled"):
+    if st in ("queued", "running", "awaiting_approval", "needs_review", "done", "failed", "cancelled"):
         rows = store._all(
             "SELECT * FROM jobs WHERE status=? ORDER BY id DESC LIMIT ?",
             (st, max(1, min(200, int(limit or 40)))),
@@ -110,7 +110,7 @@ def list_jobs(store, status: str = "", limit: int = 40) -> list[dict]:
 
 def queue_stats(store) -> dict:
     init_schema(store)
-    out = {"queued": 0, "running": 0, "done": 0, "failed": 0, "cancelled": 0}
+    out = {"queued": 0, "running": 0, "awaiting_approval": 0, "needs_review": 0, "done": 0, "failed": 0, "cancelled": 0}
     for r in store._all("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status"):
         if r["status"] in out:
             out[r["status"]] = int(r["n"])
@@ -147,26 +147,20 @@ def retry_job(store, job_id: int) -> dict:
 
 
 def recover_interrupted(store) -> dict:
-    """Recover jobs left in 'running' state after an abrupt restart or crash."""
+    """Safely handle jobs left in 'running' state after a restart.
+
+    To avoid duplicate side-effect writes, interrupted running jobs are marked 'failed'
+    for explicit human review/retry instead of blindly re-executing on startup!
+    """
     init_schema(store)
     ts = _now()
-    requeued = 0
-    failed = 0
-    rows = store._all("SELECT id, attempts, max_attempts FROM jobs WHERE status='running'")
+    rows = store._all("SELECT id FROM jobs WHERE status='running'")
     for r in rows:
-        if int(r["attempts"]) < int(r["max_attempts"]):
-            store._exec(
-                "UPDATE jobs SET status='queued', error='服务重启时中断，已自动重新排队', updated_at=? WHERE id=?",
-                (ts, r["id"]),
-            )
-            requeued += 1
-        else:
-            store._exec(
-                "UPDATE jobs SET status='failed', error='服务重启时中断（已达最大重试次数）', finished_at=?, updated_at=? WHERE id=?",
-                (ts, ts, r["id"]),
-            )
-            failed += 1
-    return {"requeued": requeued, "failed": failed}
+        store._exec(
+            "UPDATE jobs SET status='failed', error='服务重启时任务中断（为防止重复写入未自动重跑，请确认后手动重试）', finished_at=?, updated_at=? WHERE id=?",
+            (ts, ts, r["id"]),
+        )
+    return {"requeued": 0, "failed": len(rows)}
 
 
 def _claim_next(store) -> dict | None:
@@ -232,6 +226,7 @@ class JobWorker:
         payload = job.get("payload") or {}
         cid = int(job.get("conversation_id") or 1)
         ok = False
+        final_status = "failed"
         result_text = ""
         err_text = ""
         try:
@@ -243,7 +238,19 @@ class JobWorker:
                 wr = self.agent.run_worker_bot(ref, task, context=ctx, source="job")
                 ok = bool(wr.get("ok"))
                 if ok:
-                    result_text = str(wr.get("result") or "")
+                    if wr.get("private_local"):
+                        result_text = "[隐私保护] 私密模式 Bot 已仅在本机完成，原始结果不回传至云端对话。"
+                    else:
+                        result_text = str(wr.get("result") or "")
+                    qa = wr.get("qa_status", "passed")
+                    if qa == "awaiting_approval":
+                        final_status = "awaiting_approval"
+                        err_text = str(wr.get("qa_note") or "等待人工批准")
+                    elif qa == "needs_review":
+                        final_status = "needs_review"
+                        err_text = str(wr.get("qa_note") or "未通过主管质检")
+                    else:
+                        final_status = "done"
                 else:
                     err_text = str(wr.get("error") or "执行失败")
             elif kind == "handover":
@@ -257,6 +264,7 @@ class JobWorker:
                     asg = auto_assign_handover(self.store, aid)
                     ok = bool(asg.get("ok"))
                     if ok:
+                        final_status = "done"
                         result_text = (
                             f"已完成「{aid}」后台交接：{dig['skills_count']} 份技能、"
                             f"{dig['docs_count']} 份文档，已自动分配给「{asg['bot_name']}」。"
@@ -267,35 +275,29 @@ class JobWorker:
                 err_text = f"未知任务类型：{kind}"
         except Exception as e:  # noqa: BLE001
             ok = False
+            final_status = "failed"
             err_text = f"{type(e).__name__}: {e}"
 
         ts = _now()
-        if ok:
-            self.store._exec(
-                "UPDATE jobs SET status='done', result=?, error='', finished_at=?, updated_at=? WHERE id=?",
-                (result_text[:20000], ts, ts, jid),
+        self.store._exec(
+            "UPDATE jobs SET status=?, result=?, error=?, finished_at=?, updated_at=? WHERE id=?",
+            (final_status, result_text[:20000], err_text[:4000], ts, ts, jid),
+        )
+        if self.notify_chat:
+            who = job.get("bot_name") or kind
+            preview = result_text.strip()
+            if len(preview) > 1200:
+                preview = preview[:1200] + "\n…（完整结果可在后台任务 #{} 查看）".format(jid)
+            if final_status == "done":
+                msg = f"✅ 后台任务 #{jid}（{who} · {job['title']}）已完成：\n\n{preview}"
+            elif final_status == "awaiting_approval":
+                msg = f"⏸ 后台任务 #{jid}（{who} · {job['title']}）等待人工批准：{err_text}\n\n{preview}"
+            elif final_status == "needs_review":
+                msg = f"⚠️ 后台任务 #{jid}（{who} · {job['title']}）未通过质检（{err_text}）：\n\n{preview}"
+            else:
+                msg = f"⚠️ 后台任务 #{jid}（{who} · {job['title']}）失败：{err_text[:400]}"
+            self.store.add_message(
+                "assistant", msg,
+                meta={"job_id": jid, "job_status": final_status},
+                conversation_id=cid,
             )
-            if self.notify_chat:
-                who = job.get("bot_name") or kind
-                preview = result_text.strip()
-                if len(preview) > 1200:
-                    preview = preview[:1200] + "\n…（完整结果可在后台任务 #{} 查看）".format(jid)
-                self.store.add_message(
-                    "assistant",
-                    f"✅ 后台任务 #{jid}（{who} · {job['title']}）已完成：\n\n{preview}",
-                    meta={"job_id": jid, "job_status": "done"},
-                    conversation_id=cid,
-                )
-        else:
-            self.store._exec(
-                "UPDATE jobs SET status='failed', error=?, finished_at=?, updated_at=? WHERE id=?",
-                (err_text[:4000], ts, ts, jid),
-            )
-            if self.notify_chat:
-                who = job.get("bot_name") or kind
-                self.store.add_message(
-                    "assistant",
-                    f"⚠️ 后台任务 #{jid}（{who} · {job['title']}）失败：{err_text[:400]}",
-                    meta={"job_id": jid, "job_status": "failed"},
-                    conversation_id=cid,
-                )

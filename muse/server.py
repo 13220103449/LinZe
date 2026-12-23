@@ -258,11 +258,11 @@ def make_handler(agent, cfg):
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.6.0"})
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.7.0"})
             if path == "/api/version":
                 import time as _t
                 import urllib.request as _ur
-                cur = "3.6.0"
+                cur = "3.7.0"
                 now_ts = _t.time()
                 cache = getattr(make_handler, "_ver_cache", None)
                 force = "force" in q
@@ -676,7 +676,8 @@ def make_handler(agent, cfg):
                     text = (body.get("text") or "").strip()
                     if not text:
                         return self._send(400, {"error": "空消息"})
-                    cmd = agent.handle_command(text)
+                    cid_req = int(body.get("conversation_id") or 1)
+                    cmd = agent.handle_command(text, conversation_id=cid_req)
                     if cmd is not None:
                         return self._send(200, {"command": True, "reply": cmd})
                     # Allow 0-token local rules (time, quick remember/recall, briefing) EVEN with no LLM configured!

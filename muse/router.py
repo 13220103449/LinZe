@@ -55,6 +55,20 @@ def select_tool_names(text: str, available: set[str]) -> set[str]:
     return selected
 
 
+def _supersede_matching_memories(store, key: str) -> int:
+    """Soft-delete older active memories whose subject matches `key` (e.g. 测试门店是甲店 -> 测试门店是乙店)."""
+    k = (key or "").strip()
+    if len(k) < 2:
+        return 0
+    pat = re.compile(rf"^{re.escape(k)}\s*(?:[:：=＝]|是|为|改为|改成)")
+    removed = 0
+    for m in store.list_memories():
+        if pat.search((m.get("content") or "").strip()):
+            if store.delete_memory(m["id"]):
+                removed += 1
+    return removed
+
+
 def local_reply(text: str, store, cfg: dict) -> dict | None:
     """Handle simple deterministic queries locally with 0 LLM tokens."""
     t = (text or "").strip().rstrip("？?！!。.")
@@ -66,12 +80,22 @@ def local_reply(text: str, store, cfg: dict) -> dict | None:
         wd = "一二三四五六日"[n.weekday()]
         return {"reply": f"现在 {n:%Y-%m-%d %H:%M}，星期{wd}。", "tier": "local-0token"}
 
-    # Quick remember key=value
+    # Quick remember key=value OR "X是Y" (auto-supersedes old value for the same key!)
     m = re.fullmatch(r"记住\s+([^=＝]+)[=＝](.+)", t)
     if m:
         k, v = m.group(1).strip(), m.group(2).strip()
+        superseded = _supersede_matching_memories(store, k)
         mid = store.add_memory("fact", f"{k}：{v}", 4)
-        return {"reply": f"记下了（#{mid}）：{k} = {v}", "tier": "local-0token"}
+        note = f"（已覆盖旧记录 {superseded} 条）" if superseded else ""
+        return {"reply": f"记下了（#{mid}）：{k} = {v}{note}", "tier": "local-0token"}
+
+    m2 = re.fullmatch(r"记住\s+([^\s是改为：:]{2,20})(?:是|为|改为|改成)\s*(.+)", t)
+    if m2:
+        k, v = m2.group(1).strip(), m2.group(2).strip()
+        superseded = _supersede_matching_memories(store, k)
+        mid = store.add_memory("fact", f"{k}是{v}", 4)
+        note = f"（已覆盖旧记录 {superseded} 条）" if superseded else ""
+        return {"reply": f"记下了（#{mid}）：{k}是{v}{note}", "tier": "local-0token"}
 
     # Quick recall
     m = re.fullmatch(r"回忆\s+(.+)", t)

@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.6.0-2563EB?style=for-the-badge" alt="Release v3.6.0"/></a>
+  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.7.0-2563EB?style=for-the-badge" alt="Release v3.7.0"/></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B%20零第三方依赖-10B981?style=for-the-badge&logo=python&logoColor=white" alt="Python Zero Deps"/>
   <img src="https://img.shields.io/badge/Android-纯原生%2081KB%20零%20WebView-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Native Android"/>
-  <img src="https://img.shields.io/badge/Tests-81%2F81%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
+  <img src="https://img.shields.io/badge/Tests-87%2F87%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
 </p>
 
 <p align="center">
@@ -193,6 +193,7 @@ LinZe/
 
 | 版本 | 核心更新 |
 | :--- | :--- |
+| **`v3.7.0`** | **第二轮审计全项加固**：`allow_tools=False` 强制拦截（修复主动陪伴越权调工具）、`/compact` 精准作用于当前会话并保留长消息首尾（防丢截止日期）、记忆同主体覆盖（甲店→乙店）、提醒异常保留重试不丢发、主管质检门禁与任务 `awaiting_approval` / `needs_review` 状态、重启不再盲目重跑防重复写入、修复 `TMPDIR=/tmp` 扫描路径 Bug（87/87 双环境全过）、新增轻量 **A2A 任务交付验收协议**（`muse/a2a.py`） |
 | **`v3.6.0`** | **多会话独立压缩归档（`/compact` + 单条超长历史折叠）**、拆分 `muse/routes_ops.py` 路由模块（`server.py` 精简 ~130 行）、安卓纯原生 5×2 功能中心新增 **「后台任务」**（查看/取消/重试）与 **「跨 Agent 交接」**（扫描/异步入队）抽屉及「压缩归档当前会话」按钮 |
 | **`v3.5.0`** | **持久化后台任务队列**（`muse/jobs.py`）：SQLite 落盘、非阻塞异步派单、崩溃/重启自动恢复、取消/重试、完成通知回会话；新增 `dispatch_bot_async` / `list_jobs` 与 `/api/jobs*` REST 接口 |
 | **`v3.4.0`** | **安全审计 5 项修复**：员工 Bot 工具白名单执行期强校验、私密模式硬锁回环地址、收紧 Shell 只读白名单、修复无 token 时密码鉴权失效并新增 CSRF 防护、未配模型时 0 Token 本地回复 |
