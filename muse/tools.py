@@ -128,10 +128,46 @@ class Toolbox:
             return {"ok": False, "result": f"执行失败: {type(e).__name__}: {e}", "pending_id": None}
 
     # --------------------------------------------------------------- paths
+    _SECRET_DIR_NAMES = {".ssh", ".gnupg", ".aws", ".kube", ".secret", ".secrets"}
+    _SECRET_FILE_NAMES = {
+        "vault.key", "github_token", "keystore_pass", "config.json",
+        "credentials.json", "auth_profiles.json", ".netrc", ".env",
+        "id_rsa", "id_ed25519", "id_ecdsa",
+    }
+    _SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore", ".jks")
+
     def _safe_path(self, rel: str) -> Path:
         p = (self.workspace / (rel or ".")).expanduser().resolve()
         if p != self.workspace and self.workspace not in p.parents:
             raise PermissionError(f"只能访问工作区 {self.workspace} 内的文件")
+        return p
+
+    def _is_secret_path(self, p: Path) -> bool:
+        parts = set(p.parts)
+        if parts & self._SECRET_DIR_NAMES:
+            return True
+        if ".config" in parts and "linze" in parts:
+            return True
+        name = p.name.lower()
+        if name in self._SECRET_FILE_NAMES or name.startswith(".env."):
+            return True
+        if name.endswith(self._SECRET_SUFFIXES):
+            return True
+        return False
+
+    def _safe_read_path(self, rel: str) -> Path:
+        raw = (rel or ".").strip()
+        if raw.startswith("~") or raw.startswith("/"):
+            p = Path(raw).expanduser().resolve()
+        else:
+            p = (self.workspace / raw).expanduser().resolve()
+        home = Path.home().resolve()
+        in_ws = (p == self.workspace or self.workspace in p.parents)
+        in_home = (p == home or home in p.parents)
+        if not in_ws and not in_home:
+            raise PermissionError(f"只能访问工作区 {self.workspace} 或用户主目录 {home} 内的文件")
+        if self._is_secret_path(p):
+            raise PermissionError(f"出于安全原因，禁止直接读取敏感凭据文件：{p.name}")
         return p
 
     # --------------------------------------------------------------- tools
@@ -222,25 +258,45 @@ class Toolbox:
         self.add(Tool("fetch_url", "读取网页正文文字。", _obj({"url": {"type": "string"}, "max_chars": {"type": "integer"}}, ["url"]),
                       fetch_url))
 
-        # ---- files (workspace sandbox)
+        # ---- files (global non-secret read within home/workspace; sandboxed write)
         ws = str(self.workspace)
+        hm = str(Path.home().resolve())
 
         def list_files(path: str = ".") -> str:
-            p = self._safe_path(path)
+            p = self._safe_read_path(path)
             if not p.exists():
                 return "目录不存在"
-            items = sorted(p.iterdir(), key=lambda x: (not x.is_dir(), x.name))[:200]
-            return "\n".join(("📁 " if i.is_dir() else "📄 ") + str(i.relative_to(self.workspace)) for i in items) or "(空目录)"
+            if not p.is_dir():
+                return "不是目录"
+            items = []
+            for x in sorted(p.iterdir(), key=lambda i: (not i.is_dir(), i.name)):
+                if self._is_secret_path(x):
+                    continue
+                items.append(x)
+                if len(items) >= 200:
+                    break
+            base = self.workspace if (p == self.workspace or self.workspace in p.parents) else None
+            lines = []
+            for i in items:
+                disp = str(i.relative_to(self.workspace)) if base else str(i)
+                lines.append(("📁 " if i.is_dir() else "📄 ") + disp)
+            return "\n".join(lines) or "(空目录)"
 
-        self.add(Tool("list_files", f"列出工作区（{ws}）里的文件。", _obj({"path": {"type": "string"}}), list_files))
+        self.add(Tool("list_files",
+                      f"列出工作区（{ws}）或用户主目录（{hm}，如 ~/.openclaw、~/.agents/skills、~/.hermes、~/Documents）里的文件（自动跳过敏感凭据文件）。",
+                      _obj({"path": {"type": "string", "description": "相对工作区路径，或以 ~/ 或绝对路径开头的主目录路径"}}),
+                      list_files))
 
         def read_file(path: str, max_chars: int = 20000) -> str:
-            p = self._safe_path(path)
+            p = self._safe_read_path(path)
             if not p.is_file():
                 return "文件不存在"
             return p.read_text(encoding="utf-8", errors="replace")[: int(max_chars)]
 
-        self.add(Tool("read_file", "读取工作区里的文本文件。", _obj({"path": {"type": "string"}, "max_chars": {"type": "integer"}}, ["path"]),
+        self.add(Tool("read_file",
+                      f"读取工作区（{ws}）或用户主目录（{hm}，如 ~/.openclaw、~/.agents/skills、~/.hermes）里的文本文件（自动拦截密钥/token/config.json 等敏感凭据）。",
+                      _obj({"path": {"type": "string", "description": "相对工作区路径，或 ~/ / 绝对路径"},
+                            "max_chars": {"type": "integer"}}, ["path"]),
                       read_file))
 
         def write_file(path: str, content: str, append: bool = False) -> str:

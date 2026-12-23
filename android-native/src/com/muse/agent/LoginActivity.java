@@ -11,6 +11,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -93,13 +94,31 @@ public class LoginActivity extends Activity {
         EditText passEt = makeInput("密码", true);
         EditText tokEt = makeInput("输入访问令牌（access_token）", true);
         tokEt.setText(api.getToken());
+        View passRow = wrapPasswordToggle(passEt);
+        View tokRow = wrapPasswordToggle(tokEt);
+        LinearLayout tokBox = new LinearLayout(this);
+        tokBox.setOrientation(LinearLayout.VERTICAL);
+        tokBox.addView(tokRow);
+        TextView pasteChip = new TextView(this);
+        pasteChip.setText("从剪贴板一键粘贴令牌");
+        pasteChip.setTextSize(12);
+        pasteChip.setTextColor(UiKit.ACCENT);
+        pasteChip.setPadding(UiKit.dp(this, 6), UiKit.dp(this, 4), UiKit.dp(this, 6), UiKit.dp(this, 4));
+        pasteChip.setOnClickListener(v -> {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence cs = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+                if (cs != null) tokEt.setText(cs.toString().trim());
+            }
+        });
+        tokBox.addView(pasteChip);
         EditText urlEt = makeInput("服务器地址", false);
         urlEt.setText(api.getBaseUrl());
         urlEt.setVisibility(View.GONE);
 
         card.addView(userEt, inputLp());
-        card.addView(passEt, inputLp());
-        card.addView(tokEt, inputLp());
+        card.addView(passRow, inputLp());
+        card.addView(tokBox, inputLp());
 
         TextView toggleUrl = new TextView(this);
         toggleUrl.setText("服务器：" + api.getBaseUrl() + "  （点击修改）");
@@ -136,8 +155,8 @@ public class LoginActivity extends Activity {
             tabPass.setTextColor(tokenMode ? UiKit.SUB : UiKit.TEXT);
             tabTok.setTextColor(tokenMode ? UiKit.TEXT : UiKit.SUB);
             userEt.setVisibility(tokenMode ? View.GONE : View.VISIBLE);
-            passEt.setVisibility(tokenMode ? View.GONE : View.VISIBLE);
-            tokEt.setVisibility(tokenMode ? View.VISIBLE : View.GONE);
+            passRow.setVisibility(tokenMode ? View.GONE : View.VISIBLE);
+            tokBox.setVisibility(tokenMode ? View.VISIBLE : View.GONE);
             errTv.setText("");
         };
         tabPass.setOnClickListener(v -> { tokenMode = false; paintMode.run(); });
@@ -214,9 +233,34 @@ public class LoginActivity extends Activity {
         et.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 12), UiKit.dp(this, 14), UiKit.dp(this, 12));
         et.setBackground(UiKit.round(this, UiKit.BG, 14, UiKit.LINE, 1));
         if (password) {
-            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         }
         return et;
+    }
+
+    private View wrapPasswordToggle(EditText et) {
+        FrameLayout f = new FrameLayout(this);
+        et.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 12), UiKit.dp(this, 44), UiKit.dp(this, 12));
+        f.addView(et, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout eyeWrap = new FrameLayout(this);
+        IconView eye = new IconView(this, IconView.Kind.EYE, UiKit.SUB);
+        eyeWrap.addView(eye, new FrameLayout.LayoutParams(UiKit.dp(this, 19), UiKit.dp(this, 19), Gravity.CENTER));
+        FrameLayout.LayoutParams ep = new FrameLayout.LayoutParams(UiKit.dp(this, 38), UiKit.dp(this, 38), Gravity.END | Gravity.CENTER_VERTICAL);
+        ep.rightMargin = UiKit.dp(this, 4);
+        final boolean[] shown = {false};
+        eyeWrap.setOnClickListener(v -> {
+            shown[0] = !shown[0];
+            int sel = et.getSelectionEnd();
+            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    | (shown[0] ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+            if (sel >= 0) et.setSelection(Math.min(sel, et.getText().length()));
+            eyeWrap.removeAllViews();
+            eyeWrap.addView(new IconView(this, shown[0] ? IconView.Kind.EYE_OFF : IconView.Kind.EYE, UiKit.SUB),
+                    new FrameLayout.LayoutParams(UiKit.dp(this, 19), UiKit.dp(this, 19), Gravity.CENTER));
+        });
+        f.addView(eyeWrap, ep);
+        return f;
     }
 
     private LinearLayout.LayoutParams inputLp() {

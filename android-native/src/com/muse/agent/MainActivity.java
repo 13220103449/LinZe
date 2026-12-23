@@ -1,10 +1,12 @@
 package com.muse.agent;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -13,52 +15,84 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.text.InputType;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.text.Editable;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.TextWatcher;
 import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * 100% Pure Native Android Client for 林泽 (ZERO WebView).
- * Minimal 3-tab ChatGPT-style navigation: Home(Feed) | Chat(Center) | Apps(2-col grid).
+ * Pure Native Android Client for 林泽 v3.2.0 (ZERO WebView, ZERO 1998 AlertDialogs).
+ * Modern ChatGPT / Dot-inspired UI with crisp Canvas vector icons, rounded bottom sheets,
+ * compact right-aligned chat bubbles, and + image/camera/file attachment uploads.
  */
 public class MainActivity extends Activity {
     private static final int TAB_HOME = 0;
     private static final int TAB_CHAT = 1;
     private static final int TAB_APPS = 2;
 
+    private static final int REQ_PICK_IMAGE = 3001;
+    private static final int REQ_PICK_FILE = 3002;
+    private static final int REQ_CAMERA = 3003;
+    private static final int MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+    private static class PendingAttachment {
+        final String name;
+        final String serverPath;
+        final Bitmap thumb;
+        PendingAttachment(String name, String serverPath, Bitmap thumb) {
+            this.name = name; this.serverPath = serverPath; this.thumb = thumb;
+        }
+    }
+
     private ApiClient api;
-    private FrameLayout contentHost;
     private View homeView, chatView, appsView;
-    private LinearLayout chatStream, homeList;
+    private LinearLayout chatStream, homeList, attachStrip;
+    private HorizontalScrollView attachScroll;
     private ScrollView chatScroll;
     private EditText chatInput;
-    private TextView tabHome, tabChat, tabApps, titleChip;
+    private FrameLayout sendBtnWrap;
+    private IconView homeIcon, appsIcon;
+    private TextView homeLbl, appsLbl, titleNameTv;
+    private FrameLayout homeNavWrap, chatNavOrb, appsNavWrap;
     private MediaPlayer mp;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final List<PendingAttachment> pendingAttach = new ArrayList<>();
+
     private int curTab = TAB_CHAT;
     private int currentCid = 1;
     private int lastMsgId = 0;
     private boolean busy = false;
+    private boolean uploading = false;
     private boolean polling = false;
+    private String botName = "林泽";
     private JSONArray cachedBots = new JSONArray();
     private JSONArray cachedConvs = new JSONArray();
 
@@ -71,7 +105,7 @@ public class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         UiKit.applyEdgeToEdge(this, root, UiKit.BG, true);
 
-        contentHost = new FrameLayout(this);
+        FrameLayout contentHost = new FrameLayout(this);
         root.addView(contentHost, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
@@ -106,7 +140,7 @@ public class MainActivity extends Activity {
                 }
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    Toast.makeText(this, "暂时连不上服务器，点此重试或检查网络", Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, "暂时连不上服务器，请检查网络", Toast.LENGTH_LONG).show();
                     if (api.getCookie().isEmpty() && api.getToken().isEmpty()) {
                         startActivity(new Intent(this, LoginActivity.class));
                         finish();
@@ -116,13 +150,15 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    // ------------------------------------------------------------------ Views
+    // ------------------------------------------------------------------ Chat View
     private View buildChatView() {
         FrameLayout wrap = new FrameLayout(this);
+        wrap.setBackgroundColor(UiKit.PANEL);
 
         chatScroll = new ScrollView(this);
         chatScroll.setClipToPadding(false);
-        chatScroll.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 62), UiKit.dp(this, 12), UiKit.dp(this, 16));
+        chatScroll.setVerticalScrollBarEnabled(false);
+        chatScroll.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 68), UiKit.dp(this, 16), UiKit.dp(this, 18));
         chatStream = new LinearLayout(this);
         chatStream.setOrientation(LinearLayout.VERTICAL);
         chatScroll.addView(chatStream);
@@ -135,34 +171,47 @@ public class MainActivity extends Activity {
         wrap.addView(col, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Sleek transparent gradient floating topbar (ChatGPT / Dot style)
+        // Floating frosted-gradient top bar (ChatGPT / Dot style)
         FrameLayout top = new FrameLayout(this);
         GradientDrawable fade = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{UiKit.BG, Color.argb(210, 244, 245, 247), Color.TRANSPARENT});
+                new int[]{UiKit.PANEL, Color.argb(235, 255, 255, 255), Color.TRANSPARENT});
         top.setBackground(fade);
-        top.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 8), UiKit.dp(this, 12), UiKit.dp(this, 10));
+        top.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 8), UiKit.dp(this, 14), UiKit.dp(this, 12));
 
-        TextView menuBtn = makeCircleBtn("≡", 21);
-        menuBtn.setOnClickListener(v -> showConversationDrawer());
+        View menuBtn = makeCircleIconBtn(IconView.Kind.MENU, UiKit.TEXT, v -> showConversationSheet());
         top.addView(menuBtn, new FrameLayout.LayoutParams(
                 UiKit.dp(this, 42), UiKit.dp(this, 42), Gravity.START | Gravity.CENTER_VERTICAL));
 
-        titleChip = new TextView(this);
-        titleChip.setText("🏀  林泽");
-        titleChip.setTextSize(15.5f);
-        titleChip.setTypeface(Typeface.DEFAULT_BOLD);
-        titleChip.setTextColor(UiKit.TEXT);
-        titleChip.setGravity(Gravity.CENTER);
-        titleChip.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 8), UiKit.dp(this, 18), UiKit.dp(this, 8));
-        titleChip.setBackground(UiKit.round(this, UiKit.PANEL, 22, UiKit.LINE, 1));
-        titleChip.setElevation(UiKit.dp(this, 3));
-        titleChip.setOnClickListener(v -> showBotsDialog());
-        top.addView(titleChip, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 40), Gravity.CENTER));
+        // Centered sleek avatar capsule
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setBackground(UiKit.ripple(this, UiKit.PANEL, 22, UiKit.LINE, 1));
+        chip.setElevation(UiKit.dp(this, 2.5f));
+        chip.setPadding(UiKit.dp(this, 6), UiKit.dp(this, 5), UiKit.dp(this, 14), UiKit.dp(this, 5));
+        chip.setOnClickListener(v -> showBotsSheet());
 
-        TextView callBtn = makeCircleBtn("📞", 18);
-        callBtn.setOnClickListener(v -> {
+        FrameLayout avatar = new FrameLayout(this);
+        avatar.setBackground(UiKit.gradient(this, Color.parseColor("#3B82F6"), Color.parseColor("#1D4ED8"),
+                14, GradientDrawable.Orientation.TL_BR));
+        avatar.addView(new IconView(this, IconView.Kind.SPARK, Color.WHITE),
+                new FrameLayout.LayoutParams(UiKit.dp(this, 14), UiKit.dp(this, 14), Gravity.CENTER));
+        LinearLayout.LayoutParams avp = new LinearLayout.LayoutParams(UiKit.dp(this, 28), UiKit.dp(this, 28));
+        avp.rightMargin = UiKit.dp(this, 8);
+        chip.addView(avatar, avp);
+
+        titleNameTv = new TextView(this);
+        titleNameTv.setText(botName);
+        titleNameTv.setTextSize(15);
+        titleNameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        titleNameTv.setTextColor(UiKit.TEXT);
+        chip.addView(titleNameTv);
+
+        top.addView(chip, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, UiKit.dp(this, 38), Gravity.CENTER));
+
+        View callBtn = makeCircleIconBtn(IconView.Kind.PHONE, UiKit.TEXT, v -> {
             Intent i = new Intent(this, CallActivity.class);
             i.putExtra("cid", currentCid);
             startActivity(i);
@@ -171,83 +220,173 @@ public class MainActivity extends Activity {
                 UiKit.dp(this, 42), UiKit.dp(this, 42), Gravity.END | Gravity.CENTER_VERTICAL));
 
         wrap.addView(top, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiKit.dp(this, 60), Gravity.TOP));
+                ViewGroup.LayoutParams.MATCH_PARENT, UiKit.dp(this, 64), Gravity.TOP));
         return wrap;
     }
 
-    private View buildComposer() {
-        LinearLayout outer = new LinearLayout(this);
-        outer.setOrientation(LinearLayout.HORIZONTAL);
-        outer.setGravity(Gravity.CENTER_VERTICAL);
-        outer.setBackgroundColor(UiKit.BG);
-        outer.setPadding(UiKit.dp(this, 10), UiKit.dp(this, 6), UiKit.dp(this, 10), UiKit.dp(this, 8));
+    private View makeCircleIconBtn(IconView.Kind kind, int color, View.OnClickListener click) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(UiKit.ripple(this, UiKit.PANEL, 22, UiKit.LINE, 1));
+        f.setElevation(UiKit.dp(this, 2.5f));
+        f.addView(new IconView(this, kind, color),
+                new FrameLayout.LayoutParams(UiKit.dp(this, 20), UiKit.dp(this, 20), Gravity.CENTER));
+        f.setOnClickListener(click);
+        return f;
+    }
 
+    private View buildComposer() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(UiKit.PANEL);
+        wrap.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 4), UiKit.dp(this, 12), UiKit.dp(this, 10));
+
+        // Attachment preview chips strip
+        attachScroll = new HorizontalScrollView(this);
+        attachScroll.setHorizontalScrollBarEnabled(false);
+        attachScroll.setVisibility(View.GONE);
+        attachStrip = new LinearLayout(this);
+        attachStrip.setOrientation(LinearLayout.HORIZONTAL);
+        attachStrip.setPadding(UiKit.dp(this, 4), UiKit.dp(this, 2), UiKit.dp(this, 4), UiKit.dp(this, 8));
+        attachScroll.addView(attachStrip);
+        wrap.addView(attachScroll);
+
+        // Floating pill: [+]  向林泽发消息  [↑]
         LinearLayout pill = new LinearLayout(this);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setBackground(UiKit.round(this, UiKit.PANEL, 26, UiKit.LINE, 1));
-        pill.setElevation(UiKit.dp(this, 2));
-        pill.setPadding(UiKit.dp(this, 6), UiKit.dp(this, 4), UiKit.dp(this, 6), UiKit.dp(this, 4));
+        pill.setBackground(UiKit.round(this, UiKit.SUBTLE, 27, UiKit.LINE, 1));
+        pill.setPadding(UiKit.dp(this, 6), UiKit.dp(this, 5), UiKit.dp(this, 6), UiKit.dp(this, 5));
 
-        TextView lockBtn = new TextView(this);
-        lockBtn.setText("🔒");
-        lockBtn.setTextSize(17);
-        lockBtn.setGravity(Gravity.CENTER);
-        lockBtn.setOnClickListener(v -> showVaultDialog());
-        pill.addView(lockBtn, new LinearLayout.LayoutParams(UiKit.dp(this, 36), UiKit.dp(this, 36)));
+        FrameLayout plusBtn = new FrameLayout(this);
+        plusBtn.setBackground(UiKit.ripple(this, UiKit.PANEL, 20, UiKit.LINE, 1));
+        plusBtn.addView(new IconView(this, IconView.Kind.PLUS, UiKit.TEXT),
+                new FrameLayout.LayoutParams(UiKit.dp(this, 19), UiKit.dp(this, 19), Gravity.CENTER));
+        plusBtn.setOnClickListener(v -> showAttachSheet());
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(UiKit.dp(this, 38), UiKit.dp(this, 38));
+        pp.rightMargin = UiKit.dp(this, 4);
+        pill.addView(plusBtn, pp);
 
         chatInput = new EditText(this);
         chatInput.setHint("向林泽发消息");
-        chatInput.setHintTextColor(Color.parseColor("#9CA3AF"));
+        chatInput.setHintTextColor(UiKit.MUTED);
         chatInput.setTextColor(UiKit.TEXT);
-        chatInput.setTextSize(15);
+        chatInput.setTextSize(15.5f);
         chatInput.setBackground(null);
         chatInput.setMaxLines(4);
-        chatInput.setPadding(UiKit.dp(this, 6), UiKit.dp(this, 8), UiKit.dp(this, 6), UiKit.dp(this, 8));
+        chatInput.setPadding(UiKit.dp(this, 8), UiKit.dp(this, 8), UiKit.dp(this, 8), UiKit.dp(this, 8));
         chatInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
         pill.addView(chatInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
 
-        TextView sendBtn = new TextView(this);
-        sendBtn.setText("↑");
-        sendBtn.setTextSize(18);
-        sendBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        sendBtn.setTextColor(Color.WHITE);
-        sendBtn.setGravity(Gravity.CENTER);
-        sendBtn.setBackground(UiKit.round(this, UiKit.TEXT, 18, 0, 0));
-        sendBtn.setOnClickListener(v -> sendMessage());
-        pill.addView(sendBtn, new LinearLayout.LayoutParams(UiKit.dp(this, 36), UiKit.dp(this, 36)));
+        sendBtnWrap = new FrameLayout(this);
+        sendBtnWrap.addView(new IconView(this, IconView.Kind.SEND, Color.WHITE),
+                new FrameLayout.LayoutParams(UiKit.dp(this, 18), UiKit.dp(this, 18), Gravity.CENTER));
+        sendBtnWrap.setOnClickListener(v -> sendMessage());
+        pill.addView(sendBtnWrap, new LinearLayout.LayoutParams(UiKit.dp(this, 38), UiKit.dp(this, 38)));
 
+        updateSendBtnState();
+        chatInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { updateSendBtnState(); }
+        });
         chatInput.setOnEditorActionListener((v, actionId, ev) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) { sendMessage(); return true; }
             return false;
         });
 
-        outer.addView(pill, new LinearLayout.LayoutParams(
+        wrap.addView(pill, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        return outer;
+        return wrap;
     }
 
+    private void updateSendBtnState() {
+        boolean ready = !uploading && (!chatInput.getText().toString().trim().isEmpty() || !pendingAttach.isEmpty());
+        sendBtnWrap.setBackground(ready
+                ? UiKit.darkRipple(this, UiKit.TEXT, 20)
+                : UiKit.round(this, Color.parseColor("#CBD5E1"), 20, 0, 0));
+    }
+
+    private void refreshAttachStrip() {
+        attachStrip.removeAllViews();
+        if (pendingAttach.isEmpty()) {
+            attachScroll.setVisibility(View.GONE);
+            updateSendBtnState();
+            return;
+        }
+        attachScroll.setVisibility(View.VISIBLE);
+        for (int i = 0; i < pendingAttach.size(); i++) {
+            final int idx = i;
+            PendingAttachment pa = pendingAttach.get(i);
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.HORIZONTAL);
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            chip.setBackground(UiKit.round(this, UiKit.ACCENT_SOFT, 14, Color.parseColor("#BFDBFE"), 1));
+            chip.setPadding(UiKit.dp(this, 6), UiKit.dp(this, 5), UiKit.dp(this, 8), UiKit.dp(this, 5));
+
+            if (pa.thumb != null) {
+                ImageView iv = new ImageView(this);
+                iv.setImageBitmap(pa.thumb);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setClipToOutline(true);
+                iv.setBackground(UiKit.round(this, UiKit.LINE, 8, 0, 0));
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(UiKit.dp(this, 30), UiKit.dp(this, 30));
+                tp.rightMargin = UiKit.dp(this, 6);
+                chip.addView(iv, tp);
+            } else {
+                IconView fi = new IconView(this, IconView.Kind.FILE, UiKit.ACCENT);
+                LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(UiKit.dp(this, 18), UiKit.dp(this, 18));
+                fp.rightMargin = UiKit.dp(this, 6);
+                chip.addView(fi, fp);
+            }
+
+            TextView nm = new TextView(this);
+            nm.setText(pa.name.length() > 16 ? pa.name.substring(0, 14) + "…" : pa.name);
+            nm.setTextSize(12);
+            nm.setTextColor(UiKit.TEXT);
+            chip.addView(nm);
+
+            FrameLayout rm = new FrameLayout(this);
+            rm.addView(new IconView(this, IconView.Kind.CLOSE, UiKit.SUB),
+                    new FrameLayout.LayoutParams(UiKit.dp(this, 12), UiKit.dp(this, 12), Gravity.CENTER));
+            rm.setOnClickListener(v -> {
+                pendingAttach.remove(idx);
+                refreshAttachStrip();
+            });
+            LinearLayout.LayoutParams rmp = new LinearLayout.LayoutParams(UiKit.dp(this, 22), UiKit.dp(this, 22));
+            rmp.leftMargin = UiKit.dp(this, 4);
+            chip.addView(rm, rmp);
+
+            LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cp.rightMargin = UiKit.dp(this, 8);
+            attachStrip.addView(chip, cp);
+        }
+        updateSendBtnState();
+    }
+
+    // ------------------------------------------------------------------ Home View
     private View buildHomeView() {
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(UiKit.BG);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 18), UiKit.dp(this, 16), UiKit.dp(this, 24));
+        col.setPadding(UiKit.dp(this, 18), UiKit.dp(this, 18), UiKit.dp(this, 18), UiKit.dp(this, 24));
 
         TextView h = new TextView(this);
-        h.setText("主页与动态");
-        h.setTextSize(22);
+        h.setText("你好，欢迎回来");
+        h.setTextSize(24);
         h.setTypeface(Typeface.DEFAULT_BOLD);
         h.setTextColor(UiKit.TEXT);
         col.addView(h);
 
         TextView sub = new TextView(this);
-        sub.setText("今日简报、提醒与待处理事项");
-        sub.setTextSize(13);
+        sub.setText("林泽正在本地为你待命 · 点击卡片快速管理");
+        sub.setTextSize(13.5f);
         sub.setTextColor(UiKit.SUB);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sp.bottomMargin = UiKit.dp(this, 14);
+        sp.topMargin = UiKit.dp(this, 3);
+        sp.bottomMargin = UiKit.dp(this, 18);
         col.addView(sub, sp);
 
         homeList = new LinearLayout(this);
@@ -257,6 +396,7 @@ public class MainActivity extends Activity {
         return sv;
     }
 
+    // ------------------------------------------------------------------ Apps Grid View
     private View buildAppsView() {
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(UiKit.BG);
@@ -267,15 +407,26 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(UiKit.dp(this, 4), 0, UiKit.dp(this, 4), 0);
+
+        LinearLayout titleWrap = new LinearLayout(this);
+        titleWrap.setOrientation(LinearLayout.VERTICAL);
         TextView h = new TextView(this);
         h.setText("功能中心");
-        h.setTextSize(22);
+        h.setTextSize(24);
         h.setTypeface(Typeface.DEFAULT_BOLD);
         h.setTextColor(UiKit.TEXT);
-        header.addView(h, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView setBtn = makeCircleBtn("⚙", 16);
-        setBtn.setOnClickListener(v -> showSettingsDialog());
-        header.addView(setBtn, new LinearLayout.LayoutParams(UiKit.dp(this, 38), UiKit.dp(this, 38)));
+        titleWrap.addView(h);
+        TextView hs = new TextView(this);
+        hs.setText("全部能力均已原生接入");
+        hs.setTextSize(12.5f);
+        hs.setTextColor(UiKit.SUB);
+        titleWrap.addView(hs);
+        header.addView(titleWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        View setBtn = makeCircleIconBtn(IconView.Kind.SETTINGS, UiKit.TEXT, v -> showSettingsSheet());
+        header.addView(setBtn, new LinearLayout.LayoutParams(UiKit.dp(this, 40), UiKit.dp(this, 40)));
+
         LinearLayout.LayoutParams hp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hp.bottomMargin = UiKit.dp(this, 14);
@@ -283,46 +434,62 @@ public class MainActivity extends Activity {
 
         GridLayout grid = new GridLayout(this);
         grid.setColumnCount(2);
-        addAppCard(grid, "🤖", "机器人团队", v -> showBotsDialog());
-        addAppCard(grid, "👥", "多 Bot 群聊", v -> showGroupsDialog());
-        addAppCard(grid, "🧠", "记忆库", v -> showMemoriesDialog());
-        addAppCard(grid, "🔒", "安全保险箱", v -> showVaultDialog());
-        addAppCard(grid, "📞", "实时语音通话", v -> {
-            Intent i = new Intent(this, CallActivity.class);
-            i.putExtra("cid", currentCid);
-            startActivity(i);
-        });
-        addAppCard(grid, "🔄", "检查更新", v -> checkUpdateDialog());
-        addAppCard(grid, "💬", "会话列表", v -> showConversationDrawer());
-        addAppCard(grid, "⚙", "账号与设置", v -> showSettingsDialog());
+        addAppCard(grid, IconView.Kind.BOT, UiKit.ACCENT_SOFT, UiKit.ACCENT,
+                "机器人团队", "创建与派发任务", v -> showBotsSheet());
+        addAppCard(grid, IconView.Kind.GROUP, UiKit.PURPLE_SOFT, UiKit.PURPLE,
+                "多 Bot 群聊", "多智能体协同讨论", v -> showGroupsSheet());
+        addAppCard(grid, IconView.Kind.BRAIN, UiKit.ROSE_SOFT, UiKit.ROSE,
+                "记忆库", "长期偏好与事实", v -> showMemoriesSheet());
+        addAppCard(grid, IconView.Kind.LOCK, UiKit.WARN_SOFT, UiKit.WARN,
+                "安全保险箱", "加密存储账号密钥", v -> showVaultSheet());
+        addAppCard(grid, IconView.Kind.PHONE, UiKit.OK_SOFT, UiKit.OK,
+                "实时语音通话", "声波光球与语音回复", v -> {
+                    Intent i = new Intent(this, CallActivity.class);
+                    i.putExtra("cid", currentCid);
+                    startActivity(i);
+                });
+        addAppCard(grid, IconView.Kind.CHAT, UiKit.TEAL_SOFT, UiKit.TEAL,
+                "会话列表", "切换或新建对话", v -> showConversationSheet());
+        addAppCard(grid, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
+                "检查更新", "当前 v3.2.0", v -> checkUpdateSheet());
+        addAppCard(grid, IconView.Kind.SETTINGS, UiKit.SUBTLE, UiKit.TEXT,
+                "账号与设置", "地址、密码与退出", v -> showSettingsSheet());
+
         col.addView(grid);
         sv.addView(col);
         return sv;
     }
 
-    private void addAppCard(GridLayout grid, String emoji, String title, View.OnClickListener onClick) {
+    private void addAppCard(GridLayout grid, IconView.Kind icon, int tintBg, int tintFg,
+                            String title, String sub, View.OnClickListener onClick) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(UiKit.round(this, UiKit.PANEL, 20, UiKit.LINE, 1));
-        card.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 18), UiKit.dp(this, 16), UiKit.dp(this, 18));
-        card.setElevation(UiKit.dp(this, 1));
+        card.setBackground(UiKit.ripple(this, UiKit.PANEL, 22, UiKit.LINE, 1));
+        card.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 16), UiKit.dp(this, 16), UiKit.dp(this, 16));
+        card.setElevation(UiKit.dp(this, 1.5f));
         card.setOnClickListener(onClick);
 
-        TextView ico = new TextView(this);
-        ico.setText(emoji);
-        ico.setTextSize(22);
-        ico.setGravity(Gravity.CENTER);
-        ico.setBackground(UiKit.round(this, UiKit.BG, 12, 0, 0));
-        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(UiKit.dp(this, 40), UiKit.dp(this, 40));
-        ip.bottomMargin = UiKit.dp(this, 12);
-        card.addView(ico, ip);
+        FrameLayout icoBox = new FrameLayout(this);
+        icoBox.setBackground(UiKit.round(this, tintBg, 14, 0, 0));
+        icoBox.addView(new IconView(this, icon, tintFg),
+                new FrameLayout.LayoutParams(UiKit.dp(this, 22), UiKit.dp(this, 22), Gravity.CENTER));
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(UiKit.dp(this, 44), UiKit.dp(this, 44));
+        ip.bottomMargin = UiKit.dp(this, 14);
+        card.addView(icoBox, ip);
 
         TextView tv = new TextView(this);
         tv.setText(title);
-        tv.setTextSize(15);
+        tv.setTextSize(15.5f);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
         tv.setTextColor(UiKit.TEXT);
         card.addView(tv);
+
+        TextView stv = new TextView(this);
+        stv.setText(sub);
+        stv.setTextSize(12);
+        stv.setTextColor(UiKit.SUB);
+        stv.setPadding(0, UiKit.dp(this, 3), 0, 0);
+        card.addView(stv);
 
         GridLayout.LayoutParams gp = new GridLayout.LayoutParams();
         gp.width = 0;
@@ -332,56 +499,71 @@ public class MainActivity extends Activity {
         grid.addView(card, gp);
     }
 
+    // ------------------------------------------------------------------ Bottom Nav
     private View buildBottomNav() {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackgroundColor(UiKit.PANEL);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(Color.parseColor("#ECEFF4"));
+        container.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER_VERTICAL);
-        nav.setBackgroundColor(UiKit.PANEL);
         nav.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 6), UiKit.dp(this, 12), UiKit.dp(this, 8));
-        nav.setElevation(UiKit.dp(this, 8));
 
-        tabHome = makeNavBtn("⌂\n主页", 12);
-        tabChat = makeNavBtn("🏀", 24);
-        tabApps = makeNavBtn("⊞\n功能", 12);
-        tabHome.setOnClickListener(v -> switchTab(TAB_HOME));
-        tabChat.setOnClickListener(v -> switchTab(TAB_CHAT));
-        tabApps.setOnClickListener(v -> switchTab(TAB_APPS));
+        // Home tab
+        homeNavWrap = new FrameLayout(this);
+        LinearLayout hCol = new LinearLayout(this);
+        hCol.setOrientation(LinearLayout.VERTICAL);
+        hCol.setGravity(Gravity.CENTER);
+        homeIcon = new IconView(this, IconView.Kind.HOME, UiKit.SUB);
+        hCol.addView(homeIcon, new LinearLayout.LayoutParams(UiKit.dp(this, 22), UiKit.dp(this, 22)));
+        homeLbl = new TextView(this);
+        homeLbl.setText("主页");
+        homeLbl.setTextSize(11);
+        homeLbl.setGravity(Gravity.CENTER);
+        homeLbl.setPadding(0, UiKit.dp(this, 2), 0, 0);
+        hCol.addView(homeLbl, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        homeNavWrap.addView(hCol, new FrameLayout.LayoutParams(
+                UiKit.dp(this, 72), UiKit.dp(this, 48), Gravity.CENTER));
+        homeNavWrap.setOnClickListener(v -> switchTab(TAB_HOME));
 
-        nav.addView(wrapNavItem(tabHome, 78, 50));
-        nav.addView(wrapNavItem(tabChat, 54, 50));
-        nav.addView(wrapNavItem(tabApps, 78, 50));
-        return nav;
-    }
+        // Center Chat orb button (sleek blue gradient badge with spark icon)
+        FrameLayout centerWrap = new FrameLayout(this);
+        chatNavOrb = new FrameLayout(this);
+        chatNavOrb.addView(new IconView(this, IconView.Kind.SPARK, Color.WHITE),
+                new FrameLayout.LayoutParams(UiKit.dp(this, 24), UiKit.dp(this, 24), Gravity.CENTER));
+        chatNavOrb.setOnClickListener(v -> switchTab(TAB_CHAT));
+        centerWrap.addView(chatNavOrb, new FrameLayout.LayoutParams(
+                UiKit.dp(this, 48), UiKit.dp(this, 48), Gravity.CENTER));
 
-    private View wrapNavItem(TextView tv, int wDp, int hDp) {
-        FrameLayout f = new FrameLayout(this);
-        f.addView(tv, new FrameLayout.LayoutParams(UiKit.dp(this, wDp), UiKit.dp(this, hDp), Gravity.CENTER));
-        return attachLp(f);
-    }
+        // Apps tab
+        appsNavWrap = new FrameLayout(this);
+        LinearLayout aCol = new LinearLayout(this);
+        aCol.setOrientation(LinearLayout.VERTICAL);
+        aCol.setGravity(Gravity.CENTER);
+        appsIcon = new IconView(this, IconView.Kind.APPS, UiKit.SUB);
+        aCol.addView(appsIcon, new LinearLayout.LayoutParams(UiKit.dp(this, 22), UiKit.dp(this, 22)));
+        appsLbl = new TextView(this);
+        appsLbl.setText("功能");
+        appsLbl.setTextSize(11);
+        appsLbl.setGravity(Gravity.CENTER);
+        appsLbl.setPadding(0, UiKit.dp(this, 2), 0, 0);
+        aCol.addView(appsLbl, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        appsNavWrap.addView(aCol, new FrameLayout.LayoutParams(
+                UiKit.dp(this, 72), UiKit.dp(this, 48), Gravity.CENTER));
+        appsNavWrap.setOnClickListener(v -> switchTab(TAB_APPS));
 
-    private View attachLp(View v) {
-        v.setLayoutParams(new LinearLayout.LayoutParams(0, UiKit.dp(this, 56), 1f));
-        return v;
-    }
-
-    private TextView makeNavBtn(String txt, int sp) {
-        TextView tv = new TextView(this);
-        tv.setText(txt);
-        tv.setTextSize(sp);
-        tv.setLineSpacing(UiKit.dp(this, 1), 1f);
-        tv.setGravity(Gravity.CENTER);
-        return tv;
-    }
-
-    private TextView makeCircleBtn(String txt, int sp) {
-        TextView tv = new TextView(this);
-        tv.setText(txt);
-        tv.setTextSize(sp);
-        tv.setTextColor(UiKit.TEXT);
-        tv.setGravity(Gravity.CENTER);
-        tv.setBackground(UiKit.round(this, UiKit.PANEL, 22, UiKit.LINE, 1));
-        tv.setElevation(UiKit.dp(this, 3));
-        return tv;
+        nav.addView(homeNavWrap, new LinearLayout.LayoutParams(0, UiKit.dp(this, 54), 1f));
+        nav.addView(centerWrap, new LinearLayout.LayoutParams(0, UiKit.dp(this, 54), 1f));
+        nav.addView(appsNavWrap, new LinearLayout.LayoutParams(0, UiKit.dp(this, 54), 1f));
+        container.addView(nav);
+        return container;
     }
 
     private void switchTab(int tab) {
@@ -390,22 +572,32 @@ public class MainActivity extends Activity {
         chatView.setVisibility(tab == TAB_CHAT ? View.VISIBLE : View.GONE);
         appsView.setVisibility(tab == TAB_APPS ? View.VISIBLE : View.GONE);
 
-        tabHome.setBackground(tab == TAB_HOME ? UiKit.round(this, Color.parseColor("#EEF2FF"), 18, 0, 0) : null);
-        tabHome.setTextColor(tab == TAB_HOME ? UiKit.ACCENT : UiKit.SUB);
-        tabHome.setTypeface(tab == TAB_HOME ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        boolean isH = tab == TAB_HOME;
+        boolean isC = tab == TAB_CHAT;
+        boolean isA = tab == TAB_APPS;
 
-        tabChat.setBackground(tab == TAB_CHAT
-                ? UiKit.round(this, Color.parseColor("#E0ECFF"), 25, UiKit.ACCENT, 2)
-                : UiKit.round(this, Color.parseColor("#F1F5F9"), 25, UiKit.LINE, 1));
+        View hInner = ((ViewGroup) homeNavWrap).getChildAt(0);
+        hInner.setBackground(isH ? UiKit.round(this, UiKit.ACCENT_SOFT, 18, 0, 0) : null);
+        homeIcon.setIconColor(isH ? UiKit.ACCENT : UiKit.SUB);
+        homeLbl.setTextColor(isH ? UiKit.ACCENT : UiKit.SUB);
+        homeLbl.setTypeface(isH ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
 
-        tabApps.setBackground(tab == TAB_APPS ? UiKit.round(this, Color.parseColor("#EEF2FF"), 18, 0, 0) : null);
-        tabApps.setTextColor(tab == TAB_APPS ? UiKit.ACCENT : UiKit.SUB);
-        tabApps.setTypeface(tab == TAB_APPS ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        chatNavOrb.setBackground(isC
+                ? UiKit.gradient(this, Color.parseColor("#3B82F6"), Color.parseColor("#1D4ED8"),
+                        24, GradientDrawable.Orientation.TL_BR)
+                : UiKit.round(this, Color.parseColor("#E2E8F0"), 24, 0, 0));
+        chatNavOrb.setElevation(UiKit.dp(this, isC ? 5 : 0));
 
-        if (tab == TAB_HOME) loadHomeOverview();
+        View aInner = ((ViewGroup) appsNavWrap).getChildAt(0);
+        aInner.setBackground(isA ? UiKit.round(this, UiKit.ACCENT_SOFT, 18, 0, 0) : null);
+        appsIcon.setIconColor(isA ? UiKit.ACCENT : UiKit.SUB);
+        appsLbl.setTextColor(isA ? UiKit.ACCENT : UiKit.SUB);
+        appsLbl.setTypeface(isA ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+
+        if (isH) loadHomeOverview();
     }
 
-    // ------------------------------------------------------------------ Data
+    // ------------------------------------------------------------------ Data & Messages
     private void loadChatState() {
         new Thread(() -> {
             try {
@@ -420,8 +612,8 @@ public class MainActivity extends Activity {
                 JSONArray msgs = r.json.optJSONArray("messages");
                 JSONArray pending = r.json.optJSONArray("pending");
                 runOnUiThread(() -> {
-                    String bn = r.json.optString("bot_name", "林泽");
-                    titleChip.setText("🏀  " + bn);
+                    botName = r.json.optString("bot_name", "林泽");
+                    titleNameTv.setText(botName);
                     chatStream.removeAllViews();
                     lastMsgId = 0;
                     if (msgs != null) {
@@ -484,28 +676,61 @@ public class MainActivity extends Activity {
         turn.setGravity(isMe ? Gravity.END : Gravity.START);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tp.bottomMargin = UiKit.dp(this, 10);
+        tp.bottomMargin = UiKit.dp(this, isMe ? 14 : 18);
 
-        TextView b = new TextView(this);
-        b.setText(isMe ? content : formatMd(content));
-        b.setTextSize(15);
-        b.setTextColor(isMe ? UiKit.TEXT : UiKit.TEXT);
-        b.setLineSpacing(UiKit.dp(this, 3), 1f);
-        b.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 10), UiKit.dp(this, 14), UiKit.dp(this, 10));
-        b.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.80f));
-        b.setTextIsSelectable(true);
-        b.setBackground(UiKit.round(this, isMe ? UiKit.ACCENT_SOFT : UiKit.PANEL, 18,
-                isMe ? 0 : UiKit.LINE, isMe ? 0 : 1));
-        turn.addView(b);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        if (isMe) {
+            // Crisp compact right-aligned royal-blue user pill!
+            TextView b = new TextView(this);
+            b.setText(content.trim());
+            b.setTextSize(15.5f);
+            b.setTextColor(Color.WHITE);
+            b.setLineSpacing(UiKit.dp(this, 2.5f), 1f);
+            b.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 10), UiKit.dp(this, 16), UiKit.dp(this, 10));
+            b.setMaxWidth((int) (screenW * 0.78f));
+            b.setTextIsSelectable(true);
+            b.setBackground(UiKit.roundCorners(this, UiKit.ACCENT, 20, 20, 6, 20, 0, 0));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bp.gravity = Gravity.END;
+            turn.addView(b, bp);
+        } else {
+            // Clean ChatGPT-style borderless AI prose + sleek dark code blocks
+            String clean = content == null ? "" : content.trim().replaceAll("\n{3,}", "\n\n");
+            TextView b = new TextView(this);
+            b.setText(formatMd(clean));
+            b.setTextSize(15.5f);
+            b.setTextColor(UiKit.TEXT);
+            b.setLineSpacing(UiKit.dp(this, 3.5f), 1f);
+            b.setMaxWidth((int) (screenW * 0.92f));
+            b.setTextIsSelectable(true);
+            b.setPadding(UiKit.dp(this, 2), UiKit.dp(this, 2), UiKit.dp(this, 4), UiKit.dp(this, 2));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bp.gravity = Gravity.START;
+            turn.addView(b, bp);
 
-        if (!isMe && !content.trim().isEmpty()) {
-            TextView readBtn = new TextView(this);
-            readBtn.setText("▶ 朗读");
-            readBtn.setTextSize(11.5f);
-            readBtn.setTextColor(UiKit.SUB);
-            readBtn.setPadding(UiKit.dp(this, 8), UiKit.dp(this, 4), UiKit.dp(this, 8), UiKit.dp(this, 2));
-            readBtn.setOnClickListener(v -> playTts(content, readBtn));
-            turn.addView(readBtn);
+            if (!clean.isEmpty()) {
+                LinearLayout readChip = new LinearLayout(this);
+                readChip.setOrientation(LinearLayout.HORIZONTAL);
+                readChip.setGravity(Gravity.CENTER_VERTICAL);
+                readChip.setBackground(UiKit.ripple(this, UiKit.SUBTLE, 14, 0, 0));
+                readChip.setPadding(UiKit.dp(this, 9), UiKit.dp(this, 4), UiKit.dp(this, 10), UiKit.dp(this, 4));
+                IconView pIco = new IconView(this, IconView.Kind.PLAY, UiKit.SUB);
+                LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(UiKit.dp(this, 11), UiKit.dp(this, 11));
+                ip.rightMargin = UiKit.dp(this, 4);
+                readChip.addView(pIco, ip);
+                TextView readLbl = new TextView(this);
+                readLbl.setText("朗读");
+                readLbl.setTextSize(11.5f);
+                readLbl.setTextColor(UiKit.SUB);
+                readChip.addView(readLbl);
+                readChip.setOnClickListener(v -> playTts(clean, readChip, readLbl));
+                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rp.topMargin = UiKit.dp(this, 7);
+                turn.addView(readChip, rp);
+            }
         }
         chatStream.addView(turn, tp);
     }
@@ -513,15 +738,15 @@ public class MainActivity extends Activity {
     private void appendPendingCard(JSONObject p) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(UiKit.round(this, Color.parseColor("#FFFBEB"), 16, Color.parseColor("#FCD34D"), 2));
-        card.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 12), UiKit.dp(this, 14), UiKit.dp(this, 12));
+        card.setBackground(UiKit.round(this, UiKit.WARN_SOFT, 18, Color.parseColor("#FCD34D"), 1));
+        card.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 14), UiKit.dp(this, 16), UiKit.dp(this, 14));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = UiKit.dp(this, 10);
+        lp.bottomMargin = UiKit.dp(this, 12);
 
         TextView t = new TextView(this);
-        t.setText("授权请求：" + p.optString("summary", p.optString("tool", "")));
-        t.setTextSize(13.5f);
+        t.setText("授权请求 · " + p.optString("summary", p.optString("tool", "")));
+        t.setTextSize(14);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(UiKit.TEXT);
         card.addView(t);
@@ -530,26 +755,15 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rp.topMargin = UiKit.dp(this, 8);
-        Button allow = new Button(this);
-        allow.setText("允许");
-        allow.setTextColor(Color.WHITE);
-        allow.setAllCaps(false);
-        allow.setBackground(UiKit.round(this, UiKit.OK, 12, 0, 0));
-        Button deny = new Button(this);
-        deny.setText("拒绝");
-        deny.setTextColor(UiKit.TEXT);
-        deny.setAllCaps(false);
-        deny.setBackground(UiKit.round(this, UiKit.PANEL, 12, UiKit.LINE, 1));
-        LinearLayout.LayoutParams bp1 = new LinearLayout.LayoutParams(0, UiKit.dp(this, 36), 1);
+        rp.topMargin = UiKit.dp(this, 10);
+        int pid = p.optInt("id", 0);
+        TextView allow = Sheet.primaryBtn(this, "允许执行", UiKit.OK, Color.WHITE, v -> resolvePending(pid, true));
+        TextView deny = Sheet.primaryBtn(this, "拒绝", UiKit.PANEL, UiKit.TEXT, v -> resolvePending(pid, false));
+        LinearLayout.LayoutParams bp1 = new LinearLayout.LayoutParams(0, UiKit.dp(this, 40), 1);
         bp1.rightMargin = UiKit.dp(this, 8);
         row.addView(allow, bp1);
-        row.addView(deny, new LinearLayout.LayoutParams(0, UiKit.dp(this, 36), 1));
+        row.addView(deny, new LinearLayout.LayoutParams(0, UiKit.dp(this, 40), 1));
         card.addView(row, rp);
-
-        int pid = p.optInt("id", 0);
-        allow.setOnClickListener(v -> resolvePending(pid, true));
-        deny.setOnClickListener(v -> resolvePending(pid, false));
         chatStream.addView(card, lp);
     }
 
@@ -568,10 +782,21 @@ public class MainActivity extends Activity {
     }
 
     private void sendMessage() {
-        String text = chatInput.getText().toString().trim();
-        if (text.isEmpty() || busy) return;
+        String raw = chatInput.getText().toString().trim();
+        if ((raw.isEmpty() && pendingAttach.isEmpty()) || busy || uploading) return;
+
+        StringBuilder sb = new StringBuilder();
+        for (PendingAttachment pa : pendingAttach) {
+            sb.append("[已上传附件：").append(pa.serverPath).append("] ");
+        }
+        if (!raw.isEmpty()) sb.append(raw);
+        final String text = sb.toString().trim();
+
         busy = true;
         chatInput.setText("");
+        pendingAttach.clear();
+        refreshAttachStrip();
+
         try {
             JSONObject tmp = new JSONObject();
             tmp.put("id", 0);
@@ -581,9 +806,9 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
         TextView typing = new TextView(this);
         typing.setText("林泽正在思考…");
-        typing.setTextSize(12.5f);
-        typing.setTextColor(UiKit.SUB);
-        typing.setPadding(UiKit.dp(this, 8), UiKit.dp(this, 2), 0, UiKit.dp(this, 10));
+        typing.setTextSize(13);
+        typing.setTextColor(UiKit.MUTED);
+        typing.setPadding(UiKit.dp(this, 4), UiKit.dp(this, 2), 0, UiKit.dp(this, 10));
         chatStream.addView(typing);
         scrollChatBottom();
 
@@ -612,8 +837,8 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void playTts(String text, TextView btn) {
-        btn.setText("合成中…");
+    private void playTts(String text, LinearLayout chip, TextView lbl) {
+        lbl.setText("合成中…");
         new Thread(() -> {
             try {
                 JSONObject body = new JSONObject();
@@ -630,38 +855,188 @@ public class MainActivity extends Activity {
                             if (mp != null) { try { mp.stop(); mp.release(); } catch (Exception ignored) {} }
                             mp = new MediaPlayer();
                             mp.setDataSource(f.getAbsolutePath());
-                            mp.setOnCompletionListener(p -> btn.setText("▶ 朗读"));
-                            mp.setOnErrorListener((p, w, e) -> { btn.setText("▶ 朗读"); return true; });
+                            mp.setOnCompletionListener(p -> setChipIcon(chip, lbl, IconView.Kind.PLAY, "朗读"));
+                            mp.setOnErrorListener((p, w, e) -> { setChipIcon(chip, lbl, IconView.Kind.PLAY, "朗读"); return true; });
                             mp.prepare();
                             mp.start();
-                            btn.setText("■ 播放中");
+                            setChipIcon(chip, lbl, IconView.Kind.STOP, "播放中");
                         } catch (Exception e) {
-                            btn.setText("▶ 朗读");
+                            setChipIcon(chip, lbl, IconView.Kind.PLAY, "朗读");
                         }
                     });
                 } else {
                     runOnUiThread(() -> {
-                        btn.setText("▶ 朗读");
+                        setChipIcon(chip, lbl, IconView.Kind.PLAY, "朗读");
                         Toast.makeText(this, "语音合成失败", Toast.LENGTH_SHORT).show();
                     });
                 }
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    btn.setText("▶ 朗读");
+                    setChipIcon(chip, lbl, IconView.Kind.PLAY, "朗读");
                     Toast.makeText(this, "语音异常：" + e.getMessage(), Toast.LENGTH_SHORT).show();
                 });
             }
         }).start();
     }
 
+    private void setChipIcon(LinearLayout chip, TextView lbl, IconView.Kind kind, String text) {
+        if (chip.getChildCount() > 0 && chip.getChildAt(0) instanceof IconView) {
+            chip.removeViewAt(0);
+            IconView iv = new IconView(this, kind, UiKit.SUB);
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(UiKit.dp(this, 11), UiKit.dp(this, 11));
+            ip.rightMargin = UiKit.dp(this, 4);
+            chip.addView(iv, 0, ip);
+        }
+        lbl.setText(text);
+    }
+
     private void scrollChatBottom() {
         chatScroll.post(() -> chatScroll.fullScroll(View.FOCUS_DOWN));
     }
 
+    // ------------------------------------------------------------------ Attachments (+ Button)
+    private void showAttachSheet() {
+        Sheet.Handle h = Sheet.create(this, "添加到对话", "支持图片、拍照与文档（单个最大 10 MB）");
+        h.body.addView(Sheet.row(this, IconView.Kind.IMAGE, UiKit.ACCENT_SOFT, UiKit.ACCENT,
+                "相册图片", "从手机相册选择图片并上传", true, v -> {
+                    h.dismiss();
+                    Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                    i.setType("image/*");
+                    startActivityForResult(Intent.createChooser(i, "选择图片"), REQ_PICK_IMAGE);
+                }));
+        h.body.addView(Sheet.row(this, IconView.Kind.CAMERA, UiKit.OK_SOFT, UiKit.OK,
+                "拍照发送", "调用相机拍一张照片发送给林泽", true, v -> {
+                    h.dismiss();
+                    try {
+                        startActivityForResult(new Intent(MediaStore.ACTION_IMAGE_CAPTURE), REQ_CAMERA);
+                    } catch (Exception e) {
+                        Toast.makeText(this, "无法打开相机：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+                    }
+                }));
+        h.body.addView(Sheet.row(this, IconView.Kind.FILE, UiKit.PURPLE_SOFT, UiKit.PURPLE,
+                "文件附件", "PDF、表格、文档或代码文件", true, v -> {
+                    h.dismiss();
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType("*/*");
+                    startActivityForResult(i, REQ_PICK_FILE);
+                }));
+        h.body.addView(Sheet.row(this, IconView.Kind.LOCK, UiKit.WARN_SOFT, UiKit.WARN,
+                "加密发送凭据", "存入安全保险箱，不进入大模型或聊天记录", true, v -> {
+                    h.dismiss();
+                    showAddVaultSheet();
+                }));
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null) return;
+        if (req == REQ_CAMERA) {
+            Bundle extras = data.getExtras();
+            if (extras != null && extras.get("data") instanceof Bitmap) {
+                Bitmap bmp = (Bitmap) extras.get("data");
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                bmp.compress(Bitmap.CompressFormat.JPEG, 90, bos);
+                uploadBytes("camera_" + System.currentTimeMillis() + ".jpg", bos.toByteArray(), makeThumb(bmp));
+            }
+            return;
+        }
+        Uri uri = data.getData();
+        if (uri == null) return;
+        String name = queryDisplayName(uri, req == REQ_PICK_IMAGE ? "image.jpg" : "file.bin");
+        new Thread(() -> {
+            try {
+                InputStream is = getContentResolver().openInputStream(uri);
+                if (is == null) return;
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n, total = 0;
+                while ((n = is.read(buf)) >= 0) {
+                    total += n;
+                    if (total > MAX_UPLOAD_BYTES) {
+                        is.close();
+                        runOnUiThread(() -> Toast.makeText(this, "附件不能超过 10 MB", Toast.LENGTH_SHORT).show());
+                        return;
+                    }
+                    bos.write(buf, 0, n);
+                }
+                is.close();
+                byte[] bytes = bos.toByteArray();
+                Bitmap thumb = null;
+                if (req == REQ_PICK_IMAGE) {
+                    Bitmap raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    if (raw != null) thumb = makeThumb(raw);
+                }
+                final Bitmap fThumb = thumb;
+                runOnUiThread(() -> uploadBytes(name, bytes, fThumb));
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "读取附件失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
+    private Bitmap makeThumb(Bitmap src) {
+        int s = Math.min(src.getWidth(), src.getHeight());
+        Bitmap sq = Bitmap.createBitmap(src, (src.getWidth() - s) / 2, (src.getHeight() - s) / 2, s, s);
+        return Bitmap.createScaledBitmap(sq, 96, 96, true);
+    }
+
+    private String queryDisplayName(Uri uri, String fallback) {
+        try {
+            Cursor c = getContentResolver().query(uri, null, null, null, null);
+            if (c != null) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0 && c.moveToFirst()) {
+                    String s = c.getString(idx);
+                    c.close();
+                    if (s != null && !s.trim().isEmpty()) return s.trim();
+                }
+                c.close();
+            }
+        } catch (Exception ignored) {}
+        return fallback;
+    }
+
+    private void uploadBytes(String name, byte[] bytes, Bitmap thumb) {
+        uploading = true;
+        updateSendBtnState();
+        Toast.makeText(this, "正在上传 " + name + "…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                String b64 = Base64.encodeToString(bytes, Base64.NO_WRAP);
+                JSONObject body = new JSONObject();
+                body.put("name", name);
+                body.put("content_b64", b64);
+                ApiClient.Resp r = api.postJson("/api/upload", body, 60000);
+                runOnUiThread(() -> {
+                    uploading = false;
+                    if (r.ok() && r.json.optBoolean("ok", false)) {
+                        String path = r.json.optString("path", "uploads/" + name);
+                        String outName = r.json.optString("name", name);
+                        pendingAttach.add(new PendingAttachment(outName, path, thumb));
+                        refreshAttachStrip();
+                        Toast.makeText(this, "已添加：" + outName, Toast.LENGTH_SHORT).show();
+                    } else {
+                        updateSendBtnState();
+                        Toast.makeText(this, r.json.optString("error", "上传失败（HTTP " + r.code + "）"), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    uploading = false;
+                    updateSendBtnState();
+                    Toast.makeText(this, "上传异常：" + e.getMessage(), Toast.LENGTH_SHORT).show();
+                });
+            }
+        }).start();
+    }
+
+    // ------------------------------------------------------------------ Home Overview
     private void loadHomeOverview() {
         homeList.removeAllViews();
         TextView loading = new TextView(this);
-        loading.setText("加载中…");
+        loading.setText("正在同步状态…");
         loading.setTextColor(UiKit.SUB);
         homeList.addView(loading);
         new Thread(() -> {
@@ -669,72 +1044,80 @@ public class MainActivity extends Activity {
                 ApiClient.Resp r = api.getJson("/api/overview");
                 runOnUiThread(() -> {
                     homeList.removeAllViews();
-                    if (!r.ok()) { addInfoCard(homeList, "加载失败", "HTTP " + r.code); return; }
-                    addInfoCard(homeList, "今日提醒", String.valueOf(r.json.optInt("reminders_count", 0)) + " 条待办");
-                    addInfoCard(homeList, "长期记忆", String.valueOf(r.json.optInt("memories_count", 0)) + " 条记忆");
-                    addInfoCard(homeList, "待授权任务", String.valueOf(r.json.optInt("pending_count", 0)) + " 项");
-                    addInfoCard(homeList, "机器人团队", String.valueOf(cachedBots.length()) + " 个员工 Bot");
+                    if (!r.ok()) {
+                        homeList.addView(Sheet.emptyState(this, IconView.Kind.SERVER, "暂时无法加载", "HTTP " + r.code));
+                        return;
+                    }
+                    GridLayout stats = new GridLayout(this);
+                    stats.setColumnCount(2);
+                    addStatCard(stats, IconView.Kind.CALENDAR, UiKit.ACCENT_SOFT, UiKit.ACCENT,
+                            "今日提醒", r.json.optInt("reminders_count", 0) + " 条待办");
+                    addStatCard(stats, IconView.Kind.BRAIN, UiKit.ROSE_SOFT, UiKit.ROSE,
+                            "长期记忆", r.json.optInt("memories_count", 0) + " 条记忆");
+                    addStatCard(stats, IconView.Kind.SHIELD, UiKit.WARN_SOFT, UiKit.WARN,
+                            "待授权任务", r.json.optInt("pending_count", 0) + " 项等待");
+                    addStatCard(stats, IconView.Kind.BOT, UiKit.OK_SOFT, UiKit.OK,
+                            "机器人团队", cachedBots.length() + " 位员工");
+                    homeList.addView(stats);
+
+                    TextView sec = Sheet.label(this, "快捷入口");
+                    sec.setPadding(UiKit.dp(this, 4), UiKit.dp(this, 18), 0, UiKit.dp(this, 8));
+                    homeList.addView(sec);
+                    homeList.addView(Sheet.row(this, IconView.Kind.CHAT, UiKit.ACCENT_SOFT, UiKit.ACCENT,
+                            "继续与林泽对话", "回到最近会话", true, v -> switchTab(TAB_CHAT)));
+                    homeList.addView(Sheet.row(this, IconView.Kind.PHONE, UiKit.OK_SOFT, UiKit.OK,
+                            "发起实时语音通话", "声波光球与实时回复", true, v -> {
+                                Intent i = new Intent(this, CallActivity.class);
+                                i.putExtra("cid", currentCid);
+                                startActivity(i);
+                            }));
+                    homeList.addView(Sheet.row(this, IconView.Kind.GROUP, UiKit.PURPLE_SOFT, UiKit.PURPLE,
+                            "多 Bot 群聊", "拉多个助手协同讨论", true, v -> showGroupsSheet()));
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> { homeList.removeAllViews(); addInfoCard(homeList, "网络异常", e.getMessage()); });
+                runOnUiThread(() -> {
+                    homeList.removeAllViews();
+                    homeList.addView(Sheet.emptyState(this, IconView.Kind.SERVER, "网络异常", e.getMessage()));
+                });
             }
         }).start();
     }
 
-    private void addInfoCard(LinearLayout parent, String title, String body) {
+    private void addStatCard(GridLayout grid, IconView.Kind icon, int tintBg, int tintFg, String title, String value) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(UiKit.round(this, UiKit.PANEL, 18, UiKit.LINE, 1));
-        card.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 14), UiKit.dp(this, 16), UiKit.dp(this, 14));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = UiKit.dp(this, 10);
+        card.setBackground(UiKit.round(this, UiKit.PANEL, 20, UiKit.LINE, 1));
+        card.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 16), UiKit.dp(this, 16), UiKit.dp(this, 16));
+        card.setElevation(UiKit.dp(this, 1));
+        FrameLayout icoBox = new FrameLayout(this);
+        icoBox.setBackground(UiKit.round(this, tintBg, 12, 0, 0));
+        icoBox.addView(new IconView(this, icon, tintFg),
+                new FrameLayout.LayoutParams(UiKit.dp(this, 20), UiKit.dp(this, 20), Gravity.CENTER));
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(UiKit.dp(this, 38), UiKit.dp(this, 38));
+        ip.bottomMargin = UiKit.dp(this, 10);
+        card.addView(icoBox, ip);
+        TextView val = new TextView(this);
+        val.setText(value);
+        val.setTextSize(17);
+        val.setTypeface(Typeface.DEFAULT_BOLD);
+        val.setTextColor(UiKit.TEXT);
+        card.addView(val);
         TextView t = new TextView(this);
         t.setText(title);
-        t.setTextSize(13);
+        t.setTextSize(12);
         t.setTextColor(UiKit.SUB);
+        t.setPadding(0, UiKit.dp(this, 2), 0, 0);
         card.addView(t);
-        TextView b = new TextView(this);
-        b.setText(body);
-        b.setTextSize(16);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextColor(UiKit.TEXT);
-        card.addView(b);
-        parent.addView(card, lp);
+
+        GridLayout.LayoutParams gp = new GridLayout.LayoutParams();
+        gp.width = 0;
+        gp.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+        int m = UiKit.dp(this, 5);
+        gp.setMargins(m, m, m, m);
+        grid.addView(card, gp);
     }
 
-    // ------------------------------------------------------------------ Native Dialogs
-    private void showConversationDrawer() {
-        String[] items = new String[cachedConvs.length() + 1];
-        for (int i = 0; i < cachedConvs.length(); i++) {
-            JSONObject c = cachedConvs.optJSONObject(i);
-            items[i] = c != null ? c.optString("title", "会话") : "会话";
-        }
-        items[cachedConvs.length()] = "＋ 新建会话";
-        new AlertDialog.Builder(this).setTitle("切换会话").setItems(items, (d, idx) -> {
-            if (idx == cachedConvs.length()) {
-                new Thread(() -> {
-                    try {
-                        JSONObject b = new JSONObject();
-                        b.put("title", "新会话");
-                        ApiClient.Resp r = api.postJson("/api/conversations/add", b);
-                        if (r.ok()) {
-                            currentCid = r.json.optInt("id", currentCid);
-                            runOnUiThread(() -> { switchTab(TAB_CHAT); loadChatState(); });
-                        }
-                    } catch (Exception ignored) {}
-                }).start();
-            } else {
-                JSONObject c = cachedConvs.optJSONObject(idx);
-                if (c != null) {
-                    currentCid = c.optInt("id", 1);
-                    switchTab(TAB_CHAT);
-                    loadChatState();
-                }
-            }
-        }).show();
-    }
-
+    // ------------------------------------------------------------------ Markdown
     private CharSequence formatMd(String raw) {
         if (raw == null) return "";
         SpannableStringBuilder sb = new SpannableStringBuilder();
@@ -742,15 +1125,14 @@ public class MainActivity extends Activity {
         for (int i = 0; i < blocks.length; i++) {
             String part = blocks[i];
             if (i % 2 == 1) {
-                // Code block: strip optional language line
                 int nl = part.indexOf('\n');
                 String code = nl >= 0 ? part.substring(nl + 1).trim() : part.trim();
                 int st = sb.length();
-                sb.append(code);
+                sb.append(" ").append(code).append(" ");
                 sb.setSpan(new TypefaceSpan("monospace"), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sb.setSpan(new BackgroundColorSpan(Color.parseColor("#EEF2F7")), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new BackgroundColorSpan(UiKit.CODE_BG), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.setSpan(new ForegroundColorSpan(UiKit.CODE_TEXT), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
-                // Inline **bold** and `code`
                 int idx = 0;
                 while (idx < part.length()) {
                     if (part.startsWith("**", idx)) {
@@ -769,6 +1151,7 @@ public class MainActivity extends Activity {
                             sb.append(part, idx + 1, end);
                             sb.setSpan(new TypefaceSpan("monospace"), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                             sb.setSpan(new BackgroundColorSpan(Color.parseColor("#EEF2F7")), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                            sb.setSpan(new ForegroundColorSpan(Color.parseColor("#0F172A")), st, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                             idx = end + 1;
                             continue;
                         }
@@ -780,169 +1163,259 @@ public class MainActivity extends Activity {
         return sb;
     }
 
-    private void showBotsDialog() {
+    // ------------------------------------------------------------------ Modern Bottom Sheets
+    private void showConversationSheet() {
+        Sheet.Handle h = Sheet.create(this, "切换会话", "共 " + cachedConvs.length() + " 个对话");
+        if (cachedConvs.length() == 0) {
+            h.body.addView(Sheet.emptyState(this, IconView.Kind.CHAT, "还没有会话", "点下方按钮开启新对话"));
+        } else {
+            for (int i = 0; i < cachedConvs.length(); i++) {
+                JSONObject c = cachedConvs.optJSONObject(i);
+                if (c == null) continue;
+                int id = c.optInt("id", 1);
+                boolean active = id == currentCid;
+                h.body.addView(Sheet.row(this,
+                        active ? IconView.Kind.CHECK : IconView.Kind.CHAT,
+                        active ? UiKit.ACCENT_SOFT : UiKit.SUBTLE,
+                        active ? UiKit.ACCENT : UiKit.SUB,
+                        c.optString("title", "会话"),
+                        active ? "当前正在查看" : "点击切换",
+                        !active, v -> {
+                            h.dismiss();
+                            currentCid = id;
+                            switchTab(TAB_CHAT);
+                            loadChatState();
+                        }));
+            }
+        }
+        h.body.addView(Sheet.primaryBtn(this, "+  新建会话", UiKit.TEXT, Color.WHITE, v -> {
+            h.dismiss();
+            new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject();
+                    b.put("title", "新会话");
+                    ApiClient.Resp r = api.postJson("/api/conversations/add", b);
+                    if (r.ok()) {
+                        currentCid = r.json.optInt("id", currentCid);
+                        runOnUiThread(() -> { switchTab(TAB_CHAT); loadChatState(); });
+                    }
+                } catch (Exception ignored) {}
+            }).start();
+        }));
+    }
+
+    private void showBotsSheet() {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/bots");
                 if (!r.ok()) return;
                 JSONArray arr = r.json.optJSONArray("bots");
                 cachedBots = arr != null ? arr : new JSONArray();
-                String[] lines = new String[cachedBots.length() + 1];
-                for (int i = 0; i < cachedBots.length(); i++) {
-                    JSONObject b = cachedBots.optJSONObject(i);
-                    lines[i] = "🤖 " + b.optString("name") + " — " + b.optString("duty");
-                }
-                lines[cachedBots.length()] = "＋ 新建员工 Bot";
-                runOnUiThread(() -> new AlertDialog.Builder(this)
-                        .setTitle("机器人团队（" + cachedBots.length() + "）")
-                        .setItems(lines, (d, idx) -> {
-                            if (idx == cachedBots.length()) {
-                                showCreateBotDialog();
-                            } else {
-                                JSONObject b = cachedBots.optJSONObject(idx);
-                                if (b != null) showBotActionDialog(b);
-                            }
-                        })
-                        .setNegativeButton("关闭", null).show());
+                runOnUiThread(() -> {
+                    Sheet.Handle h = Sheet.create(this, "机器人团队", "共 " + cachedBots.length() + " 位员工 Bot");
+                    if (cachedBots.length() == 0) {
+                        h.body.addView(Sheet.emptyState(this, IconView.Kind.BOT, "还没有员工 Bot", "新建一个专职助手帮你分担任务"));
+                    } else {
+                        for (int i = 0; i < cachedBots.length(); i++) {
+                            JSONObject b = cachedBots.optJSONObject(i);
+                            if (b == null) continue;
+                            h.body.addView(Sheet.row(this, IconView.Kind.BOT, UiKit.ACCENT_SOFT, UiKit.ACCENT,
+                                    b.optString("name", "Bot"), b.optString("duty", "暂无职责描述"),
+                                    true, v -> { h.dismiss(); showBotActionSheet(b); }));
+                        }
+                    }
+                    h.body.addView(Sheet.primaryBtn(this, "+  新建员工 Bot", UiKit.ACCENT, Color.WHITE, v -> {
+                        h.dismiss();
+                        showCreateBotSheet();
+                    }));
+                });
             } catch (Exception ignored) {}
         }).start();
     }
 
-    private void showCreateBotDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(UiKit.dp(this, 20), UiKit.dp(this, 10), UiKit.dp(this, 20), 0);
-        EditText nameEt = new EditText(this); nameEt.setHint("名称（如：财务助手）");
-        EditText dutyEt = new EditText(this); dutyEt.setHint("职责描述（如：整理月度账单和预算）");
-        EditText kwEt = new EditText(this); kwEt.setHint("触发关键词（逗号分隔，如：账单,预算）");
-        box.addView(nameEt); box.addView(dutyEt); box.addView(kwEt);
-        new AlertDialog.Builder(this).setTitle("新建员工 Bot").setView(box)
-                .setPositiveButton("创建", (d, w) -> new Thread(() -> {
-                    try {
-                        JSONObject b = new JSONObject();
-                        b.put("name", nameEt.getText().toString().trim());
-                        b.put("duty", dutyEt.getText().toString().trim());
-                        b.put("keywords", kwEt.getText().toString().trim());
-                        ApiClient.Resp r = api.postJson("/api/bots/add", b);
-                        runOnUiThread(() -> {
-                            Toast.makeText(this, r.ok() ? "创建成功" : r.json.optString("error", "创建失败"), Toast.LENGTH_SHORT).show();
-                            if (r.ok()) showBotsDialog();
-                        });
-                    } catch (Exception e) {
-                        runOnUiThread(() -> Toast.makeText(this, "失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
-                    }
-                }).start())
-                .setNegativeButton("取消", null).show();
+    private void showCreateBotSheet() {
+        Sheet.Handle h = Sheet.create(this, "新建员工 Bot", "为你的不同工作场景创建专属助手");
+        h.body.addView(Sheet.label(this, "Bot 名称"));
+        EditText nameEt = Sheet.input(this, "例如：财务助手", false, true);
+        h.body.addView(nameEt);
+        h.body.addView(Sheet.label(this, "职责描述"));
+        EditText dutyEt = Sheet.input(this, "例如：整理月度账单和预算", false, false);
+        h.body.addView(dutyEt);
+        h.body.addView(Sheet.label(this, "触发关键词（选填）"));
+        EditText kwEt = Sheet.input(this, "逗号分隔，例如：账单,预算", false, true);
+        h.body.addView(kwEt);
+        h.body.addView(Sheet.primaryBtn(this, "创建 Bot", UiKit.ACCENT, Color.WHITE, v -> {
+            String nm = nameEt.getText().toString().trim();
+            if (nm.isEmpty()) { Toast.makeText(this, "请填写名称", Toast.LENGTH_SHORT).show(); return; }
+            h.dismiss();
+            new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject();
+                    b.put("name", nm);
+                    b.put("duty", dutyEt.getText().toString().trim());
+                    b.put("keywords", kwEt.getText().toString().trim());
+                    ApiClient.Resp r = api.postJson("/api/bots/add", b);
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, r.ok() ? "创建成功" : r.json.optString("error", "创建失败"), Toast.LENGTH_SHORT).show();
+                        if (r.ok()) showBotsSheet();
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(this, "失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+                }
+            }).start();
+        }));
     }
 
-    private void showBotActionDialog(JSONObject bot) {
+    private void showBotActionSheet(JSONObject bot) {
         int bid = bot.optInt("id", 0);
         String name = bot.optString("name", "Bot");
-        EditText taskEt = new EditText(this);
-        taskEt.setHint("输入要派给「" + name + "」的任务…");
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(UiKit.dp(this, 20), UiKit.dp(this, 8), UiKit.dp(this, 20), 0);
-        TextView dutyTv = new TextView(this);
-        dutyTv.setText("职责：" + bot.optString("duty", "暂无"));
-        dutyTv.setTextColor(UiKit.SUB);
-        box.addView(dutyTv);
-        box.addView(taskEt);
-        new AlertDialog.Builder(this).setTitle("🤖 " + name).setView(box)
-                .setPositiveButton("立即派单", (d, w) -> {
-                    String task = taskEt.getText().toString().trim();
-                    if (task.isEmpty()) return;
-                    Toast.makeText(this, "已派单给「" + name + "」，正在执行…", Toast.LENGTH_SHORT).show();
-                    new Thread(() -> {
-                        try {
-                            JSONObject b = new JSONObject();
-                            b.put("id", bid);
-                            b.put("task", task);
-                            ApiClient.Resp r = api.postJson("/api/bots/dispatch", b, 120000);
-                            runOnUiThread(() -> new AlertDialog.Builder(this)
-                                    .setTitle(name + " 执行结果")
-                                    .setMessage(r.json.optString("reply", r.json.optString("error", "已完成")))
-                                    .setPositiveButton("确定", null).show());
-                        } catch (Exception e) {
-                            runOnUiThread(() -> Toast.makeText(this, "派单失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
-                        }
-                    }).start();
-                })
-                .setNeutralButton("删除 Bot", (d, w) -> new Thread(() -> {
-                    try {
-                        JSONObject b = new JSONObject(); b.put("id", bid);
-                        api.postJson("/api/bots/delete", b);
-                        runOnUiThread(() -> { Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show(); showBotsDialog(); });
-                    } catch (Exception ignored) {}
-                }).start())
-                .setNegativeButton("取消", null).show();
+        Sheet.Handle h = Sheet.create(this, name, bot.optString("duty", "暂无职责描述"));
+        h.body.addView(Sheet.label(this, "派发新任务"));
+        EditText taskEt = Sheet.input(this, "告诉「" + name + "」需要做什么…", false, false);
+        h.body.addView(taskEt);
+        h.body.addView(Sheet.primaryBtn(this, "立即派单执行", UiKit.ACCENT, Color.WHITE, v -> {
+            String task = taskEt.getText().toString().trim();
+            if (task.isEmpty()) return;
+            h.dismiss();
+            Toast.makeText(this, "已派单给「" + name + "」，正在执行…", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject();
+                    b.put("id", bid);
+                    b.put("task", task);
+                    ApiClient.Resp r = api.postJson("/api/bots/dispatch", b, 120000);
+                    runOnUiThread(() -> {
+                        Sheet.Handle rh = Sheet.create(this, name + " · 执行结果", null);
+                        TextView resTv = new TextView(this);
+                        resTv.setText(formatMd(r.json.optString("reply", r.json.optString("error", "已完成"))));
+                        resTv.setTextSize(14.5f);
+                        resTv.setLineSpacing(UiKit.dp(this, 3), 1f);
+                        resTv.setTextColor(UiKit.TEXT);
+                        resTv.setTextIsSelectable(true);
+                        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        rp.bottomMargin = UiKit.dp(this, 14);
+                        rh.body.addView(resTv, rp);
+                        rh.body.addView(Sheet.primaryBtn(this, "知道了", UiKit.TEXT, Color.WHITE, x -> rh.dismiss()));
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(this, "派单失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+                }
+            }).start();
+        }));
+        h.body.addView(Sheet.primaryBtn(this, "删除 Bot", UiKit.DANGER_SOFT, UiKit.DANGER, v -> {
+            h.dismiss();
+            Sheet.confirm(this, "删除「" + name + "」", "删除后该 Bot 不会再被调度。", "确认删除", true, () -> new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject(); b.put("id", bid);
+                    api.postJson("/api/bots/delete", b);
+                    runOnUiThread(() -> { Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show(); showBotsSheet(); });
+                } catch (Exception ignored) {}
+            }).start());
+        }));
     }
 
-    private void showGroupsDialog() {
+    private void showGroupsSheet() {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/groups");
                 JSONArray arr = r.ok() ? r.json.optJSONArray("groups") : new JSONArray();
                 int n = arr != null ? arr.length() : 0;
-                String[] lines = new String[n + 1];
-                for (int i = 0; i < n; i++) {
-                    JSONObject g = arr.optJSONObject(i);
-                    JSONArray ms = g.optJSONArray("members");
-                    lines[i] = "👥 " + g.optString("name") + "（" + (ms != null ? ms.length() : 0) + " 位成员）";
-                }
-                lines[n] = "＋ 新建多 Bot 群聊";
-                runOnUiThread(() -> new AlertDialog.Builder(this)
-                        .setTitle("多 Bot 群聊（" + n + "）")
-                        .setItems(lines, (d, idx) -> {
-                            if (idx == n) showCreateGroupDialog();
-                            else if (arr != null) showGroupChatDialog(arr.optJSONObject(idx));
-                        })
-                        .setNegativeButton("关闭", null).show());
+                runOnUiThread(() -> {
+                    Sheet.Handle h = Sheet.create(this, "多 Bot 群聊", "共 " + n + " 个讨论群 · 支持自动拉人/退群");
+                    if (n == 0) {
+                        h.body.addView(Sheet.emptyState(this, IconView.Kind.GROUP, "还没有群聊", "把多个专职 Bot 拉到一起讨论方案"));
+                    } else {
+                        for (int i = 0; i < n; i++) {
+                            JSONObject g = arr.optJSONObject(i);
+                            if (g == null) continue;
+                            JSONArray ms = g.optJSONArray("members");
+                            h.body.addView(Sheet.row(this, IconView.Kind.GROUP, UiKit.PURPLE_SOFT, UiKit.PURPLE,
+                                    g.optString("name", "群聊"),
+                                    (ms != null ? ms.length() : 0) + " 位成员", true, v -> {
+                                        h.dismiss();
+                                        showGroupChatSheet(g);
+                                    }));
+                        }
+                    }
+                    h.body.addView(Sheet.primaryBtn(this, "+  新建多 Bot 群聊", UiKit.PURPLE, Color.WHITE, v -> {
+                        h.dismiss();
+                        showCreateGroupSheet();
+                    }));
+                });
             } catch (Exception ignored) {}
         }).start();
     }
 
-    private void showCreateGroupDialog() {
+    private void showCreateGroupSheet() {
         if (cachedBots.length() == 0) {
             Toast.makeText(this, "请先创建至少 1 个机器人", Toast.LENGTH_SHORT).show();
             return;
         }
-        String[] names = new String[cachedBots.length()];
+        Sheet.Handle h = Sheet.create(this, "新建多 Bot 群聊", "选择初始成员并命名群聊");
+        h.body.addView(Sheet.label(this, "群聊名称"));
+        EditText gName = Sheet.input(this, "例如：星巴克小程序开发群", false, true);
+        h.body.addView(gName);
+        h.body.addView(Sheet.label(this, "选择初始成员"));
+
         boolean[] checked = new boolean[cachedBots.length()];
         for (int i = 0; i < cachedBots.length(); i++) {
-            names[i] = cachedBots.optJSONObject(i).optString("name");
+            final int idx = i;
             checked[i] = i < 2;
+            JSONObject b = cachedBots.optJSONObject(i);
+            LinearLayout chipRow = new LinearLayout(this);
+            chipRow.setOrientation(LinearLayout.HORIZONTAL);
+            chipRow.setGravity(Gravity.CENTER_VERTICAL);
+            chipRow.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 12), UiKit.dp(this, 14), UiKit.dp(this, 12));
+            Runnable paint = () -> chipRow.setBackground(UiKit.round(this,
+                    checked[idx] ? UiKit.PURPLE_SOFT : UiKit.SUBTLE, 14,
+                    checked[idx] ? UiKit.PURPLE : UiKit.LINE, checked[idx] ? 2 : 1));
+            paint.run();
+            TextView nm = new TextView(this);
+            nm.setText(b.optString("name", "Bot"));
+            nm.setTextSize(14.5f);
+            nm.setTypeface(Typeface.DEFAULT_BOLD);
+            nm.setTextColor(UiKit.TEXT);
+            chipRow.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            IconView ck = new IconView(this, IconView.Kind.CHECK, UiKit.PURPLE);
+            ck.setVisibility(checked[idx] ? View.VISIBLE : View.INVISIBLE);
+            chipRow.addView(ck, new LinearLayout.LayoutParams(UiKit.dp(this, 18), UiKit.dp(this, 18)));
+            chipRow.setOnClickListener(v -> {
+                checked[idx] = !checked[idx];
+                ck.setVisibility(checked[idx] ? View.VISIBLE : View.INVISIBLE);
+                paint.run();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = UiKit.dp(this, 8);
+            h.body.addView(chipRow, lp);
         }
-        EditText gName = new EditText(this);
-        gName.setHint("群名（如：星巴克小程序开发群）");
-        new AlertDialog.Builder(this).setTitle("新建群聊 · 选择初始成员")
-                .setMultiChoiceItems(names, checked, (d, idx, isC) -> checked[idx] = isC)
-                .setView(gName)
-                .setPositiveButton("创建", (d, w) -> {
-                    String gn = gName.getText().toString().trim();
-                    if (gn.isEmpty()) gn = "Bot 讨论群";
-                    JSONArray ids = new JSONArray();
-                    for (int i = 0; i < cachedBots.length(); i++) {
-                        if (checked[i]) ids.put(cachedBots.optJSONObject(i).optInt("id"));
-                    }
-                    final String fgn = gn;
-                    new Thread(() -> {
-                        try {
-                            JSONObject b = new JSONObject();
-                            b.put("name", fgn);
-                            b.put("member_ids", ids);
-                            ApiClient.Resp r = api.postJson("/api/groups/create", b);
-                            runOnUiThread(() -> {
-                                Toast.makeText(this, r.ok() ? "群聊已创建" : r.json.optString("error", "创建失败"), Toast.LENGTH_SHORT).show();
-                                if (r.ok()) showGroupsDialog();
-                            });
-                        } catch (Exception ignored) {}
-                    }).start();
-                })
-                .setNegativeButton("取消", null).show();
+
+        h.body.addView(Sheet.primaryBtn(this, "创建群聊", UiKit.PURPLE, Color.WHITE, v -> {
+            String gn = gName.getText().toString().trim();
+            if (gn.isEmpty()) gn = "Bot 讨论群";
+            JSONArray ids = new JSONArray();
+            for (int i = 0; i < cachedBots.length(); i++) {
+                if (checked[i]) ids.put(cachedBots.optJSONObject(i).optInt("id"));
+            }
+            final String fgn = gn;
+            h.dismiss();
+            new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject();
+                    b.put("name", fgn);
+                    b.put("member_ids", ids);
+                    ApiClient.Resp r = api.postJson("/api/groups/create", b);
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, r.ok() ? "群聊已创建" : r.json.optString("error", "创建失败"), Toast.LENGTH_SHORT).show();
+                        if (r.ok()) showGroupsSheet();
+                    });
+                } catch (Exception ignored) {}
+            }).start();
+        }));
     }
 
-    private void showGroupChatDialog(JSONObject g) {
+    private void showGroupChatSheet(JSONObject g) {
         if (g == null) return;
         int gid = g.optInt("id", 0);
         String gname = g.optString("name", "群聊");
@@ -950,53 +1423,67 @@ public class MainActivity extends Activity {
             try {
                 ApiClient.Resp r = api.getJson("/api/groups/messages?id=" + gid);
                 JSONArray msgs = r.ok() ? r.json.optJSONArray("messages") : new JSONArray();
-                StringBuilder sb = new StringBuilder();
-                if (msgs != null) {
-                    for (int i = Math.max(0, msgs.length() - 12); i < msgs.length(); i++) {
-                        JSONObject m = msgs.optJSONObject(i);
-                        sb.append("[").append(m.optString("sender_name")).append("] ")
-                          .append(m.optString("content")).append("\n\n");
+                runOnUiThread(() -> {
+                    Sheet.Handle h = Sheet.create(this, gname, "群内 Bot 可自主拉人或退群", false, true);
+                    if (msgs == null || msgs.length() == 0) {
+                        h.body.addView(Sheet.emptyState(this, IconView.Kind.CHAT, "还没有讨论记录", "在下方发一句话开启协作"));
+                    } else {
+                        for (int i = Math.max(0, msgs.length() - 16); i < msgs.length(); i++) {
+                            JSONObject m = msgs.optJSONObject(i);
+                            if (m == null) continue;
+                            LinearLayout card = new LinearLayout(this);
+                            card.setOrientation(LinearLayout.VERTICAL);
+                            card.setBackground(UiKit.round(this, UiKit.SUBTLE, 14, 0, 0));
+                            card.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 9), UiKit.dp(this, 12), UiKit.dp(this, 9));
+                            TextView sn = new TextView(this);
+                            sn.setText(m.optString("sender_name", "成员"));
+                            sn.setTextSize(12);
+                            sn.setTypeface(Typeface.DEFAULT_BOLD);
+                            sn.setTextColor(UiKit.PURPLE);
+                            card.addView(sn);
+                            TextView ct = new TextView(this);
+                            ct.setText(formatMd(m.optString("content", "")));
+                            ct.setTextSize(14);
+                            ct.setTextColor(UiKit.TEXT);
+                            ct.setPadding(0, UiKit.dp(this, 2), 0, 0);
+                            card.addView(ct);
+                            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                            lp.bottomMargin = UiKit.dp(this, 8);
+                            h.body.addView(card, lp);
+                        }
                     }
-                }
-                EditText et = new EditText(this);
-                et.setHint("在群里发言（Bot 可自动拉人或退群）…");
-                LinearLayout box = new LinearLayout(this);
-                box.setOrientation(LinearLayout.VERTICAL);
-                box.setPadding(UiKit.dp(this, 18), UiKit.dp(this, 8), UiKit.dp(this, 18), 0);
-                TextView hist = new TextView(this);
-                hist.setText(sb.length() > 0 ? sb.toString().trim() : "还没有消息，发第一句话开启讨论吧");
-                hist.setTextSize(13);
-                hist.setTextColor(UiKit.TEXT);
-                ScrollView sc = new ScrollView(this);
-                sc.addView(hist);
-                box.addView(sc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiKit.dp(this, 240)));
-                box.addView(et);
-                runOnUiThread(() -> new AlertDialog.Builder(this).setTitle("👥 " + gname).setView(box)
-                        .setPositiveButton("发送讨论", (d, w) -> {
-                            String txt = et.getText().toString().trim();
-                            if (txt.isEmpty()) return;
-                            Toast.makeText(this, "群成员讨论中…", Toast.LENGTH_SHORT).show();
-                            new Thread(() -> {
-                                try {
-                                    JSONObject b = new JSONObject(); b.put("id", gid); b.put("text", txt);
-                                    api.postJson("/api/groups/send", b, 120000);
-                                    runOnUiThread(() -> showGroupChatDialog(g));
-                                } catch (Exception ignored) {}
-                            }).start();
-                        })
-                        .setNeutralButton("删群", (d, w) -> new Thread(() -> {
+                    EditText et = Sheet.input(this, "在群里发言…", false, false);
+                    h.body.addView(et);
+                    h.body.addView(Sheet.primaryBtn(this, "发送讨论", UiKit.PURPLE, Color.WHITE, v -> {
+                        String txt = et.getText().toString().trim();
+                        if (txt.isEmpty()) return;
+                        h.dismiss();
+                        Toast.makeText(this, "群成员正在讨论…", Toast.LENGTH_SHORT).show();
+                        new Thread(() -> {
+                            try {
+                                JSONObject b = new JSONObject(); b.put("id", gid); b.put("text", txt);
+                                api.postJson("/api/groups/send", b, 120000);
+                                runOnUiThread(() -> showGroupChatSheet(g));
+                            } catch (Exception ignored) {}
+                        }).start();
+                    }));
+                    h.body.addView(Sheet.primaryBtn(this, "删除群聊", UiKit.DANGER_SOFT, UiKit.DANGER, v -> {
+                        h.dismiss();
+                        Sheet.confirm(this, "删除群聊", "确认删除「" + gname + "」？", "删除", true, () -> new Thread(() -> {
                             try {
                                 JSONObject b = new JSONObject(); b.put("id", gid);
                                 api.postJson("/api/groups/delete", b);
-                                runOnUiThread(this::showGroupsDialog);
+                                runOnUiThread(this::showGroupsSheet);
                             } catch (Exception ignored) {}
-                        }).start())
-                        .setNegativeButton("关闭", null).show());
+                        }).start());
+                    }));
+                });
             } catch (Exception ignored) {}
         }).start();
     }
 
-    private void showMemoriesDialog() {
+    private void showMemoriesSheet() {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/memories");
@@ -1008,155 +1495,206 @@ public class MainActivity extends Activity {
                         if (m != null && !"deleted".equals(m.optString("status"))) live.put(m);
                     }
                 }
-                String[] lines = new String[live.length() + 1];
-                for (int i = 0; i < live.length(); i++) {
-                    lines[i] = "• " + live.optJSONObject(i).optString("content");
-                }
-                lines[live.length()] = "＋ 添加新记忆";
-                runOnUiThread(() -> new AlertDialog.Builder(this)
-                        .setTitle("记忆库（" + live.length() + "）")
-                        .setItems(lines, (d, idx) -> {
-                            if (idx == live.length()) {
-                                EditText et = new EditText(this);
-                                et.setHint("例如：我每周二四六晚上去健身");
-                                new AlertDialog.Builder(this).setTitle("添加记忆").setView(et)
-                                        .setPositiveButton("保存", (d2, w2) -> new Thread(() -> {
-                                            try {
-                                                JSONObject b = new JSONObject();
-                                                b.put("category", "fact");
-                                                b.put("content", et.getText().toString().trim());
-                                                api.postJson("/api/memories/add", b);
-                                                runOnUiThread(this::showMemoriesDialog);
-                                            } catch (Exception ignored) {}
-                                        }).start())
-                                        .setNegativeButton("取消", null).show();
-                            } else {
-                                JSONObject m = live.optJSONObject(idx);
-                                int mid = m.optInt("id", 0);
-                                new AlertDialog.Builder(this).setTitle("记忆详情")
-                                        .setMessage(m.optString("content"))
-                                        .setPositiveButton("关闭", null)
-                                        .setNegativeButton("删除", (d2, w2) -> new Thread(() -> {
-                                            try {
-                                                JSONObject b = new JSONObject(); b.put("id", mid);
-                                                api.postJson("/api/memories/delete", b);
-                                                runOnUiThread(this::showMemoriesDialog);
-                                            } catch (Exception ignored) {}
-                                        }).start()).show();
-                            }
-                        })
-                        .setNegativeButton("关闭", null).show());
+                runOnUiThread(() -> {
+                    Sheet.Handle h = Sheet.create(this, "记忆库", "共 " + live.length() + " 条长期记忆", false, live.length() > 3);
+                    if (live.length() == 0) {
+                        h.body.addView(Sheet.emptyState(this, IconView.Kind.BRAIN, "还没有记忆", "添加你的偏好与习惯，林泽会一直记住"));
+                    } else {
+                        for (int i = 0; i < live.length(); i++) {
+                            JSONObject m = live.optJSONObject(i);
+                            if (m == null) continue;
+                            int mid = m.optInt("id", 0);
+                            String content = m.optString("content", "");
+                            h.body.addView(Sheet.row(this, IconView.Kind.BRAIN, UiKit.ROSE_SOFT, UiKit.ROSE,
+                                    content.length() > 36 ? content.substring(0, 36) + "…" : content,
+                                    m.optString("category", "fact"), true, v -> {
+                                        h.dismiss();
+                                        Sheet.Handle dh = Sheet.create(this, "记忆详情", null);
+                                        TextView body = new TextView(this);
+                                        body.setText(content);
+                                        body.setTextSize(15);
+                                        body.setLineSpacing(UiKit.dp(this, 3.5f), 1f);
+                                        body.setTextColor(UiKit.TEXT);
+                                        body.setTextIsSelectable(true);
+                                        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                                        bp.bottomMargin = UiKit.dp(this, 16);
+                                        dh.body.addView(body, bp);
+                                        dh.body.addView(Sheet.primaryBtn(this, "删除这条记忆", UiKit.DANGER_SOFT, UiKit.DANGER, x -> {
+                                            dh.dismiss();
+                                            new Thread(() -> {
+                                                try {
+                                                    JSONObject b = new JSONObject(); b.put("id", mid);
+                                                    api.postJson("/api/memories/delete", b);
+                                                    runOnUiThread(this::showMemoriesSheet);
+                                                } catch (Exception ignored) {}
+                                            }).start();
+                                        }));
+                                    }));
+                        }
+                    }
+                    h.body.addView(Sheet.primaryBtn(this, "+  添加新记忆", UiKit.TEXT, Color.WHITE, v -> {
+                        h.dismiss();
+                        Sheet.Handle ah = Sheet.create(this, "添加新记忆", "林泽会在后续对话里自动参考");
+                        EditText et = Sheet.input(this, "例如：我每周二四六晚上去健身", false, false);
+                        ah.body.addView(et);
+                        ah.body.addView(Sheet.primaryBtn(this, "保存记忆", UiKit.ACCENT, Color.WHITE, x -> {
+                            String txt = et.getText().toString().trim();
+                            if (txt.isEmpty()) return;
+                            ah.dismiss();
+                            new Thread(() -> {
+                                try {
+                                    JSONObject b = new JSONObject();
+                                    b.put("category", "fact");
+                                    b.put("content", txt);
+                                    api.postJson("/api/memories/add", b);
+                                    runOnUiThread(this::showMemoriesSheet);
+                                } catch (Exception ignored) {}
+                            }).start();
+                        }));
+                    }));
+                });
             } catch (Exception ignored) {}
         }).start();
     }
 
-    private void showVaultDialog() {
+    private void showVaultSheet() {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/vault");
                 JSONArray arr = r.ok() ? r.json.optJSONArray("items") : new JSONArray();
                 int n = arr != null ? arr.length() : 0;
-                String[] lines = new String[n + 1];
-                for (int i = 0; i < n; i++) {
-                    JSONObject it = arr.optJSONObject(i);
-                    lines[i] = "🔒 " + it.optString("name") + (it.optString("username").isEmpty() ? "" : "（" + it.optString("username") + "）");
-                }
-                lines[n] = "＋ 加密新增凭据";
-                runOnUiThread(() -> new AlertDialog.Builder(this)
-                        .setTitle("安全保险箱（" + n + "）")
-                        .setItems(lines, (d, idx) -> {
-                            if (idx == n) showAddVaultDialog();
-                            else if (arr != null) showVaultItemAction(arr.optJSONObject(idx));
-                        })
-                        .setNegativeButton("关闭", null).show());
+                runOnUiThread(() -> {
+                    Sheet.Handle h = Sheet.create(this, "安全保险箱", "本地加密存储 · 不进入大模型");
+                    if (n == 0) {
+                        h.body.addView(Sheet.emptyState(this, IconView.Kind.LOCK, "保险箱为空", "账号、密码和 API 密钥请存这里，比直接发消息更安全"));
+                    } else {
+                        for (int i = 0; i < n; i++) {
+                            JSONObject it = arr.optJSONObject(i);
+                            if (it == null) continue;
+                            String u = it.optString("username", "");
+                            h.body.addView(Sheet.row(this, IconView.Kind.LOCK, UiKit.WARN_SOFT, UiKit.WARN,
+                                    it.optString("name", "凭据"), u.isEmpty() ? "未填写账号" : u,
+                                    true, v -> { h.dismiss(); showVaultItemSheet(it); }));
+                        }
+                    }
+                    h.body.addView(Sheet.primaryBtn(this, "+  加密新增凭据", UiKit.WARN, Color.WHITE, v -> {
+                        h.dismiss();
+                        showAddVaultSheet();
+                    }));
+                });
             } catch (Exception ignored) {}
         }).start();
     }
 
-    private void showAddVaultDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(UiKit.dp(this, 20), UiKit.dp(this, 10), UiKit.dp(this, 20), 0);
-        EditText nameEt = new EditText(this); nameEt.setHint("名称/用途（如：星巴克后台）");
-        EditText userEt = new EditText(this); userEt.setHint("账号/用户名（选填）");
-        EditText secEt = new EditText(this); secEt.setHint("密码/密钥（本地加密，不进大模型）");
-        secEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        box.addView(nameEt); box.addView(userEt); box.addView(secEt);
-        new AlertDialog.Builder(this)
-                .setTitle("🔒 加密保存凭据")
-                .setView(box)
-                .setPositiveButton("加密保存", (d, w) -> new Thread(() -> {
-                    try {
-                        JSONObject b = new JSONObject();
-                        b.put("name", nameEt.getText().toString().trim());
-                        b.put("username", userEt.getText().toString().trim());
-                        b.put("secret", secEt.getText().toString());
-                        b.put("notify_chat", true);
-                        b.put("conversation_id", currentCid);
-                        ApiClient.Resp r = api.postJson("/api/vault/add", b);
-                        runOnUiThread(() -> {
-                            Toast.makeText(this, r.ok() ? "已加密保存" : r.json.optString("error", "保存失败"), Toast.LENGTH_SHORT).show();
-                            if (r.ok()) loadChatState();
-                        });
-                    } catch (Exception e) {
-                        runOnUiThread(() -> Toast.makeText(this, "保存异常：" + e.getMessage(), Toast.LENGTH_SHORT).show());
-                    }
-                }).start())
-                .setNegativeButton("取消", null).show();
+    private void showAddVaultSheet() {
+        Sheet.Handle h = Sheet.create(this, "加密保存凭据", "本地密文存储，绝不进入聊天记录或大模型");
+        h.body.addView(Sheet.label(this, "名称 / 用途"));
+        EditText nameEt = Sheet.input(this, "例如：星巴克后台", false, true);
+        h.body.addView(nameEt);
+        h.body.addView(Sheet.label(this, "账号 / 用户名（选填）"));
+        EditText userEt = Sheet.input(this, "例如：admin@example.com", false, true);
+        h.body.addView(userEt);
+        h.body.addView(Sheet.label(this, "密码 / 密钥"));
+        EditText secEt = Sheet.input(this, "输入密码或 API Key", true, true);
+        h.body.addView(secEt);
+        h.body.addView(Sheet.primaryBtn(this, "加密保存", UiKit.ACCENT, Color.WHITE, v -> {
+            String nm = nameEt.getText().toString().trim();
+            String sec = secEt.getText().toString();
+            if (nm.isEmpty() || sec.isEmpty()) {
+                Toast.makeText(this, "请填写名称和密钥", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            h.dismiss();
+            new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject();
+                    b.put("name", nm);
+                    b.put("username", userEt.getText().toString().trim());
+                    b.put("secret", sec);
+                    b.put("notify_chat", true);
+                    b.put("conversation_id", currentCid);
+                    ApiClient.Resp r = api.postJson("/api/vault/add", b);
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, r.ok() ? "已加密保存" : r.json.optString("error", "保存失败"), Toast.LENGTH_SHORT).show();
+                        if (r.ok()) loadChatState();
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(this, "保存异常：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+                }
+            }).start();
+        }));
     }
 
-    private void showVaultItemAction(JSONObject it) {
-        if (it == null) return;
+    private void showVaultItemSheet(JSONObject it) {
         int vid = it.optInt("id", 0);
-        new AlertDialog.Builder(this).setTitle("🔒 " + it.optString("name"))
-                .setMessage("账号：" + (it.optString("username").isEmpty() ? "未填写" : it.optString("username")) + "\n密钥：••••••••")
-                .setPositiveButton("查看并复制", (d, w) -> new Thread(() -> {
-                    try {
-                        JSONObject b = new JSONObject(); b.put("id", vid);
-                        ApiClient.Resp r = api.postJson("/api/vault/reveal", b);
-                        String sec = r.json.optString("secret", "");
-                        runOnUiThread(() -> {
-                            if (r.ok()) {
-                                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("secret", sec));
-                                new AlertDialog.Builder(this).setTitle(it.optString("name"))
-                                        .setMessage("已复制到剪贴板：\n" + sec).setPositiveButton("关闭", null).show();
-                            } else {
-                                Toast.makeText(this, r.json.optString("error", "读取失败"), Toast.LENGTH_SHORT).show();
-                            }
-                        });
-                    } catch (Exception ignored) {}
-                }).start())
-                .setNeutralButton("删除", (d, w) -> new Thread(() -> {
-                    try {
-                        JSONObject b = new JSONObject(); b.put("id", vid);
-                        api.postJson("/api/vault/delete", b);
-                        runOnUiThread(this::showVaultDialog);
-                    } catch (Exception ignored) {}
-                }).start())
-                .setNegativeButton("取消", null).show();
+        String name = it.optString("name", "凭据");
+        String user = it.optString("username", "");
+        Sheet.Handle h = Sheet.create(this, name, user.isEmpty() ? "未填写账号" : ("账号：" + user));
+        h.body.addView(Sheet.primaryBtn(this, "解密查看并复制", UiKit.ACCENT, Color.WHITE, v -> {
+            h.dismiss();
+            new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject(); b.put("id", vid);
+                    ApiClient.Resp r = api.postJson("/api/vault/reveal", b);
+                    String sec = r.json.optString("secret", "");
+                    runOnUiThread(() -> {
+                        if (r.ok()) {
+                            ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                            if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("secret", sec));
+                            Sheet.Handle rh = Sheet.create(this, name, "已自动复制到剪贴板");
+                            TextView sv = new TextView(this);
+                            sv.setText(sec);
+                            sv.setTextSize(15);
+                            sv.setTypeface(Typeface.MONOSPACE);
+                            sv.setTextColor(UiKit.TEXT);
+                            sv.setBackground(UiKit.round(this, UiKit.SUBTLE, 14, UiKit.LINE, 1));
+                            sv.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14), UiKit.dp(this, 14));
+                            sv.setTextIsSelectable(true);
+                            LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                            sp.bottomMargin = UiKit.dp(this, 12);
+                            rh.body.addView(sv, sp);
+                            rh.body.addView(Sheet.primaryBtn(this, "完成", UiKit.TEXT, Color.WHITE, x -> rh.dismiss()));
+                        } else {
+                            Toast.makeText(this, r.json.optString("error", "读取失败"), Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                } catch (Exception ignored) {}
+            }).start();
+        }));
+        h.body.addView(Sheet.primaryBtn(this, "删除凭据", UiKit.DANGER_SOFT, UiKit.DANGER, v -> {
+            h.dismiss();
+            Sheet.confirm(this, "删除凭据", "确认永久删除「" + name + "」？", "确认删除", true, () -> new Thread(() -> {
+                try {
+                    JSONObject b = new JSONObject(); b.put("id", vid);
+                    api.postJson("/api/vault/delete", b);
+                    runOnUiThread(this::showVaultSheet);
+                } catch (Exception ignored) {}
+            }).start());
+        }));
     }
 
-    private void checkUpdateDialog() {
+    private void checkUpdateSheet() {
         Toast.makeText(this, "正在检查最新版本…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/version?force=1");
-                String cur = "3.1.0";
+                String cur = "3.2.0";
                 String latest = r.json.optString("latest", cur);
                 String dl = r.json.optString("android_apk", "");
                 String page = r.json.optString("html_url", "https://github.com/13220103449/LinZe/releases");
                 boolean newer = !latest.equals(cur) && r.json.optBoolean("has_update", false);
                 runOnUiThread(() -> {
-                    AlertDialog.Builder b = new AlertDialog.Builder(this)
-                            .setTitle("检测更新")
-                            .setMessage(newer ? ("发现新版本 v" + latest + "\n" + r.json.optString("title")) : ("当前已是最新版本 v" + cur));
-                    if (newer && !dl.isEmpty()) {
-                        b.setPositiveButton("下载 APK", (d, w) -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(dl))));
-                    } else {
-                        b.setPositiveButton("打开发布页", (d, w) -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(page))));
-                    }
-                    b.setNegativeButton("关闭", null).show();
+                    Sheet.Handle h = Sheet.create(this, newer ? ("发现新版本 v" + latest) : "已是最新版本",
+                            newer ? r.json.optString("title") : ("当前运行纯原生版 v" + cur));
+                    h.body.addView(Sheet.primaryBtn(this,
+                            newer && !dl.isEmpty() ? "下载新版本 APK" : "打开 GitHub 发布页",
+                            UiKit.ACCENT, Color.WHITE, v -> {
+                                h.dismiss();
+                                startActivity(new Intent(Intent.ACTION_VIEW,
+                                        Uri.parse(newer && !dl.isEmpty() ? dl : page)));
+                            }));
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "检查失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
@@ -1164,29 +1702,33 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void showSettingsDialog() {
-        String[] items = new String[]{
-                "修改服务器地址（当前：" + api.getBaseUrl() + "）",
-                "设置 / 修改登录账号密码",
-                "检查更新（当前 v3.1.0 纯原生版）",
-                "退出登录"
-        };
-        new AlertDialog.Builder(this).setTitle("账号与设置").setItems(items, (d, i) -> {
-            if (i == 0) {
-                EditText et = new EditText(this); et.setText(api.getBaseUrl());
-                new AlertDialog.Builder(this).setTitle("修改服务器地址").setView(et)
-                        .setPositiveButton("保存", (d2, w2) -> { api.setBaseUrl(et.getText().toString()); loadChatState(); })
-                        .setNegativeButton("取消", null).show();
-            } else if (i == 1) {
-                LinearLayout box = new LinearLayout(this);
-                box.setOrientation(LinearLayout.VERTICAL);
-                box.setPadding(UiKit.dp(this, 20), UiKit.dp(this, 10), UiKit.dp(this, 20), 0);
-                EditText uEt = new EditText(this); uEt.setHint("新用户名"); uEt.setText(api.getUsername());
-                EditText pEt = new EditText(this); pEt.setHint("新密码（至少6位）");
-                pEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-                box.addView(uEt); box.addView(pEt);
-                new AlertDialog.Builder(this).setTitle("设置 / 修改账号密码").setView(box)
-                        .setPositiveButton("保存", (d2, w2) -> new Thread(() -> {
+    private void showSettingsSheet() {
+        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.2.0");
+        h.body.addView(Sheet.row(this, IconView.Kind.SERVER, UiKit.ACCENT_SOFT, UiKit.ACCENT,
+                "服务器地址", api.getBaseUrl(), true, v -> {
+                    h.dismiss();
+                    Sheet.Handle sh = Sheet.create(this, "修改服务器地址", "支持公网域名或局域网 IP");
+                    EditText et = Sheet.input(this, "https://linze.dhmip.cn", false, true);
+                    et.setText(api.getBaseUrl());
+                    sh.body.addView(et);
+                    sh.body.addView(Sheet.primaryBtn(this, "保存并重连", UiKit.ACCENT, Color.WHITE, x -> {
+                        api.setBaseUrl(et.getText().toString());
+                        sh.dismiss();
+                        loadChatState();
+                    }));
+                }));
+        h.body.addView(Sheet.row(this, IconView.Kind.SHIELD, UiKit.OK_SOFT, UiKit.OK,
+                "登录账号与密码", "设置或修改网页/App 通用密码", true, v -> {
+                    h.dismiss();
+                    Sheet.Handle ph = Sheet.create(this, "账号与密码", "修改后网页与客户端同步生效");
+                    EditText uEt = Sheet.input(this, "用户名", false, true);
+                    uEt.setText(api.getUsername());
+                    EditText pEt = Sheet.input(this, "新密码（至少 6 位）", true, true);
+                    ph.body.addView(uEt);
+                    ph.body.addView(pEt);
+                    ph.body.addView(Sheet.primaryBtn(this, "保存", UiKit.ACCENT, Color.WHITE, x -> {
+                        ph.dismiss();
+                        new Thread(() -> {
                             try {
                                 JSONObject b = new JSONObject();
                                 b.put("username", uEt.getText().toString().trim());
@@ -1195,16 +1737,19 @@ public class MainActivity extends Activity {
                                 runOnUiThread(() -> Toast.makeText(this,
                                         r.ok() ? "已更新账号密码" : r.json.optString("error", "保存失败"), Toast.LENGTH_SHORT).show());
                             } catch (Exception ignored) {}
-                        }).start())
-                        .setNegativeButton("取消", null).show();
-            } else if (i == 2) checkUpdateDialog();
-            else if (i == 3) {
-                new Thread(() -> {
-                    api.logout();
-                    runOnUiThread(() -> { startActivity(new Intent(this, LoginActivity.class)); finish(); });
-                }).start();
-            }
-        }).show();
+                        }).start();
+                    }));
+                }));
+        h.body.addView(Sheet.row(this, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
+                "检查更新", "当前版本 v3.2.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
+        h.body.addView(Sheet.row(this, IconView.Kind.LOGOUT, UiKit.DANGER_SOFT, UiKit.DANGER,
+                "退出登录", "清除本地会话并返回登录页", false, v -> {
+                    h.dismiss();
+                    Sheet.confirm(this, "退出登录", "确认退出当前账号吗？", "退出", true, () -> new Thread(() -> {
+                        api.logout();
+                        runOnUiThread(() -> { startActivity(new Intent(this, LoginActivity.class)); finish(); });
+                    }).start());
+                }));
     }
 
     @Override
@@ -1213,11 +1758,7 @@ public class MainActivity extends Activity {
             switchTab(TAB_CHAT);
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle("林泽")
-                .setMessage("确定退出应用吗？")
-                .setPositiveButton("退出", (d, w) -> finish())
-                .setNegativeButton("取消", null).show();
+        Sheet.confirm(this, "退出林泽", "确定要关闭应用吗？", "退出", false, this::finish);
     }
 
     @Override

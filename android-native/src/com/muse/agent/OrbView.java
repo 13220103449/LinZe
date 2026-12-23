@@ -13,6 +13,7 @@ public class OrbView extends View {
     public static final int MODE_LISTENING = 0;
     public static final int MODE_THINKING = 1;
     public static final int MODE_SPEAKING = 2;
+    public static final int MODE_IDLE = 3;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -61,6 +62,12 @@ public class OrbView extends View {
             c2 = Color.parseColor("#0EA5E9");
             c3 = Color.parseColor("#1E3A8A");
             halo = Color.argb(105, 16, 185, 129);
+        } else if (mode == MODE_IDLE) {
+            pulse = 1f + 0.025f * (float) Math.sin(phase * 0.6f);
+            c1 = Color.parseColor("#94A3B8");
+            c2 = Color.parseColor("#334155");
+            c3 = Color.parseColor("#0F172A");
+            halo = Color.argb(42, 100, 116, 139);
         } else {
             pulse = 1f + smoothLevel * 0.36f + 0.03f * (float) Math.sin(phase);
             c1 = Color.parseColor("#7DD3FC");
@@ -78,8 +85,18 @@ public class OrbView extends View {
                 new int[]{c1, c2, c3}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, orbR, paint);
 
-        Paint.FontMetrics fm = textPaint.getFontMetrics();
-        c.drawText("🏀", cx, cy - (fm.ascent + fm.descent) / 2f, textPaint);
+        // Sleek minimal white 4-point spark emblem
+        android.graphics.Path sp = new android.graphics.Path();
+        float sr = orbR * 0.36f;
+        float k = sr * 0.14f;
+        sp.moveTo(cx, cy - sr);
+        sp.quadTo(cx + k, cy - k, cx + sr, cy);
+        sp.quadTo(cx + k, cy + k, cx, cy + sr);
+        sp.quadTo(cx - k, cy + k, cx - sr, cy);
+        sp.quadTo(cx - k, cy - k, cx, cy - sr);
+        textPaint.setColor(Color.argb(235, 255, 255, 255));
+        textPaint.setStyle(Paint.Style.FILL);
+        c.drawPath(sp, textPaint);
 
         postInvalidateDelayed(33);
     }
