@@ -1,0 +1,222 @@
+"""Risk-tiered autonomous approval engine for LinZe.
+
+Modes (stored in Store setting "approval_policy"):
+- strict:    Every sensitive tool call requires manual approval (safe default for fresh DBs).
+- smart:     Low-risk, reversible actions (read-only shell commands/pipelines, desktop screenshots,
+             small workspace text/markdown overwrites with automatic backup) are auto-approved and
+             logged transparently; destructive/system/external actions still require confirmation.
+- full_auto: Low & medium-risk actions (including desktop control and non-destructive shell)
+             are auto-approved; hard red lines (delete_file, publish_site, sudo/rm -rf/dd/mkfs,
+             launchctl, force-push, secret credential access) ALWAYS require confirmation.
+"""
+from __future__ import annotations
+
+import re
+import shlex
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+VALID_MODES = ("strict", "smart", "full_auto")
+MODE_LABELS = {
+    "strict": "严格模式（全部敏感操作均需确认）",
+    "smart": "智能自主（低风险自动放行并留痕，高风险仍需确认）",
+    "full_auto": "全权托管（除硬红线外自动放行）",
+}
+
+_READONLY_CMDS = {
+    "ls", "pwd", "whoami", "id", "date", "uname", "hostname", "sw_vers",
+    "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "awk",
+    "sort", "uniq", "cut", "tr", "stat", "file", "du", "df", "ps", "top",
+    "which", "whereis", "echo", "printf", "basename", "dirname", "realpath",
+    "readlink", "md5", "shasum", "tree", "env", "printenv", "cal", "uptime",
+}
+_READONLY_SUBCMDS = {
+    "git": {"status", "log", "diff", "show", "branch", "tag", "remote", "rev-parse"},
+    "python": {"--version", "-V"},
+    "python3": {"--version", "-V"},
+    "node": {"-v", "--version"},
+    "npm": {"-v", "--version", "list", "ls"},
+    "pip": {"--version", "list", "show"},
+    "pip3": {"--version", "list", "show"},
+    "brew": {"--version", "list", "info"},
+}
+_SAFE_OVERWRITE_EXTS = {".md", ".txt", ".csv", ".tsv", ".log", ".note"}
+
+_SECRET_TOKENS = (
+    ".ssh", ".gnupg", ".aws", ".kube", ".secret", ".secrets",
+    ".config/linze", "vault.key", "github_token", "keystore_pass",
+    "credentials.json", "auth_profiles.json", ".keystore", ".pem",
+    ".jks", ".p12", ".pfx", ".netrc",
+)
+
+# Hard red-line patterns that must NEVER be auto-approved in any mode
+_HARD_RED_PATTERNS = [
+    re.compile(r"(?:^|[\s;|&])sudo(?:\s|$)"),
+    re.compile(r"(?:^|[\s;|&])rm\s+[^\n]*-[a-zA-Z]*r"),
+    re.compile(r"(?:^|[\s;|&])rm\s+[^\n]*/"),
+    re.compile(r"(?:^|[\s;|&])(?:mkfs|fdisk|diskutil\s+erase|dd\s+if=|shutdown|reboot|halt)(?:\s|$)"),
+    re.compile(r"(?:^|[\s;|&])chmod\s+(?:-R\s+)?777(?:\s|$)"),
+    re.compile(r"(?:^|[\s;|&])chown\s+-R(?:\s|$)"),
+    re.compile(r"(?:^|[\s;|&])git\s+push\s+[^\n]*(?:--force|-f\b)"),
+    re.compile(r"(?:^|[\s;|&])git\s+reset\s+--hard"),
+    re.compile(r"(?:^|[\s;|&])launchctl\s+(?:unload|remove|bootout|disable)"),
+    re.compile(r"(?:^|[\s;|&])crontab\s+-r"),
+    re.compile(r"curl[^\n]*\|\s*(?:sh|bash|zsh)"),
+    re.compile(r"wget[^\n]*\|\s*(?:sh|bash|zsh)"),
+]
+
+_MEDIUM_RISK_TOKENS = re.compile(
+    r"(?:^|[\s;|&])(?:rm|mv|chmod|chown|kill|pkill|killall|brew|pip|pip3|npm|yarn|pnpm|curl|wget|osascript|open|sed\s+-i|launchctl|git\s+push|git\s+reset|git\s+clean)(?:\s|$)"
+)
+
+
+def _touches_secret(text: str) -> bool:
+    low = (text or "").lower()
+    if any(tok in low for tok in _SECRET_TOKENS):
+        return True
+    if re.search(r"(?:^|[/\s'\"])config\.json(?:$|[/\s'\"])", low):
+        return True
+    if re.search(r"(?:^|[/\s'\"])\.env(?:\.[\w-]+)?(?:$|[/\s'\"])", low):
+        return True
+    if re.search(r"\.key(?:$|[/\s'\"])", low):
+        return True
+    return False
+
+
+def is_readonly_shell(cmd: str) -> tuple[bool, str]:
+    """Return (True, reason) only if every pipeline stage is strictly read-only and non-secret."""
+    s = (cmd or "").strip()
+    if not s:
+        return False, "空命令"
+    if any(ch in s for ch in (";", "&&", "||", "$(", "`", "\n", "\r", ">", "<")):
+        return False, "含复合控制符或重定向"
+    if _touches_secret(s):
+        return False, "涉及敏感凭据路径"
+    if any(p.search(s) for p in _HARD_RED_PATTERNS):
+        return False, "命中高危红线"
+
+    stages = [part.strip() for part in s.split("|")]
+    if not all(stages):
+        return False, "无效管道"
+    for st in stages:
+        try:
+            toks = shlex.split(st)
+        except ValueError:
+            return False, "无法安全解析参数"
+        if not toks:
+            return False, "空子命令"
+        prog = Path(toks[0]).name
+        if prog == "find":
+            if any(t in ("-delete", "-exec", "-execdir", "-ok", "-okdir") for t in toks[1:]):
+                return False, "find 含写/执行参数"
+            continue
+        if prog == "awk":
+            if "system(" in st:
+                return False, "awk 含 system()"
+            continue
+        if prog in _READONLY_SUBCMDS:
+            allowed_sub = _READONLY_SUBCMDS[prog]
+            if len(toks) >= 2 and toks[1] in allowed_sub:
+                continue
+            return False, f"{prog} 子命令不属于只读范围"
+        if prog in _READONLY_CMDS:
+            continue
+        return False, f"命令 {prog} 不在只读白名单"
+    return True, "只读查询命令"
+
+
+def get_policy(store) -> str:
+    val = store.get_setting("approval_policy", "strict")
+    return val if val in VALID_MODES else "strict"
+
+
+def set_policy(store, mode: str) -> dict:
+    m = (mode or "").strip().lower()
+    if m not in VALID_MODES:
+        return {"ok": False, "error": f"无效模式：{mode}，可选 {', '.join(VALID_MODES)}"}
+    store.set_setting("approval_policy", m)
+    return {"ok": True, "mode": m, "label": MODE_LABELS[m]}
+
+
+def get_logs(store, limit: int = 30) -> list[dict]:
+    logs = store.get_setting("auto_approval_log", []) or []
+    return list(reversed(logs[-limit:]))
+
+
+def record_auto_approval(store, tool: str, summary: str, risk: str, reason: str) -> None:
+    logs = list(store.get_setting("auto_approval_log", []) or [])
+    logs.append({
+        "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "tool": tool,
+        "summary": (summary or "")[:200],
+        "risk": risk,
+        "reason": reason,
+    })
+    store.set_setting("auto_approval_log", logs[-100:])
+
+
+def backup_before_overwrite(workspace: Path, target: Path) -> str | None:
+    """Save a reversible copy of an existing workspace file before auto-overwriting it."""
+    try:
+        if not target.is_file():
+            return None
+        bdir = workspace / ".auto_backups"
+        bdir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        dest = bdir / f"{stamp}_{target.name}"
+        shutil.copy2(target, dest)
+        return str(dest.relative_to(workspace))
+    except Exception:
+        return None
+
+
+def evaluate(store, workspace: Path, tool_name: str, args: dict) -> tuple[bool, str, str]:
+    """Decide whether to auto-approve a sensitive tool call.
+
+    Returns (auto_approve: bool, risk: "low"|"medium"|"high", reason: str).
+    """
+    mode = get_policy(store)
+    if mode == "strict":
+        return False, "manual", "当前为严格模式"
+
+    # Hard red lines NEVER auto-approve in any mode
+    if tool_name in ("delete_file", "publish_site"):
+        return False, "high", "高危红线：删除/发布必须人工确认"
+
+    if tool_name == "desktop_screenshot":
+        return True, "low", "只读截屏，低风险可逆"
+
+    if tool_name == "write_file":
+        raw_p = str(args.get("path") or "")
+        ext = Path(raw_p).suffix.lower()
+        content = str(args.get("content") or "")
+        if _touches_secret(raw_p):
+            return False, "high", "涉及敏感凭据文件"
+        if ext in _SAFE_OVERWRITE_EXTS and len(content) <= 50_000:
+            return True, "low", "工作区文档覆盖（已自动备份原文件）"
+        if mode == "full_auto" and len(content) <= 100_000:
+            return True, "medium", "全权托管：工作区文件覆盖（已自动备份原文件）"
+        return False, "medium", "非文档类文件覆盖需确认"
+
+    if tool_name == "run_shell":
+        cmd = str(args.get("command") or "")
+        if _touches_secret(cmd):
+            return False, "high", "命令涉及敏感凭据路径"
+        if any(p.search(cmd) for p in _HARD_RED_PATTERNS):
+            return False, "high", "命中高危命令红线"
+        ro_ok, ro_reason = is_readonly_shell(cmd)
+        if ro_ok:
+            return True, "low", ro_reason
+        if mode == "full_auto":
+            if _MEDIUM_RISK_TOKENS.search(cmd):
+                return False, "high", "变更/系统/外部命令需人工确认"
+            return True, "medium", "全权托管：常规非破坏性命令"
+        return False, "medium", f"非只读命令（{ro_reason}），需人工确认"
+
+    if tool_name in ("desktop_app_action", "desktop_smart_action"):
+        if mode == "full_auto":
+            return True, "medium", "全权托管：桌面控制操作"
+        return False, "medium", "桌面控制涉及键鼠输入，需人工确认"
+
+    return False, "high", "未知敏感操作，默认人工确认"

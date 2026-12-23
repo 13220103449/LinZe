@@ -115,10 +115,31 @@ class Toolbox:
         if not tool or not tool.enabled:
             return {"ok": False, "result": f"没有这个工具或未启用: {name}", "pending_id": None}
         if not approved and tool.needs_approval(args):
+            from .approval import backup_before_overwrite, evaluate, record_auto_approval
             summary = tool.summarize(args) if tool.summarize else f"{name} {json.dumps(args, ensure_ascii=False)}"
+            auto_ok, risk, reason = evaluate(self.store, self.workspace, name, args)
+            if auto_ok:
+                bak_note = ""
+                if name == "write_file" and not args.get("append"):
+                    try:
+                        tp = self._safe_path(str(args.get("path") or ""))
+                        bak = backup_before_overwrite(self.workspace, tp)
+                        if bak:
+                            bak_note = f"（已备份原文件至 {bak}）"
+                    except Exception:
+                        pass
+                record_auto_approval(self.store, name, summary, risk, reason)
+                try:
+                    out = str(tool.func(**args))
+                    return {"ok": True, "pending_id": None, "auto_approved": True,
+                            "result": f"[自主审批通过·{reason}]{bak_note}\n{out}"}
+                except TypeError as e:
+                    return {"ok": False, "result": f"参数不对: {e}", "pending_id": None}
+                except Exception as e:  # noqa: BLE001
+                    return {"ok": False, "result": f"执行失败: {type(e).__name__}: {e}", "pending_id": None}
             pid = self.store.add_pending(name, args, summary)
             return {"ok": True, "pending_id": pid, "result": (
-                f"[需要授权] 已生成授权请求 #{pid}：{summary}。操作还没有执行，"
+                f"[需要授权·{reason}] 已生成授权请求 #{pid}：{summary}。操作还没有执行，"
                 "要等哥在界面上点「允许」才会执行。告诉哥需要他确认，不要说已经完成。")}
         try:
             return {"ok": True, "result": str(tool.func(**args)), "pending_id": None}
@@ -342,7 +363,7 @@ class Toolbox:
             out = (r.stdout or "") + (("\n[stderr]\n" + r.stderr) if r.stderr else "")
             return f"退出码 {r.returncode}\n{out[-8000:]}"
 
-        self.add(Tool("run_shell", f"在工作区目录执行 shell 命令（每次都需要哥授权）。", _obj(
+        self.add(Tool("run_shell", "在工作区目录执行 shell 命令（根据自主审批策略：只读查询/管道在智能自主模式下自动放行，变更/删除/高危命令需哥授权）。", _obj(
             {"command": {"type": "string"}, "timeout": {"type": "integer"}}, ["command"]),
             run_shell, sensitive=True, summarize=lambda a: f"执行命令: {a.get('command')}",
             enabled=bool(self.cfg.get("allow_shell"))))

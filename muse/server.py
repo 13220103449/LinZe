@@ -243,11 +243,11 @@ def make_handler(agent, cfg):
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.2.0"})
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.3.0"})
             if path == "/api/version":
                 import time as _t
                 import urllib.request as _ur
-                cur = "3.2.0"
+                cur = "3.3.0"
                 now_ts = _t.time()
                 cache = getattr(make_handler, "_ver_cache", None)
                 force = "force" in q
@@ -503,6 +503,16 @@ def make_handler(agent, cfg):
                     "goals_count": len(store.list_memories("goal")),
                     "top_goals": goals,
                 })
+            if path == "/api/approval":
+                from .approval import MODE_LABELS, get_logs, get_policy
+                mode = get_policy(store)
+                return self._send(200, {
+                    "ok": True,
+                    "mode": mode,
+                    "label": MODE_LABELS.get(mode, mode),
+                    "modes": [{"id": k, "label": v} for k, v in MODE_LABELS.items()],
+                    "logs": get_logs(store, 30),
+                })
             if path == "/api/usage":
                 days = max(1, min(365, self._qint(q, "days", 7)))
                 return self._send(200, store.usage_summary(days))
@@ -692,6 +702,10 @@ def make_handler(agent, cfg):
                     dest.write_bytes(data)
                     rel = str(dest.relative_to(agent.tools.workspace))
                     return self._send(200, {"ok": True, "path": rel, "name": dest.name, "size": len(data)})
+                if path == "/api/approval/set":
+                    from .approval import set_policy
+                    res = set_policy(store, str(body.get("mode") or ""))
+                    return self._send(200 if res.get("ok") else 400, res)
                 if path == "/api/next_steps/add":
                     sid = store.add_next_step(str(body["text"]), int(body.get("est_minutes") or 5), str(body.get("project") or ""))
                     return self._send(200, {"ok": True, "id": sid, "steps": store.list_next_steps()})
