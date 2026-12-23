@@ -487,10 +487,14 @@ def make_handler(agent, cfg):
                 ]
                 return self._send(200, {
                     "enabled": bool(t.get("enabled", True)),
+                    "provider": "http" if t.get("api_url") else "mmx",
+                    "api_url": t.get("api_url") or "",
+                    "has_api_key": bool(t.get("api_key")),
                     "voice": t.get("voice", "junlang_nanyou"),
                     "model": t.get("model", "speech-2.8-hd"),
                     "speed": float(t.get("speed") or 1.0),
                     "mmx_ready": _sh.which("mmx") is not None,
+                    "custom_ready": bool(t.get("api_url")),
                     "voices": voices,
                 })
             if path == "/api/notes":
@@ -719,6 +723,10 @@ def make_handler(agent, cfg):
                         t["speed"] = max(0.7, min(1.5, float(body["speed"])))
                     if "enabled" in body:
                         t["enabled"] = bool(body["enabled"])
+                    if "api_url" in body:
+                        t["api_url"] = str(body["api_url"]).strip()
+                    if "api_key" in body and str(body["api_key"]).strip():
+                        t["api_key"] = str(body["api_key"]).strip()
                     cpath = Path(cfg.get("_config_path") or (Path(__file__).resolve().parent.parent / "config.json"))
                     disk = json.loads(cpath.read_text(encoding="utf-8")) if cpath.exists() else {}
                     disk["tts"] = dict(t)
@@ -727,12 +735,15 @@ def make_handler(agent, cfg):
                         cpath.chmod(0o600)
                     except OSError:
                         pass
-                    return self._send(200, {"ok": True, **t})
+                    safe_out = {k: v for k, v in t.items() if k != "api_key"}
+                    safe_out["has_api_key"] = bool(t.get("api_key"))
+                    return self._send(200, {"ok": True, **safe_out})
                 if path == "/api/tts":
                     import hashlib as _hl
                     import re as _re
                     import shutil as _sh
                     import subprocess as _sp
+                    import urllib.request as _ur
                     raw = str(body.get("text") or "")
                     # Strip markdown code blocks, links, formatting for cleaner speech
                     txt = _re.sub(r"```[\s\S]*?```", "", raw)
@@ -741,14 +752,38 @@ def make_handler(agent, cfg):
                     txt = _re.sub(r"\s+", " ", txt).strip()[:800]
                     if not txt:
                         return self._send(400, {"error": "没有可朗读的文字"})
-                    if not _sh.which("mmx"):
-                        return self._send(503, {"error": "本机未找到 mmx，改用浏览器朗读"})
                     tcfg = cfg.get("tts", {}) or {}
-                    voice = str(body.get("voice") or tcfg.get("voice") or "junlang_nanyou")
-                    model = str(tcfg.get("model") or "speech-2.8-hd")
                     speed = float(tcfg.get("speed") or 1.0)
                     cdir = Path(cfg["data_dir"]) / "tts_cache"
                     cdir.mkdir(parents=True, exist_ok=True)
+                    api_url = str(tcfg.get("api_url") or "").strip()
+                    if api_url:
+                        api_key = str(tcfg.get("api_key") or "").strip()
+                        lang = str(tcfg.get("text_lang") or "zh")
+                        key = _hl.sha256(f"http|{api_url}|{lang}|{speed}|{txt}".encode("utf-8")).hexdigest()[:24]
+                        wav = cdir / f"{key}.wav"
+                        if wav.is_file() and wav.stat().st_size > 0:
+                            return self._send(200, wav.read_bytes(), "audio/wav")
+                        payload = json.dumps({"text": txt, "text_lang": lang, "speed_factor": speed}).encode("utf-8")
+                        hdrs = {"Content-Type": "application/json"}
+                        if api_key:
+                            hdrs["Authorization"] = f"Bearer {api_key}"
+                        try:
+                            req = _ur.Request(api_url, data=payload, headers=hdrs, method="POST")
+                            with _ur.urlopen(req, timeout=45) as resp:
+                                audio_bytes = resp.read()
+                                ct = resp.headers.get("Content-Type") or "audio/wav"
+                            if audio_bytes:
+                                if "wav" in ct:
+                                    wav.write_bytes(audio_bytes)
+                                return self._send(200, audio_bytes, ct)
+                        except Exception as e:
+                            if not _sh.which("mmx"):
+                                return self._send(502, {"error": f"自定义 TTS 合成失败: {str(e)[:180]}"})
+                    if not _sh.which("mmx"):
+                        return self._send(503, {"error": "本机未找到 mmx，且未配置自定义 TTS 接口"})
+                    voice = str(body.get("voice") or tcfg.get("voice") or "junlang_nanyou")
+                    model = str(tcfg.get("model") or "speech-2.8-hd")
                     key = _hl.sha256(f"{model}|{voice}|{speed}|{txt}".encode("utf-8")).hexdigest()[:24]
                     mp3 = cdir / f"{key}.mp3"
                     if not mp3.is_file() or mp3.stat().st_size == 0:
