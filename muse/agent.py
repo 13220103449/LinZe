@@ -208,8 +208,13 @@ class Agent:
             lines.append("- 主动陪伴：关闭。哥之前表示过不需要，别再主动提。")
         else:
             lines.append("- 主动陪伴：未开启（默认关闭）。合适时可以问一次他想不想开，必须他同意才开。")
-        lines.append(f"- 工作区目录：{self.tools.workspace}（文件工具只能操作这里）。")
-        lines.append("- 执行 shell 命令：" + ("可用（每次需授权）" if self.cfg.get("allow_shell") else "未开启"))
+        from .approval import MODE_LABELS, get_policy
+        ap_mode = get_policy(self.store)
+        lines.append(f"- 工作区目录：{self.tools.workspace}（写/删文件限定在工作区；`list_files`/`read_file` 可只读访问主目录 `~/` 下的 `~/.openclaw`、`~/.agents`、`~/Documents` 等非敏感目录以完成交接，自动拦截密钥/token/config.json）。")
+        if self.cfg.get("allow_shell"):
+            lines.append(f"- 执行 shell 命令：可用（自主审批策略：{MODE_LABELS.get(ap_mode, ap_mode)}）。")
+        else:
+            lines.append("- 执行 shell 命令：未开启")
         lines.append("- 你没有付款、发邮件、发微信等对外发送能力；他要求时如实说明做不到，可以帮他起草。")
         scfg = self.cfg.get("sites", {}) or {}
         if scfg.get("mode") == "ssh" and scfg.get("ssh_host"):
