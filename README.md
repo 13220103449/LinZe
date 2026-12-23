@@ -1,60 +1,207 @@
-# 林泽 — 年下体育生男友 & 多 Bot 私人 AI Agent
+<p align="center">
+  <img src="docs/banner.svg" alt="林泽 LinZe Banner" width="100%" />
+</p>
 
-零第三方依赖（纯 Python 标准库），支持 **网页端**（Muse 极简风 + 单列统一侧边栏）、**原生安卓 App**（已打包 APK）、**终端 CLI**、**主管-员工多 Bot 派单**、**本机/Linux 站点部署**、**`SKILL.md` 技能沉淀**、**本地生活数据**与**隐私模型路由**。
+<p align="center">
+  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.3.0-2563EB?style=for-the-badge" alt="Release v3.3.0"/></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B%20零第三方依赖-10B981?style=for-the-badge&logo=python&logoColor=white" alt="Python Zero Deps"/>
+  <img src="https://img.shields.io/badge/Android-纯原生%2077KB%20零%20WebView-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Native Android"/>
+  <img src="https://img.shields.io/badge/Tests-70%2F70%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
+</p>
+
+<p align="center">
+  <a href="#界面预览">界面预览</a> ·
+  <a href="#核心架构">核心架构</a> ·
+  <a href="#亮点功能">亮点功能</a> ·
+  <a href="#风险分级自主审批">自主审批</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#下载客户端">下载客户端</a>
+</p>
+
+---
+
+**林泽（LinZe）** 是一套 **本地优先、零第三方依赖** 的私人 AI 助手与多 Bot 协作中枢。
+
+只需把核心服务跑在一台 **Mac mini / 电脑 / 服务器** 上，你的 **安卓手机、平板、网页、Windows 客户端** 就可以随时直连同一份记忆、技能、保险箱和 Bot 团队——同时支持 **接管本机已有 Agent（OpenClaw / Hermes / OpenCode 等）**、**导入 ChatGPT 对话压缩包**、**多 Bot 群聊协作** 与 **风险分级自主审批**。
+
+> **设计信条**：规则是实现目标的工具，而不是束缚。**小事自主放行，大事主动建议，风险操作先确认，安全红线绝不突破。**
+
+---
+
+## 界面预览
+
+<p align="center">
+  <img src="docs/screenshots/android-showcase.png" alt="林泽 v3.3.0 纯原生安卓客户端真机实拍" width="100%" />
+</p>
+
+<p align="center"><sub>真机实拍（MI PAD 4 / Android 8.1）：完全自绘抗锯齿矢量图标 + 圆角底部抽屉，<b>零 WebView · 零老式弹窗 · 安装包仅 77 KB</b></sub></p>
+
+| 实时对话 | 功能中心 | 圆角抽屉交互 | 实时语音通话 |
+| :---: | :---: | :---: | :---: |
+| 紧凑右对齐气泡、`+` 图片/拍照/文件附件、暗色代码块、一键 MiniMax 朗读 | 2×2 柔和矢量卡片直达机器人、群聊、记忆库、保险箱与审批设置 | 全面替代旧式白方框弹窗，支持创建/查看/派单/复制/删除真 CRUD | 硬件加速声波光球、语音识别开启指引、不强跳系统设置、随时打字回复 |
+
+---
+
+## 核心架构
+
+```mermaid
+flowchart LR
+    subgraph Clients["多端随时接入"]
+        A["纯原生安卓 App<br/>(77 KB · 零 WebView)"]
+        W["网页端<br/>(自适应手机/桌面)"]
+        Win["Windows 客户端<br/>(桌面启动器)"]
+        CLI["终端 CLI"]
+    end
+
+    subgraph Net["安全连接"]
+        CF["Cloudflare Tunnel / HTTPS"]
+        TS["局域网 / Tailscale"]
+    end
+
+    subgraph Core["Mac mini / 主机 · 林泽核心（纯 Python 标准库）"]
+        SRV["REST API + SSE 实时流<br/>登录鉴权 / 访问令牌"]
+        AG["主管 Agent（林泽）<br/>滚动摘要 + 0 Token 规则"]
+        AP["风险分级自主审批<br/>strict / smart / full_auto"]
+        HO["跨 Agent 交接 & 导入<br/>OpenClaw / Hermes / ChatGPT"]
+        BOT["员工 Bot 团队 & 多 Bot 群聊"]
+        DB["SQLite 记忆 / 生活 / 资产<br/>+ 加密保险箱 vault.key"]
+        POOL["多厂商模型池<br/>strong / fast / free 智能分工"]
+    end
+
+    A & W & Win --> CF & TS --> SRV
+    CLI --> AG
+    SRV --> AG
+    AG --> AP & HO & BOT & DB & POOL
+```
+
+---
+
+## 亮点功能
+
+### 1. 主管-员工多 Bot 协作 + 多 Bot 群聊
+- **唯一主管对接**：你只需跟「林泽」说话，专业事务自动通过 `delegate_to_bot` 派单给对应员工 Bot（如 `星巴克`、`网站管理员`、`桌面控制`），也可 `@Bot名 任务` 快捷直派。
+- **多 Bot 群聊**：把多个专职 Bot 拉进同一个群聊讨论方案，支持自主 `[INVITE: ...]` 拉人入群或 `[LEAVE: ...]` 离群。
+- **隔离与隐私**：员工 Bot 独立执行、支持单独选模型、可勾选 **`🔒 私密模式`（仅走本机 Ollama，绝不发云端）**，并支持 `muse-team.md` 团队包导入/导出。
+
+### 2. 跨 Agent 交接 & 记忆快速导入
+- **自动探测本机已有 Agent**：支持 `OpenClaw`、`Hermes (爱马仕)`、`OpenCode`、`Claude Code`、`OpenAI Codex`、`Gemini CLI`。
+- **只读脱敏摘要 + 自动分配**：优先公平扫描 `workspace/`、`workspace/agents/`、`skills/`、`memory/` 等核心目录（自动跳过 `.secret` / `.secrets` / `openclaw.json` / `.email_creds` / `PASSWORDS.md` / `.env` 等凭据），提取技能与记忆摘要后，**自动匹配并分配给最合适的现有 Bot**（或新建 Bot）。
+- **ChatGPT 等问答历史导入**：直接上传导出的 `.zip` 压缩包（内存安全解析，120 MB 保护），快速沉淀长期记忆并自动归类分配。
+- **主目录全局只读**：林泽和员工 Bot 可只读访问 `~/` 下非敏感目录（如 `~/.openclaw/workspace/agents/starbucks/`、`~/.openclaw/skills/`），**真正读得到文件、交接得起来**；写/删操作仍严格限定在工作区内。
+
+### 3. 风险分级自主审批
+不再动不动弹框卡死等你点「允许」，同时死守安全底线（每次自动放行均留痕记录最近 100 条，可在手机 `设置 → 自主审批策略` 随时切换与审计）：
+
+| 模式 | 自动放行（留痕审计） | 必须人工点「允许」 |
+| :--- | :--- | :--- |
+| **`strict` 严格模式** | 无（新库默认安全值） | 全部敏感操作 |
+| **`smart` 智能自主（推荐）** | 只读 Shell 命令及安全管道（`ls`/`cat`/`grep`/`git status` 等）、只读截屏、工作区 `.md/.txt/.csv` 等小文档覆盖（**覆盖前自动备份到 `.auto_backups/`**） | 删除文件、发布站点、桌面键鼠操控、复合/重定向/变更/安装命令、任何涉及敏感凭据的操作 |
+| **`full_auto` 全权托管** | 低风险 + 常规非破坏性操作、桌面操控 | **硬红线永久拦截**：`delete_file`、`publish_site`、`rm -rf`、`sudo`、`dd`、`mkfs`、`chmod 777`、`launchctl` 卸载、`git push --force`、敏感凭据访问 |
+
+### 4. 多厂商模型池 & 省 Token 机制
+- **按任务智能分工**：自己填入厂商名称、Base URL、API Key 和模型列表（出新模型直接点 `+`），自动识别模型档位，把 `strong` / `fast` / `free` 模型分别派给合适的活，而不是死板等 A 用完才切 B。
+- **4 层自动省 Token**：
+  1. **0 Token 本地意图直回**（问时间、快速记事/查记忆、今日简报、5 分钟下一步）
+  2. **滑动窗口**（默认只带最近 40 条原文进上下文）
+  3. **后台滚动摘要**（超出阈值自动用便宜小模型压成 ≤400 字摘要）
+  4. **长期记忆剥离**（重要事实独立存 SQLite，不随对话滚动丢失）
+
+### 5. 安全保险箱 & 多重登录保护
+- **加密保险箱（Vault）**：账号、密码、API Key 单独通过 Encrypt-then-MAC 加密存储（`data/vault.key`，`chmod 600`），**绝不进入聊天记录或发给大模型**。网页和安卓 App `+` 菜单均支持一键加密存入。
+- **安全登录**：`scrypt` 密码哈希 + HttpOnly Cookie 会话 + `access_token`（UTF-8 安全常量时间比较），防爆破限流。
+
+### 6. 语音通话、站点部署、生活与桌面自动化
+- **语音合成与实时通话**：支持 **MiniMax 官方语音（`mmx` / `speech-2.8-hd`）**、自定义 HTTP TTS 接口；安卓端提供声波光球通话页与系统语音识别指引。
+- **本地/远程站点**：一键生成 `/sites/<slug>/` 静态网页，覆盖自动备份与历史回滚，可选 SSH 发布至 Linux 服务器（强制审批）。
+- **生活数据与手账**：运动、睡眠、开销、体重全存本地 SQLite，支持微信/支付宝账单 CSV 导入与每日自动快照备份。
+- **macOS 双层桌面控制**：优先 AppleScript/快捷键/剪贴板（省 Token），需要时才走截图视觉识别。
+
+---
 
 ## 快速开始
 
-### 1. 启动网页聊天（默认已接好本机 `mmx` / `MiniMax-M2.7`）
+### 1. 启动主机服务（Mac / Linux）
 
 ```bash
-cd /Users/fs/.gemini/antigravity/scratch/muse-agent
+git clone https://github.com/13220103449/LinZe.git
+cd LinZe
 python3 -m muse serve --port 8765
 ```
 
-打开 **http://127.0.0.1:8765/** 即可使用。
+打开 **http://127.0.0.1:8765/** 即可使用（首次进入可设置登录账号密码，或在 `config.json` 中配置 `server.access_token`）。
 
-### 2. 网页里热切换大模型
+### 2. 下载客户端
 
-点左下角 **`设置` → `通用与外观` → `大模型接入`**，支持：
-- **本机 `mmx` 登录**（免填 Key）
-- **火山方舟 ARK**、**DeepSeek**、**MiniMax API**、**OpenAI**、**OpenRouter**、**Moonshot Kimi**、**通义千问 Qwen**、**Ollama 本地模型**、或任意 OpenAI 兼容接口
-- 保存即写入 [config.json](config.json)（`chmod 600`）并立即热生效，无需重启。
+| 端 | 获取方式 | 说明 |
+| :--- | :--- | :--- |
+| **Android（推荐）** | [下载 `linze-native-v3.3.0.apk`](https://github.com/13220103449/LinZe/releases/latest) | **77 KB 纯原生 Java（零 WebView）**，正式签名，支持附件上传、语音通话、自主审批设置 |
+| **网页端** | 浏览器直开主机地址或你的 Tunnel 域名 | 自适应手机与桌面，无需安装 |
+| **Windows** | 查看 `windows/` 目录或对应 Release | 轻量桌面入口 |
+| **终端 CLI** | `python3 -m muse chat` | 纯命令行交互 |
 
-### 3. 终端聊天 / 导出提示词
+### 3. 本地构建纯原生安卓 APK
 
 ```bash
-python3 -m muse chat
-python3 -m muse init
-python3 -m muse export-prompt
+cd android-native
+./build_release.sh
+# 产物：android-native/dist/linze-native-v3.3.0.apk
 ```
 
-## 核心功能
-
-- **单一统一侧边栏**：`搜索` → `会话（聊天）` → `机器人（林泽 + 员工 Bot）` → `功能（动态 / 点子 / 目标 / 文件库 / 站点 / 技能 / 生活）` → `记忆 / 人设 / 预定任务` → `设置`。
-- **主管 → 员工 Bot 派单（借鉴 OpenMausBot）**：
-  - 林泽是唯一置顶主管，默认预置 `星巴克` 员工 Bot。
-  - 林泽可自己调用 `create_bot` 新增 Bot，遇到专业任务自动调用 `delegate_to_bot` 派单并渲染**内联交接卡片**；员工 Bot 隔离执行，无法递归调主管工具。
-  - 支持 `@星巴克 ...` 快捷直派、**每个 Bot 独立选模型**、**`🔒 私密模式`（仅本机 Ollama，绝不发云端）**、**工具权限勾选**、**联系人式右键菜单**（置顶/未读/复制/编辑/暂停/删除）。
-  - 支持 **`muse-team.md` 便携团队包导入/导出**（不含聊天记录、记忆与 API Key）。
-- **站点（`功能 → 站点`）**：
-  - 本机 `/sites/<slug>/` 即开即用，支持私密/公开切换。
-  - 提前在「服务器配置」填好 Linux SSH/rsync 信息后，可一键申请发布（**强制走授权审批卡片**）。
-  - 覆盖更新自动备份，支持**历史版本一键回滚**。
-- **技能库（`功能 → 技能`）**：可复用的 `~/MuseWorkspace/skills/<slug>/SKILL.md` 流程笔记，林泽和员工 Bot 自动加载目录参考。
-- **生活数据（`功能 → 生活`）**：全存本地 SQLite（运动/睡眠/开销/体重/状态），支持自然语言随口记、近 7 天汇总卡片、分类筛选，以及**微信/支付宝账单 CSV 导入**（自动去重与跳过收入）。
-- **记忆与提醒**：
-  - 长期记忆支持分类编辑、软删除与**回收站一键恢复**。
-  - 支持在聊天里或 **`设置 → 主动陪伴 → 待办提醒`** 中新增/取消提醒；主动陪伴默认关闭，免打扰且绝不催促。
-- **敏感操作审批**：删除文件、覆盖已有文件、发布站点、执行 shell（默认关闭）全部先生成授权卡片，点「允许」才执行。
-
-## 原生安卓 App
-
-- 安装包：`android/dist/muse-agent.apk`
-- 重新编译：`bash android/build.sh`（基于本机 Android SDK `build-tools/36.0.0` + `platforms/android-36`，秒级构建）
-- 手机连接：在 `config.json` 中设 `"host": "0.0.0.0"` 与 `"access_token"`，重启后用局域网 IP（或 **Tailscale** 内网 IP `100.x.x.x:8765`）连接。
-
-## 运行测试
+### 4. 运行测试
 
 ```bash
 python3 -W ignore -m unittest discover -s tests -t .
+# 当前状态：70/70 全部通过
 ```
+
+---
+
+## 项目结构
+
+```text
+LinZe/
+├── muse/                 # 核心后端（纯 Python 标准库）
+│   ├── agent.py          # 主管循环、员工 Bot 隔离执行、滚动摘要、收尾总结
+│   ├── approval.py       # 风险分级自主审批引擎（strict / smart / full_auto）
+│   ├── handover.py       # 跨 Agent 只读脱敏探测、公平扫描、摘要与自动分配
+│   ├── importer.py       # ChatGPT 等平台导出包（.zip）内存导入
+│   ├── tools.py          # 全局非敏感只读 + 工作区写删 + 交接/站点/技能工具
+│   ├── router.py         # 0 Token 意图规则与按需工具唤醒
+│   ├── groups.py         # 多 Bot 群聊（自主拉人/退群）
+│   ├── llm_pool.py       # 多厂商模型池与自动档位识别
+│   ├── auth.py / vault.py# scrypt 登录鉴权与 Encrypt-then-MAC 加密保险箱
+│   ├── computer.py       # macOS 双层智能桌面控制
+│   ├── server.py         # HTTP REST + SSE 服务与版本检测
+│   └── ui.html           # 响应式网页前端
+├── android-native/       # 100% 纯原生安卓客户端（零 WebView）
+│   └── src/com/muse/agent/
+│       ├── MainActivity.java   # 对话气泡、+ 附件上传、功能中心、自主审批抽屉
+│       ├── CallActivity.java   # 声波光球通话页与语音识别引导
+│       ├── LoginActivity.java  # 账号密码 / 令牌登录（含显隐与一键粘贴）
+│       ├── IconView.java       # 自绘抗锯齿矢量图标引擎
+│       ├── Sheet.java          # 现代圆角底部抽屉组件
+│       └── OrbView.java        # 硬件加速动态光球
+├── windows/              # Windows 桌面客户端
+├── tests/                # 70 项单元测试（含审批/交接/安全拦截）
+└── docs/                 # Banner 与真机截图资源
+```
+
+---
+
+## 版本演进
+
+| 版本 | 核心更新 |
+| :--- | :--- |
+| **`v3.3.0`** | 风险分级自主审批引擎、开启 Shell 安全受控执行、安卓自主审批策略与留痕抽屉；**修复**交接扫描漏扫技能、员工 Bot 达步数上限无收尾总结、补充 `scan_local_agents` / `handover_agent` 对话工具 |
+| **`v3.2.0`** | 安卓原生 UI 全面重构（自绘矢量图标 + 圆角底部抽屉 + 紧凑右对齐气泡）、`+` 图片/拍照/文件附件上传、修复通话自动跳系统应用信息、主目录全局非敏感只读权限 |
+| **`v3.1.0`** | 功能中心全量真交互 CRUD、Android 11+ 语音引擎 `<queries>` 声明与开启指引、修复服务端非 ASCII 令牌 502 错误 |
+| **`v3.0.0`** | 100% 纯原生 Java 安卓客户端重构（45 KB，彻底移除 WebView） |
+| **`v2.4–2.6`** | 跨 Agent 交接、ChatGPT `.zip` 导入、多 Bot 群聊、scrypt 登录页、加密保险箱、多厂商模型池、MiniMax 官方语音、macOS 双层桌面控制、Windows 客户端 |
+
+---
+
+## 安全与隐私说明
+
+- `config.json`、`data/`、`*.keystore`、令牌与私钥均在 `.gitignore` 中排除，**绝不入库**。
+- 跨 Agent 交接与全局只读均自动拦截 `.ssh` / `.gnupg` / `.aws` / `.kube` / `.secret` / `.secrets` / `.config/linze` / `.email_creds` / `PASSWORDS.md` / `openclaw.json` / `config.json` / `vault.key` / `github_token` / `.env` / `*.pem` / `*.key`。
+- 建议外网访问优先配合 **Cloudflare Tunnel（HTTPS）** 或 **Tailscale 私有组网** 使用。
