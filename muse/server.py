@@ -258,11 +258,11 @@ def make_handler(agent, cfg):
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.4.0"})
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.5.0"})
             if path == "/api/version":
                 import time as _t
                 import urllib.request as _ur
-                cur = "3.4.0"
+                cur = "3.5.0"
                 now_ts = _t.time()
                 cache = getattr(make_handler, "_ver_cache", None)
                 force = "force" in q
@@ -520,6 +520,15 @@ def make_handler(agent, cfg):
                     "goals_count": len(store.list_memories("goal")),
                     "top_goals": goals,
                 })
+            if path == "/api/jobs":
+                from .jobs import list_jobs, queue_stats
+                status = (q.get("status") or [""])[0]
+                limit = max(1, min(200, self._qint(q, "limit", 40)))
+                return self._send(200, {"ok": True, "stats": queue_stats(store), "jobs": list_jobs(store, status, limit)})
+            if path == "/api/jobs/get":
+                from .jobs import get_job
+                j = get_job(store, self._qint(q, "id", 0))
+                return self._send(200 if j else 404, {"ok": bool(j), "job": j} if j else {"ok": False, "error": "任务不存在"})
             if path == "/api/approval":
                 from .approval import MODE_LABELS, get_logs, get_policy
                 mode = get_policy(store)
@@ -732,6 +741,48 @@ def make_handler(agent, cfg):
                     dest.write_bytes(data)
                     rel = str(dest.relative_to(agent.tools.workspace))
                     return self._send(200, {"ok": True, "path": rel, "name": dest.name, "size": len(data)})
+                if path == "/api/jobs/enqueue":
+                    from .jobs import enqueue, queue_stats
+                    kind = str(body.get("kind") or "bot_task").strip()
+                    cid = int(body.get("conversation_id") or 1)
+                    if kind == "bot_task":
+                        ref = body.get("bot_id") if body.get("bot_id") is not None else body.get("bot_name")
+                        b = store.get_bot(int(ref)) if isinstance(ref, (int, float)) or (isinstance(ref, str) and ref.isdigit()) else store.get_bot_by_name(str(ref or ""))
+                        if not b:
+                            return self._send(404, {"ok": False, "error": "目标 Bot 不存在"})
+                        task = str(body.get("task") or "").strip()
+                        if not task:
+                            return self._send(400, {"ok": False, "error": "任务不能为空"})
+                        job = enqueue(
+                            store, "bot_task", str(body.get("title") or task[:80]),
+                            {"bot_name": b["name"], "task": task, "context": str(body.get("context") or "")},
+                            conversation_id=cid, bot_id=b["id"], bot_name=b["name"],
+                        )
+                    elif kind == "handover":
+                        aid = str(body.get("agent_id") or "").strip().lower()
+                        if not aid:
+                            return self._send(400, {"ok": False, "error": "缺少 agent_id"})
+                        job = enqueue(
+                            store, "handover", f"交接本机 Agent：{aid}",
+                            {"agent_id": aid}, conversation_id=cid, bot_name=aid,
+                        )
+                    else:
+                        return self._send(400, {"ok": False, "error": f"不支持的任务类型：{kind}"})
+                    jw = getattr(agent, "job_worker", None)
+                    if jw is not None:
+                        jw.wake()
+                    return self._send(200, {"ok": True, "job": job, "stats": queue_stats(store)})
+                if path == "/api/jobs/cancel":
+                    from .jobs import cancel_job, queue_stats
+                    res = cancel_job(store, int(body["id"]))
+                    return self._send(200 if res.get("ok") else 400, {**res, "stats": queue_stats(store)})
+                if path == "/api/jobs/retry":
+                    from .jobs import queue_stats, retry_job
+                    res = retry_job(store, int(body["id"]))
+                    jw = getattr(agent, "job_worker", None)
+                    if res.get("ok") and jw is not None:
+                        jw.wake()
+                    return self._send(200 if res.get("ok") else 400, {**res, "stats": queue_stats(store)})
                 if path == "/api/approval/set":
                     from .approval import set_policy
                     res = set_policy(store, str(body.get("mode") or ""))
@@ -1473,6 +1524,12 @@ def serve(agent, cfg, scheduler: bool = True):
     host, port = cfg["server"]["host"], int(cfg["server"]["port"])
     if host not in ("127.0.0.1", "localhost") and not cfg["server"].get("access_token"):
         raise SystemExit("监听非本机地址时必须设置 server.access_token（或环境变量 MUSE_TOKEN），否则谁都能和他聊天、读你的记忆。")
+    from .jobs import JobWorker
+    job_worker = JobWorker(agent)
+    agent.job_worker = job_worker
+    rec = job_worker.start()
+    if rec.get("requeued") or rec.get("failed"):
+        print(f"♻️  任务队列恢复：重排 {rec['requeued']} 个，标记中断失败 {rec['failed']} 个")
     sched = None
     if scheduler:
         sched = Scheduler(agent)
@@ -1487,6 +1544,7 @@ def serve(agent, cfg, scheduler: bool = True):
     except KeyboardInterrupt:
         pass
     finally:
+        job_worker.stop()
         if sched:
             sched.stop()
         httpd.server_close()

@@ -12,7 +12,7 @@ from .tools import Toolbox
 
 PERSONA_PATH = Path(__file__).with_name("persona.md")
 EVENT_PREFIX = "[系统事件，不是哥说的话] "
-SUPERVISOR_TOOLS = {"list_bots", "create_bot", "update_bot", "delegate_to_bot"}
+SUPERVISOR_TOOLS = {"list_bots", "create_bot", "update_bot", "delegate_to_bot", "dispatch_bot_async", "list_jobs"}
 
 
 def human_gap(seconds: float) -> str:
@@ -49,11 +49,53 @@ class Agent:
         self.tools.add(Tool("delegate_to_bot", (
             "把专业任务转派给你手下的员工 Bot 执行，并拿回结果汇报给哥。"
             "例如哥问「上周销售」「看看报损」「星巴克库存」时，自动派给「星巴克」。"
-            "注意：不要把普通日常聊天派出去。"),
+            "耗时较长的检索/交接/分析任务优先用 dispatch_bot_async。注意：不要把普通日常聊天派出去。"),
             _obj({"bot_name": {"type": "string", "description": "员工 Bot 名字，如 星巴克"},
                   "task": {"type": "string", "description": "要员工 Bot 完成的具体任务"},
                   "context": {"type": "string", "description": "补充背景或约束（可选）"}}, ["bot_name", "task"]),
             delegate_to_bot))
+
+        def dispatch_bot_async(bot_name: str, task: str, context: str = "") -> str:
+            from .jobs import enqueue
+            b = self.store.get_bot_by_name(bot_name)
+            if not b:
+                return f"没找到员工 Bot：{bot_name}"
+            if not b["enabled"]:
+                return f"员工 Bot「{b['name']}」当前已暂停。"
+            cid = int(getattr(self, "_active_cid", 1) or 1)
+            job = enqueue(
+                self.store,
+                kind="bot_task",
+                title=task.strip()[:80],
+                payload={"bot_name": b["name"], "task": task, "context": context},
+                conversation_id=cid,
+                bot_id=b["id"],
+                bot_name=b["name"],
+            )
+            worker = getattr(self, "job_worker", None)
+            if worker is not None:
+                worker.wake()
+            return f"已将任务加入后台持久化队列（任务 #{job['id']}，指派给「{b['name']}」）。不阻塞当前对话，完成后会自动把结果发回会话。"
+
+        self.tools.add(Tool("dispatch_bot_async",
+                            "把耗时任务异步投递到持久化后台队列，由员工 Bot 在独立后台线程执行（重启可恢复、不阻塞主聊天），完成后自动推送结果回对话。",
+                            _obj({"bot_name": {"type": "string"}, "task": {"type": "string"}, "context": {"type": "string"}}, ["bot_name", "task"]),
+                            dispatch_bot_async))
+
+        def list_jobs_tool(status: str = "") -> str:
+            from .jobs import list_jobs, queue_stats
+            stats = queue_stats(self.store)
+            items = list_jobs(self.store, status=status, limit=12)
+            head = f"队列状态：排队 {stats['queued']} · 执行中 {stats['running']} · 完成 {stats['done']} · 失败 {stats['failed']} · 已取消 {stats['cancelled']}"
+            if not items:
+                return head + "\n（暂无任务记录）"
+            lines = [head] + [f"- #{j['id']} [{j['status']}] {j['bot_name'] or j['kind']}：{j['title']}" for j in items]
+            return "\n".join(lines)
+
+        self.tools.add(Tool("list_jobs",
+                            "查看后台持久化任务队列状态与最近任务列表。",
+                            _obj({"status": {"type": "string", "description": "可选：queued/running/done/failed/cancelled"}}),
+                            list_jobs_tool))
 
         def roundtable(topic: str) -> str:
             from .ext_tools import run_roundtable
@@ -398,6 +440,7 @@ class Agent:
                 mid = self.store.add_message("assistant", budget_msg, conversation_id=cid)
                 return {"reply": budget_msg, "message_id": mid, "user_message_id": uid, "tools": [], "pending": []}
             uid = self.store.add_message("user", text, conversation_id=cid)
+            self._active_cid = cid
             messages = [{"role": "system", "content": self.build_system(text)}] + self.history_messages(cid)
             try:
                 reply, used = self._run(messages, text)

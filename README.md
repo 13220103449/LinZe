@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.3.0-2563EB?style=for-the-badge" alt="Release v3.3.0"/></a>
+  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.5.0-2563EB?style=for-the-badge" alt="Release v3.5.0"/></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B%20零第三方依赖-10B981?style=for-the-badge&logo=python&logoColor=white" alt="Python Zero Deps"/>
   <img src="https://img.shields.io/badge/Android-纯原生%2077KB%20零%20WebView-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Native Android"/>
-  <img src="https://img.shields.io/badge/Tests-70%2F70%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
+  <img src="https://img.shields.io/badge/Tests-78%2F78%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
 </p>
 
 <p align="center">
@@ -81,7 +81,8 @@ flowchart LR
 ### 1. 主管-员工多 Bot 协作 + 多 Bot 群聊
 - **唯一主管对接**：你只需跟「林泽」说话，专业事务自动通过 `delegate_to_bot` 派单给对应员工 Bot（如 `星巴克`、`网站管理员`、`桌面控制`），也可 `@Bot名 任务` 快捷直派。
 - **多 Bot 群聊**：把多个专职 Bot 拉进同一个群聊讨论方案，支持自主 `[INVITE: ...]` 拉人入群或 `[LEAVE: ...]` 离群。
-- **隔离与隐私**：员工 Bot 独立执行、支持单独选模型、可勾选 **`🔒 私密模式`（仅走本机 Ollama，绝不发云端）**，并支持 `muse-team.md` 团队包导入/导出。
+- **隔离与隐私**：员工 Bot 独立执行、执行期强校验 `allowed_tools` 白名单并禁止调用主管工具、**`🔒 私密模式` 硬锁本机回环地址（`127.0.0.1` / `localhost` / `::1`，绝不回落云端）**，并支持 `muse-team.md` 团队包导入/导出。
+- **持久化后台任务队列（`muse/jobs.py`）**：耗时任务可通过 `dispatch_bot_async` / `POST /api/jobs/enqueue` 异步入队，在独立后台线程执行（**不阻塞主聊天锁**），支持**服务重启自动中断恢复、取消、重试**，完成后自动把结果推送回原会话。
 
 ### 2. 跨 Agent 交接 & 记忆快速导入
 - **自动探测本机已有 Agent**：支持 `OpenClaw`、`Hermes (爱马仕)`、`OpenCode`、`Claude Code`、`OpenAI Codex`、`Gemini CLI`。
@@ -114,7 +115,7 @@ flowchart LR
 - **语音合成与实时通话**：支持 **MiniMax 官方语音（`mmx` / `speech-2.8-hd`）**、自定义 HTTP TTS 接口；安卓端提供声波光球通话页与系统语音识别指引。
 - **本地/远程站点**：一键生成 `/sites/<slug>/` 静态网页，覆盖自动备份与历史回滚，可选 SSH 发布至 Linux 服务器（强制审批）。
 - **生活数据与手账**：运动、睡眠、开销、体重全存本地 SQLite，支持微信/支付宝账单 CSV 导入与每日自动快照备份。
-- **macOS 双层桌面控制**：优先 AppleScript/快捷键/剪贴板（省 Token），需要时才走截图视觉识别。
+- **macOS 双层桌面控制**：仅支持 macOS，优先 AppleScript/快捷键/剪贴板（省 Token），需要时才走截图视觉识别。
 
 ---
 
@@ -136,7 +137,7 @@ python3 -m muse serve --port 8765
 | :--- | :--- | :--- |
 | **Android（推荐）** | [下载 `linze-native-v3.3.0.apk`](https://github.com/13220103449/LinZe/releases/latest) | **77 KB 纯原生 Java（零 WebView）**，正式签名，支持附件上传、语音通话、自主审批设置 |
 | **网页端** | 浏览器直开主机地址或你的 Tunnel 域名 | 自适应手机与桌面，无需安装 |
-| **Windows** | 查看 `windows/` 目录或对应 Release | 轻量桌面入口 |
+| **Windows** | 查看 `windows/` 目录或对应 Release | 基于 Edge/Chrome 的轻量桌面网页应用启动器（非独立原生 Win32 GUI） |
 | **终端 CLI** | `python3 -m muse chat` | 纯命令行交互 |
 
 ### 3. 本地构建纯原生安卓 APK
@@ -192,6 +193,8 @@ LinZe/
 
 | 版本 | 核心更新 |
 | :--- | :--- |
+| **`v3.5.0`** | **持久化后台任务队列**（`muse/jobs.py`）：SQLite 落盘、非阻塞异步派单、崩溃/重启自动恢复、取消/重试、完成通知回会话；新增 `dispatch_bot_async` / `list_jobs` 与 `/api/jobs*` REST 接口 |
+| **`v3.4.0`** | **安全审计 5 项修复**：员工 Bot 工具白名单执行期强校验、私密模式硬锁回环地址、收紧 Shell 只读白名单、修复无 token 时密码鉴权失效并新增 CSRF 防护、未配模型时 0 Token 本地回复 |
 | **`v3.3.0`** | 风险分级自主审批引擎、开启 Shell 安全受控执行、安卓自主审批策略与留痕抽屉；**修复**交接扫描漏扫技能、员工 Bot 达步数上限无收尾总结、补充 `scan_local_agents` / `handover_agent` 对话工具 |
 | **`v3.2.0`** | 安卓原生 UI 全面重构（自绘矢量图标 + 圆角底部抽屉 + 紧凑右对齐气泡）、`+` 图片/拍照/文件附件上传、修复通话自动跳系统应用信息、主目录全局非敏感只读权限 |
 | **`v3.1.0`** | 功能中心全量真交互 CRUD、Android 11+ 语音引擎 `<queries>` 声明与开启指引、修复服务端非 ASCII 令牌 502 错误 |
@@ -204,4 +207,4 @@ LinZe/
 
 - `config.json`、`data/`、`*.keystore`、令牌与私钥均在 `.gitignore` 中排除，**绝不入库**。
 - 跨 Agent 交接与全局只读均自动拦截 `.ssh` / `.gnupg` / `.aws` / `.kube` / `.secret` / `.secrets` / `.config/linze` / `.email_creds` / `PASSWORDS.md` / `openclaw.json` / `config.json` / `vault.key` / `github_token` / `.env` / `*.pem` / `*.key`。
-- 建议外网访问优先配合 **Cloudflare Tunnel（HTTPS）** 或 **Tailscale 私有组网** 使用。
+- **诚实边界说明**：Shell 自动放行白名单仅做低风险便利筛查，**不是操作系统级沙箱**；对高敏感主机建议切到 `strict` 模式。Windows 客户端当前为 Edge/Chrome 网页应用启动器；桌面操控仅支持 macOS。

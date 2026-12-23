@@ -7,7 +7,7 @@ from datetime import datetime
 # Always exposed to Supervisor so it can manage memory & delegate effortlessly
 CORE_TOOLS = {
     "remember", "search_memory", "get_current_time",
-    "list_bots", "create_bot", "delegate_to_bot",
+    "list_bots", "create_bot", "delegate_to_bot", "dispatch_bot_async", "list_jobs",
     "scan_local_agents", "handover_agent",
 }
 

@@ -1,0 +1,301 @@
+"""Persistent SQLite-backed background task queue for LinZe.
+
+Enables long-running bot tasks and agent handovers to execute asynchronously without
+blocking main chat (`agent.lock`), while surviving restarts with crash recovery,
+cancel, retry, and completion notifications into the originating conversation.
+"""
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime
+from typing import Any
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,              -- bot_task | handover
+    title TEXT NOT NULL,
+    payload_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'queued',  -- queued | running | done | failed | cancelled
+    result TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    conversation_id INTEGER NOT NULL DEFAULT 1,
+    bot_id INTEGER,
+    bot_name TEXT NOT NULL DEFAULT '',
+    attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 2,
+    created_at TEXT NOT NULL,
+    started_at TEXT NOT NULL DEFAULT '',
+    finished_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_status_id ON jobs(status, id);
+"""
+
+
+def _now() -> str:
+    return datetime.now().replace(microsecond=0).isoformat()
+
+
+def init_schema(store) -> None:
+    with store._lock:
+        store.db.executescript(SCHEMA)
+        store.db.commit()
+
+
+def _hydrate(row: dict | None) -> dict | None:
+    if not row:
+        return None
+    d = dict(row)
+    try:
+        d["payload"] = json.loads(d.get("payload_json") or "{}")
+    except (TypeError, json.JSONDecodeError):
+        d["payload"] = {}
+    return d
+
+
+def enqueue(
+    store,
+    kind: str,
+    title: str,
+    payload: dict[str, Any] | None = None,
+    conversation_id: int = 1,
+    bot_id: int | None = None,
+    bot_name: str = "",
+    max_attempts: int = 2,
+) -> dict:
+    init_schema(store)
+    ts = _now()
+    cur = store._exec(
+        """INSERT INTO jobs(kind, title, payload_json, status, conversation_id, bot_id, bot_name,
+                            attempts, max_attempts, created_at, updated_at)
+           VALUES (?,?,?,?,?,?,?,0,?,?,?)""",
+        (
+            str(kind or "bot_task").strip(),
+            str(title or "后台任务").strip()[:160],
+            json.dumps(payload or {}, ensure_ascii=False),
+            "queued",
+            int(conversation_id or 1),
+            int(bot_id) if bot_id is not None else None,
+            str(bot_name or "")[:60],
+            max(1, min(5, int(max_attempts or 2))),
+            ts,
+            ts,
+        ),
+    )
+    return get_job(store, cur.lastrowid)
+
+
+def get_job(store, job_id: int) -> dict | None:
+    init_schema(store)
+    return _hydrate(store._one("SELECT * FROM jobs WHERE id=?", (int(job_id),)))
+
+
+def list_jobs(store, status: str = "", limit: int = 40) -> list[dict]:
+    init_schema(store)
+    st = (status or "").strip().lower()
+    if st in ("queued", "running", "done", "failed", "cancelled"):
+        rows = store._all(
+            "SELECT * FROM jobs WHERE status=? ORDER BY id DESC LIMIT ?",
+            (st, max(1, min(200, int(limit or 40)))),
+        )
+    else:
+        rows = store._all(
+            "SELECT * FROM jobs ORDER BY id DESC LIMIT ?",
+            (max(1, min(200, int(limit or 40))),),
+        )
+    return [_hydrate(r) for r in rows]
+
+
+def queue_stats(store) -> dict:
+    init_schema(store)
+    out = {"queued": 0, "running": 0, "done": 0, "failed": 0, "cancelled": 0}
+    for r in store._all("SELECT status, COUNT(*) AS n FROM jobs GROUP BY status"):
+        if r["status"] in out:
+            out[r["status"]] = int(r["n"])
+    return out
+
+
+def cancel_job(store, job_id: int) -> dict:
+    init_schema(store)
+    cur = store._exec(
+        "UPDATE jobs SET status='cancelled', finished_at=?, updated_at=? WHERE id=? AND status='queued'",
+        (_now(), _now(), int(job_id)),
+    )
+    if cur.rowcount == 0:
+        job = get_job(store, job_id)
+        if not job:
+            return {"ok": False, "error": "任务不存在"}
+        return {"ok": False, "error": f"当前状态为「{job['status']}」，只能取消排队中的任务"}
+    return {"ok": True, "job": get_job(store, job_id)}
+
+
+def retry_job(store, job_id: int) -> dict:
+    init_schema(store)
+    cur = store._exec(
+        """UPDATE jobs SET status='queued', error='', result='', started_at='', finished_at='',
+           attempts=0, updated_at=? WHERE id=? AND status IN ('failed','cancelled')""",
+        (_now(), int(job_id)),
+    )
+    if cur.rowcount == 0:
+        job = get_job(store, job_id)
+        if not job:
+            return {"ok": False, "error": "任务不存在"}
+        return {"ok": False, "error": f"当前状态为「{job['status']}」，只能重试失败或已取消的任务"}
+    return {"ok": True, "job": get_job(store, job_id)}
+
+
+def recover_interrupted(store) -> dict:
+    """Recover jobs left in 'running' state after an abrupt restart or crash."""
+    init_schema(store)
+    ts = _now()
+    requeued = 0
+    failed = 0
+    rows = store._all("SELECT id, attempts, max_attempts FROM jobs WHERE status='running'")
+    for r in rows:
+        if int(r["attempts"]) < int(r["max_attempts"]):
+            store._exec(
+                "UPDATE jobs SET status='queued', error='服务重启时中断，已自动重新排队', updated_at=? WHERE id=?",
+                (ts, r["id"]),
+            )
+            requeued += 1
+        else:
+            store._exec(
+                "UPDATE jobs SET status='failed', error='服务重启时中断（已达最大重试次数）', finished_at=?, updated_at=? WHERE id=?",
+                (ts, ts, r["id"]),
+            )
+            failed += 1
+    return {"requeued": requeued, "failed": failed}
+
+
+def _claim_next(store) -> dict | None:
+    """Atomically claim the oldest queued job for execution."""
+    with store._lock:
+        row = store._one("SELECT * FROM jobs WHERE status='queued' ORDER BY id ASC LIMIT 1")
+        if not row:
+            return None
+        ts = _now()
+        cur = store.db.execute(
+            "UPDATE jobs SET status='running', attempts=attempts+1, started_at=?, updated_at=? WHERE id=? AND status='queued'",
+            (ts, ts, row["id"]),
+        )
+        store.db.commit()
+        if cur.rowcount == 0:
+            return None
+        return get_job(store, row["id"])
+
+
+class JobWorker:
+    """Background daemon executing queued jobs without blocking main chat lock."""
+
+    def __init__(self, agent, poll_interval: float = 1.0, notify_chat: bool = True):
+        self.agent = agent
+        self.store = agent.store
+        self.poll_interval = float(poll_interval)
+        self.notify_chat = bool(notify_chat)
+        self._stop = threading.Event()
+        self._wake = threading.Event()
+        self._thread: threading.Thread | None = None
+        init_schema(self.store)
+
+    def start(self) -> dict:
+        rec = recover_interrupted(self.store)
+        if self._thread and self._thread.is_alive():
+            return rec
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._loop, name="linze-job-worker", daemon=True)
+        self._thread.start()
+        return rec
+
+    def stop(self, timeout: float = 3.0) -> None:
+        self._stop.set()
+        self._wake.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=timeout)
+
+    def wake(self) -> None:
+        self._wake.set()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            job = _claim_next(self.store)
+            if not job:
+                self._wake.wait(self.poll_interval)
+                self._wake.clear()
+                continue
+            self._execute(job)
+
+    def _execute(self, job: dict) -> None:
+        jid = int(job["id"])
+        kind = job["kind"]
+        payload = job.get("payload") or {}
+        cid = int(job.get("conversation_id") or 1)
+        ok = False
+        result_text = ""
+        err_text = ""
+        try:
+            if kind == "bot_task":
+                ref = job["bot_id"] if job.get("bot_id") is not None else (payload.get("bot_name") or job.get("bot_name"))
+                task = str(payload.get("task") or job["title"]).strip()
+                ctx = str(payload.get("context") or "")
+                # Run worker bot WITHOUT holding agent.lock so main chat stays non-blocking!
+                wr = self.agent.run_worker_bot(ref, task, context=ctx, source="job")
+                ok = bool(wr.get("ok"))
+                if ok:
+                    result_text = str(wr.get("result") or "")
+                else:
+                    err_text = str(wr.get("error") or "执行失败")
+            elif kind == "handover":
+                from .handover import auto_assign_handover, run_handover_digest, scan_and_register
+                aid = str(payload.get("agent_id") or "").strip().lower()
+                scan_and_register(self.store)
+                dig = run_handover_digest(self.store, aid)
+                if not dig.get("ok"):
+                    err_text = str(dig.get("error") or "交接摘要失败")
+                else:
+                    asg = auto_assign_handover(self.store, aid)
+                    ok = bool(asg.get("ok"))
+                    if ok:
+                        result_text = (
+                            f"已完成「{aid}」后台交接：{dig['skills_count']} 份技能、"
+                            f"{dig['docs_count']} 份文档，已自动分配给「{asg['bot_name']}」。"
+                        )
+                    else:
+                        err_text = str(asg.get("error") or "自动分配失败")
+            else:
+                err_text = f"未知任务类型：{kind}"
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            err_text = f"{type(e).__name__}: {e}"
+
+        ts = _now()
+        if ok:
+            self.store._exec(
+                "UPDATE jobs SET status='done', result=?, error='', finished_at=?, updated_at=? WHERE id=?",
+                (result_text[:20000], ts, ts, jid),
+            )
+            if self.notify_chat:
+                who = job.get("bot_name") or kind
+                preview = result_text.strip()
+                if len(preview) > 1200:
+                    preview = preview[:1200] + "\n…（完整结果可在后台任务 #{} 查看）".format(jid)
+                self.store.add_message(
+                    "assistant",
+                    f"✅ 后台任务 #{jid}（{who} · {job['title']}）已完成：\n\n{preview}",
+                    meta={"job_id": jid, "job_status": "done"},
+                    conversation_id=cid,
+                )
+        else:
+            self.store._exec(
+                "UPDATE jobs SET status='failed', error=?, finished_at=?, updated_at=? WHERE id=?",
+                (err_text[:4000], ts, ts, jid),
+            )
+            if self.notify_chat:
+                who = job.get("bot_name") or kind
+                self.store.add_message(
+                    "assistant",
+                    f"⚠️ 后台任务 #{jid}（{who} · {job['title']}）失败：{err_text[:400]}",
+                    meta={"job_id": jid, "job_status": "failed"},
+                    conversation_id=cid,
+                )
