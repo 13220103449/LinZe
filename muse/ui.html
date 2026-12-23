@@ -2655,6 +2655,7 @@ async function openPersonaModal(){
 }
 
 function openSettingsModal(tab='general'){
+  if (isMobile()) setSubsideOpen(false);
   openModal('设置', root => {
     root.style.padding = '0';
     root.innerHTML = `<div class="set-layout">
@@ -2669,21 +2670,30 @@ function openSettingsModal(tab='general'){
       </div>
       <div class="set-pane" id="setPane"></div>
     </div>`;
+    let reqSeq = 0;
     const show = async t => {
+      const mySeq = ++reqSeq;
+      const stale = () => mySeq !== reqSeq || !document.getElementById('setPane');
       root.querySelectorAll('[data-st]').forEach(b => b.classList.toggle('active', b.dataset.st === t));
       const pane = $('#setPane');
+      if (t !== 'memory' && t !== 'about'){
+        pane.innerHTML = `<div class="set-card" style="text-align:center;padding:36px 16px"><span class="hint">加载中…</span></div>`;
+      }
       if (t === 'general'){
         const mode = localStorage.getItem('muse_mode') || 'system';
         const curSw = localStorage.getItem('muse_swatch') || 'blue';
-        const lm = await api('/api/llm');
-        const usage = await api('/api/usage?days=7');
-        const tts = await api('/api/tts/config');
-        const authInfo = await api('/api/auth/status');
-        const poolRes = await api('/api/llm/pool');
+        const [lm, usage, tts, authInfo, poolRes, rt, ext] = await Promise.all([
+          api('/api/llm'),
+          api('/api/usage?days=7'),
+          api('/api/tts/config'),
+          api('/api/auth/status'),
+          api('/api/llm/pool'),
+          api('/api/routing'),
+          api('/api/external_ais'),
+        ]);
+        if (stale()) return;
         const poolProviders = poolRes.providers || [];
         const poolRouting = poolRes.routing || {};
-        const rt = await api('/api/routing');
-        const ext = await api('/api/external_ais');
         const presets = lm.presets || {};
         const presetNames = {
           mmx: '本机 mmx 登录（免 Key）',
@@ -2952,8 +2962,9 @@ function openSettingsModal(tab='general'){
           show('general');
         });
       } else if (t === 'companion'){
-        const c = await api('/api/companion');
-        const rems = (await api('/api/reminders')).reminders || [];
+        const [c, remRes] = await Promise.all([api('/api/companion'), api('/api/reminders')]);
+        if (stale()) return;
+        const rems = remRes.reminders || [];
         const days = ['一','二','三','四','五','六','日'];
         pane.innerHTML = `<div class="set-card"><h4>主动陪伴（默认关闭）</h4>
           <p class="hint" style="margin-top:0">开启后会在设定时间点附近随机晚几分钟发一条消息。你正在聊或上一条还没回时不会连发，免打扰时段内不发。</p>
@@ -3014,6 +3025,7 @@ function openSettingsModal(tab='general'){
         pane.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => { closeModal(); switchView(b.dataset.jump); });
       } else if (t === 'data'){
         const sr = await api('/api/snapshots');
+        if (stale()) return;
         const snaps = sr.snapshots || [];
         pane.innerHTML = `<div class="set-card"><h4>一键快照备份 / 恢复</h4>
           <p class="hint" style="margin-top:0">打包备份 <code>muse.db</code>（全部聊天、记忆、Bot、生活记录、目标）、<code>config.json</code> 与 <code>skills/</code>。</p>
@@ -3035,6 +3047,7 @@ function openSettingsModal(tab='general'){
         });
       } else if (t === 'nodes'){
         const nr = await api('/api/nodes');
+        if (stale()) return;
         const nodes = nr.nodes || [];
         const bestId = (nr.best && nr.best.best) ? nr.best.best.id : null;
         const rmap = { local:'本机', lan:'局域网', tailscale:'Tailscale', china:'国内服务器', overseas:'海外服务器' };
@@ -3099,6 +3112,7 @@ function openSettingsModal(tab='general'){
         });
       } else if (t === 'handover'){
         const hr = await api('/api/handover');
+        if (stale()) return;
         const list = hr.handovers || [];
         const botOpts = (bots || []).map(b => `<option value="${b.id}">分配给「${esc(b.name)}」</option>`).join('');
         const stMap = {
