@@ -3057,11 +3057,39 @@ function openSettingsModal(tab='general'){
           $('#impCommitBtn').disabled = true;
         };
       } else {
-        pane.innerHTML = `<div class="set-card"><h4>手机 / 安卓 App 连接</h4>
+        pane.innerHTML = `<div class="set-card"><h4>版本与检测更新</h4>
+          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v2.6.1</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn primary" id="verCheckBtn">检查更新</button>
+            <a class="btn" id="verApk" style="display:none;text-decoration:none" target="_blank" rel="noopener">📱 下载安卓 APK</a>
+            <a class="btn" id="verWin" style="display:none;text-decoration:none" target="_blank" rel="noopener">💻 下载 Win 客户端</a>
+            <a class="btn" id="verPage" style="display:none;text-decoration:none" target="_blank" rel="noopener">查看更新说明</a>
+          </div>
+        </div>
+        <div class="set-card"><h4>手机 / 安卓 App 连接</h4>
           <p class="hint">在 <code>config.json</code> 里把 <code>server.host</code> 设为 <code>0.0.0.0</code> 并填写 <code>access_token</code> 后重启，在安卓 App 或手机浏览器输入地址即可连接。</p>
           <p class="hint">工作区：<code>${esc(state.workspace||'')}</code></p>
           <p class="hint">快捷键：<code>⌘K</code> 搜索 · <code>⌘,</code> 设置 · <code>Enter</code> 发送</p>
         </div>`;
+        $('#verCheckBtn').onclick = async () => {
+          $('#verStatus').textContent = '正在检查最新版本…';
+          try {
+            const v = await fetch('/api/version?force=1', { credentials:'same-origin' }).then(x => x.json());
+            $('#verCur').textContent = 'v' + (v.current || '2.6.1');
+            if (v.error){
+              $('#verStatus').textContent = v.error;
+            } else if (v.has_update){
+              $('#verStatus').innerHTML = `<b style="color:var(--ok)">发现新版本 v${esc(v.latest)}！</b> ${esc(v.title||'')}`;
+            } else {
+              $('#verStatus').textContent = `已是最新版本（v${v.latest || v.current}）`;
+            }
+            if (v.android_apk){ const a = $('#verApk'); a.href = v.android_apk; a.style.display = 'inline-block'; }
+            if (v.windows_zip){ const w = $('#verWin'); w.href = v.windows_zip; w.style.display = 'inline-block'; }
+            if (v.html_url){ const p = $('#verPage'); p.href = v.html_url; p.style.display = 'inline-block'; }
+          } catch(e){
+            $('#verStatus').textContent = '检查更新失败，请稍后重试';
+          }
+        };
       }
     };
     root.querySelectorAll('[data-st]').forEach(b => b.onclick = () => show(b.dataset.st));

@@ -243,7 +243,47 @@ def make_handler(agent, cfg):
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽")})
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "2.6.1"})
+            if path == "/api/version":
+                import time as _t
+                import urllib.request as _ur
+                cur = "2.6.1"
+                now_ts = _t.time()
+                cache = getattr(make_handler, "_ver_cache", None)
+                force = "force" in q
+                if not force and cache and (now_ts - cache[0]) < 600:
+                    return self._send(200, cache[1])
+                out = {
+                    "current": cur, "latest": cur, "has_update": False,
+                    "title": "", "html_url": "https://github.com/13220103449/LinZe/releases",
+                    "android_apk": "", "windows_zip": "", "error": "",
+                }
+                try:
+                    req = _ur.Request(
+                        "https://api.github.com/repos/13220103449/LinZe/releases/latest",
+                        headers={"Accept": "application/vnd.github+json", "User-Agent": "LinZe-Agent"},
+                    )
+                    with _ur.urlopen(req, timeout=6) as resp:
+                        rel = json.loads(resp.read().decode("utf-8"))
+                    tag = str(rel.get("tag_name") or "").lstrip("vV")
+                    def _ver_tuple(v):
+                        return tuple(int(x) for x in v.split(".") if x.isdigit())[:3]
+                    out["latest"] = tag or cur
+                    out["title"] = str(rel.get("name") or "")
+                    out["html_url"] = str(rel.get("html_url") or out["html_url"])
+                    if tag and _ver_tuple(tag) > _ver_tuple(cur):
+                        out["has_update"] = True
+                    for a in (rel.get("assets") or []):
+                        nm = str(a.get("name") or "").lower()
+                        dl = str(a.get("browser_download_url") or "")
+                        if nm.endswith(".apk") and not out["android_apk"]:
+                            out["android_apk"] = dl
+                        elif nm.endswith(".zip") and "win" in nm and not out["windows_zip"]:
+                            out["windows_zip"] = dl
+                except Exception as e:
+                    out["error"] = f"检查更新失败：{str(e)[:120]}"
+                make_handler._ver_cache = (now_ts, out)
+                return self._send(200, out)
             if path == "/api/auth/status":
                 from .auth import auth_status
                 st = auth_status(store, cfg)
