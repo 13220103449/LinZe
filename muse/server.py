@@ -258,11 +258,11 @@ def make_handler(agent, cfg):
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.8.0"})
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.9.0"})
             if path == "/api/version":
                 import time as _t
                 import urllib.request as _ur
-                cur = "3.8.0"
+                cur = "3.9.0"
                 now_ts = _t.time()
                 cache = getattr(make_handler, "_ver_cache", None)
                 force = "force" in q
@@ -343,15 +343,9 @@ def make_handler(agent, cfg):
                     "persona": agent.persona(),
                 })
             if path == "/api/search":
+                from .search import search_fts
                 kw = (q.get("q") or [""])[0].strip()
-                mems = store.search_memories(kw, 12) if kw else store.list_memories()[:8]
-                msgs = []
-                if kw:
-                    rows = store._all(
-                        "SELECT id, role, content, created_at FROM messages WHERE role != 'event' AND content LIKE ? "
-                        "ORDER BY id DESC LIMIT 15", (f"%{kw}%",))
-                    msgs = rows
-                return self._send(200, {"query": kw, "memories": mems, "messages": msgs})
+                return self._send(200, search_fts(store, kw, 15))
             if path == "/api/files":
                 return self._send(200, {"workspace": str(agent.tools.workspace),
                                         "files": _list_workspace_files(agent.tools.workspace)})
@@ -867,7 +861,9 @@ def make_handler(agent, cfg):
                     r = send_group_message(agent, int(body["id"]), str(body.get("text") or ""))
                     return self._send(200 if r.get("ok") else 400, r)
                 if path == "/api/pending/resolve":
-                    return self._send(200, agent.resolve_pending(int(body["id"]), bool(body.get("approve"))))
+                    return self._send(200, agent.resolve_pending(
+                        int(body["id"]), bool(body.get("approve")), bool(body.get("always_allow"))
+                    ))
                 if path == "/api/memories/add":
                     mid = store.add_memory(body.get("category", "fact"), body["content"], body.get("importance", 3))
                     return self._send(200, {"ok": True, "id": mid})

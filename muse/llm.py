@@ -2,18 +2,41 @@
 from __future__ import annotations
 
 import json
+import random
 import re
 import time
 import urllib.error
 import urllib.request
 
+from .redact import redact_secrets
+
 _THINK_RE = re.compile(r"<think>.*?</think>", re.S)
+_RETRY_AFTER_CAP = 5.0
+
+
+def _parse_retry_after(headers) -> float | None:
+    if not headers:
+        return None
+    raw = headers.get("Retry-After") or headers.get("retry-after")
+    if not raw:
+        return None
+    try:
+        val = float(str(raw).strip())
+        return val if val > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _backoff_delay(attempt: int, base: float = 1.0, cap: float = 4.0) -> float:
+    exp = min(cap, base * (2 ** attempt))
+    return round(exp * (0.8 + 0.4 * random.random()), 2)
 
 
 class LLMError(Exception):
-    def __init__(self, message: str, code: str = "LLM_ERROR"):
-        super().__init__(message)
+    def __init__(self, message: str, code: str = "LLM_ERROR", retry_after: float | None = None):
+        super().__init__(redact_secrets(message))
         self.code = code
+        self.retry_after = retry_after
 
 
 def clean_content(text: str | None) -> str:
@@ -72,26 +95,30 @@ class OpenAICompatLLM:
                     payload = json.loads(resp.read().decode("utf-8"))
                 break
             except urllib.error.HTTPError as e:
-                detail = e.read().decode("utf-8", "replace")[:600]
+                detail = redact_secrets(e.read().decode("utf-8", "replace")[:600])
+                ra = _parse_retry_after(getattr(e, "headers", None))
                 code = ("LLM_RATE_LIMIT" if e.code == 429
                         else ("LLM_AUTH" if e.code in (401, 403)
                         else ("LLM_SERVER_ERROR" if e.code >= 500 else "LLM_HTTP_ERROR")))
-                last_err = LLMError(f"模型接口返回 HTTP {e.code}: {detail}", code=code)
+                last_err = LLMError(f"模型接口返回 HTTP {e.code}: {detail}", code=code, retry_after=ra)
                 if e.code in (429, 500, 502, 503, 504) and attempt < 2:
-                    time.sleep(2 * (attempt + 1))
+                    if ra is not None and ra > _RETRY_AFTER_CAP:
+                        # Long server cooldown: fail fast so pool can rotate to another healthy model
+                        raise last_err
+                    time.sleep(min(ra, _RETRY_AFTER_CAP) if ra is not None else _backoff_delay(attempt))
                     continue
                 raise last_err
             except TimeoutError as e:
                 last_err = LLMError(f"模型接口超时: {e}", code="LLM_TIMEOUT")
                 if attempt < 2:
-                    time.sleep(2 * (attempt + 1))
+                    time.sleep(_backoff_delay(attempt))
                     continue
                 raise last_err
             except (urllib.error.URLError, OSError) as e:
                 code = "LLM_TIMEOUT" if "timed out" in str(e).lower() else "LLM_NETWORK"
                 last_err = LLMError(f"连不上模型接口: {e}", code=code)
                 if attempt < 2:
-                    time.sleep(2 * (attempt + 1))
+                    time.sleep(_backoff_delay(attempt))
                     continue
                 raise last_err
         else:  # pragma: no cover

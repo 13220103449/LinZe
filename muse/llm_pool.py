@@ -3,8 +3,66 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import time
 import uuid
 from datetime import datetime
+
+# Health quarantine registry (adapted from NousResearch/hermes-agent `agent/auxiliary_health.py`).
+# Transient blips (429/timeout/5xx) cool down briefly (60s); auth/billing failures stay quarantined longer (30m).
+_TRANSIENT_QUARANTINE_SEC = 60.0
+_AUTH_QUARANTINE_SEC = 1800.0
+_TRANSIENT_CODES = frozenset({
+    "LLM_RATE_LIMIT", "LLM_TIMEOUT", "LLM_NETWORK", "LLM_SERVER_ERROR", "LLM_BAD_RESPONSE",
+})
+_HEALTH_LOCK = threading.Lock()
+_HEALTH: dict[tuple[str, str], dict] = {}
+
+
+def report_model_outcome(provider_id: str, model_id: str, ok: bool,
+                         error_code: str = "", retry_after: float | None = None) -> None:
+    key = (str(provider_id or ""), str(model_id or ""))
+    if not key[0] or not key[1]:
+        return
+    now = time.monotonic()
+    with _HEALTH_LOCK:
+        if ok:
+            _HEALTH.pop(key, None)
+            return
+        if error_code == "LLM_AUTH":
+            ttl = _AUTH_QUARANTINE_SEC
+        elif error_code in _TRANSIENT_CODES:
+            ttl = max(_TRANSIENT_QUARANTINE_SEC, float(retry_after)) if retry_after else _TRANSIENT_QUARANTINE_SEC
+        else:
+            ttl = _TRANSIENT_QUARANTINE_SEC
+        prev = _HEALTH.get(key) or {}
+        _HEALTH[key] = {
+            "until": now + ttl,
+            "reason": error_code or "LLM_ERROR",
+            "failures": int(prev.get("failures") or 0) + 1,
+        }
+
+
+def model_health(provider_id: str, model_id: str) -> dict:
+    key = (str(provider_id or ""), str(model_id or ""))
+    now = time.monotonic()
+    with _HEALTH_LOCK:
+        info = _HEALTH.get(key)
+        if not info or info["until"] <= now:
+            if info:
+                _HEALTH.pop(key, None)
+            return {"healthy": True, "cooldown_sec": 0, "reason": ""}
+        return {
+            "healthy": False,
+            "cooldown_sec": int(info["until"] - now),
+            "reason": info.get("reason") or "LLM_ERROR",
+            "failures": int(info.get("failures") or 1),
+        }
+
+
+def clear_model_health() -> None:
+    with _HEALTH_LOCK:
+        _HEALTH.clear()
 
 TIERS = {
     "strong": {"label": "大模型（推理/代码/方案）", "short": "大模型"},
@@ -73,6 +131,11 @@ def public_pool(store) -> list[dict]:
     """Return pool with masked API keys (never leaks plaintext keys to frontend)."""
     out = []
     for p in get_pool(store):
+        models_out = []
+        for m in p.get("models") or []:
+            mc = dict(m)
+            mc["health"] = model_health(p["id"], m.get("id") or "")
+            models_out.append(mc)
         cp = {
             "id": p["id"],
             "name": p["name"],
@@ -80,7 +143,7 @@ def public_pool(store) -> list[dict]:
             "has_key": bool(p.get("api_key")),
             "api_key_masked": _mask(p.get("api_key") or ""),
             "enabled": bool(p.get("enabled", True)),
-            "models": list(p.get("models") or []),
+            "models": models_out,
             "updated_at": p.get("updated_at") or "",
         }
         out.append(cp)
@@ -216,6 +279,7 @@ def pick_model_for_task(store, text: str = "", preferred_tier: str | None = None
             if not m.get("enabled", True):
                 continue
             mt = m.get("tier") if m.get("tier") in TIERS else "fast"
+            h = model_health(p["id"], m["id"])
             candidates[mt].append({
                 "provider_id": p["id"],
                 "provider_name": p["name"],
@@ -226,7 +290,15 @@ def pick_model_for_task(store, text: str = "", preferred_tier: str | None = None
                 "tier": mt,
                 "wanted_tier": want,
                 "exact_match": (mt == want),
+                "healthy": h["healthy"],
+                "cooldown_sec": h["cooldown_sec"],
             })
+    # Pass 1: healthy models in preferred tier order
+    for t in fallback_order:
+        healthy = [c for c in candidates[t] if c["healthy"]]
+        if healthy:
+            return healthy[0]
+    # Pass 2: if every model is quarantined, return first candidate so error surfaces honestly
     for t in fallback_order:
         if candidates[t]:
             return candidates[t][0]

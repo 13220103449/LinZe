@@ -455,7 +455,7 @@ public class MainActivity extends Activity {
         addAppCard(grid, IconView.Kind.SERVER, UiKit.OK_SOFT, UiKit.OK,
                 "跨 Agent 交接", "扫描与后台接管", v -> showHandoverSheet());
         addAppCard(grid, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前 v3.8.0", v -> checkUpdateSheet());
+                "检查更新", "当前 v3.9.0", v -> checkUpdateSheet());
         addAppCard(grid, IconView.Kind.SETTINGS, UiKit.SUBTLE, UiKit.TEXT,
                 "账号与设置", "地址、密码与退出", v -> showSettingsSheet());
 
@@ -761,24 +761,33 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rp.topMargin = UiKit.dp(this, 10);
         int pid = p.optInt("id", 0);
-        TextView allow = Sheet.primaryBtn(this, "允许执行", UiKit.OK, Color.WHITE, v -> resolvePending(pid, true));
-        TextView deny = Sheet.primaryBtn(this, "拒绝", UiKit.PANEL, UiKit.TEXT, v -> resolvePending(pid, false));
+        TextView allow = Sheet.primaryBtn(this, "允许", UiKit.OK, Color.WHITE, v -> resolvePending(pid, true, false));
+        TextView always = Sheet.primaryBtn(this, "始终允许", UiKit.ACCENT_SOFT, UiKit.ACCENT, v -> resolvePending(pid, true, true));
+        TextView deny = Sheet.primaryBtn(this, "拒绝", UiKit.PANEL, UiKit.TEXT, v -> resolvePending(pid, false, false));
         LinearLayout.LayoutParams bp1 = new LinearLayout.LayoutParams(0, UiKit.dp(this, 40), 1);
-        bp1.rightMargin = UiKit.dp(this, 8);
+        bp1.rightMargin = UiKit.dp(this, 6);
+        LinearLayout.LayoutParams bp2 = new LinearLayout.LayoutParams(0, UiKit.dp(this, 40), 1.15f);
+        bp2.rightMargin = UiKit.dp(this, 6);
         row.addView(allow, bp1);
-        row.addView(deny, new LinearLayout.LayoutParams(0, UiKit.dp(this, 40), 1));
+        row.addView(always, bp2);
+        row.addView(deny, new LinearLayout.LayoutParams(0, UiKit.dp(this, 40), 0.85f));
         card.addView(row, rp);
         chatStream.addView(card, lp);
     }
 
-    private void resolvePending(int pid, boolean approve) {
+    private void resolvePending(int pid, boolean approve, boolean alwaysAllow) {
         new Thread(() -> {
             try {
                 JSONObject b = new JSONObject();
                 b.put("id", pid);
                 b.put("approve", approve);
-                api.postJson("/api/pending/resolve", b);
-                runOnUiThread(this::loadChatState);
+                b.put("always_allow", alwaysAllow);
+                ApiClient.Resp r = api.postJson("/api/pending/resolve", b);
+                runOnUiThread(() -> {
+                    String note = r.json != null ? r.json.optString("always_allow_note", "") : "";
+                    if (!note.isEmpty()) Toast.makeText(this, note, Toast.LENGTH_SHORT).show();
+                    loadChatState();
+                });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "操作失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
             }
@@ -1707,7 +1716,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/version?force=1");
-                String cur = "3.8.0";
+                String cur = "3.9.0";
                 String latest = r.json.optString("latest", cur);
                 String dl = r.json.optString("android_apk", "");
                 String page = r.json.optString("html_url", "https://github.com/13220103449/LinZe/releases");
@@ -1915,8 +1924,9 @@ public class MainActivity extends Activity {
                 ApiClient.Resp r = api.getJson("/api/approval");
                 String curMode = r.ok() ? r.json.optString("mode", "smart") : "smart";
                 JSONArray logs = r.ok() ? r.json.optJSONArray("logs") : new JSONArray();
+                JSONArray rules = r.ok() ? r.json.optJSONArray("always_allow") : new JSONArray();
                 runOnUiThread(() -> {
-                    Sheet.Handle h = Sheet.create(this, "自主审批策略", "控制林泽自动执行与人工确认的边界", false, false);
+                    Sheet.Handle h = Sheet.create(this, "自主审批策略", "控制林泽自动执行与人工确认的边界", false, true);
                     String[][] modes = new String[][]{
                             {"strict", "严格模式", "全部敏感操作均需你手动确认"},
                             {"smart", "智能自主（推荐）", "只读命令、截图、文档覆盖自动放行并备份，高危仍需确认"},
@@ -1942,6 +1952,27 @@ public class MainActivity extends Activity {
                                         } catch (Exception ignored) {}
                                     }).start();
                                 }));
+                    }
+                    if (rules != null && rules.length() > 0) {
+                        TextView rt = Sheet.label(this, "始终允许规则（点击撤销 · " + rules.length() + "）");
+                        rt.setPadding(UiKit.dp(this, 2), UiKit.dp(this, 10), 0, UiKit.dp(this, 6));
+                        h.body.addView(rt);
+                        for (int i = 0; i < Math.min(rules.length(), 10); i++) {
+                            JSONObject rl = rules.optJSONObject(i);
+                            if (rl == null) continue;
+                            String rkey = rl.optString("key", "");
+                            h.body.addView(Sheet.row(this, IconView.Kind.SHIELD, UiKit.OK_SOFT, UiKit.OK,
+                                    rl.optString("summary", rkey), "点击撤销此规则", false, v -> {
+                                        h.dismiss();
+                                        new Thread(() -> {
+                                            try {
+                                                JSONObject b = new JSONObject(); b.put("key", rkey);
+                                                api.postJson("/api/approval/always_allow/revoke", b);
+                                                runOnUiThread(this::showApprovalSheet);
+                                            } catch (Exception ignored) {}
+                                        }).start();
+                                    }));
+                        }
                     }
                     TextView logTitle = Sheet.label(this, "最近自主放行记录（" + (logs != null ? logs.length() : 0) + "）");
                     logTitle.setPadding(UiKit.dp(this, 2), UiKit.dp(this, 10), 0, UiKit.dp(this, 6));
@@ -1974,7 +2005,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSettingsSheet() {
-        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.8.0");
+        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.9.0");
         h.body.addView(Sheet.row(this, IconView.Kind.SHIELD, UiKit.OK_SOFT, UiKit.OK,
                 "自主审批策略", "控制低风险自动放行与高危人工确认", true, v -> { h.dismiss(); showApprovalSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.SERVER, UiKit.ACCENT_SOFT, UiKit.ACCENT,
@@ -2014,7 +2045,7 @@ public class MainActivity extends Activity {
                     }));
                 }));
         h.body.addView(Sheet.row(this, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前版本 v3.8.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
+                "检查更新", "当前版本 v3.9.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.LOGOUT, UiKit.DANGER_SOFT, UiKit.DANGER,
                 "退出登录", "清除本地会话并返回登录页", false, v -> {
                     h.dismiss();

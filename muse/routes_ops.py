@@ -25,15 +25,22 @@ def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, di
         j = get_job(store, _qint(q, "id", 0))
         return (200, {"ok": True, "job": j}) if j else (404, {"ok": False, "error": "任务不存在"})
     if path == "/api/approval":
-        from .approval import MODE_LABELS, get_logs, get_policy
+        from .approval import MODE_LABELS, get_logs, get_policy, list_always_allow
         mode = get_policy(store)
         return 200, {
             "ok": True,
             "mode": mode,
             "label": MODE_LABELS.get(mode, mode),
             "modes": [{"id": k, "label": v} for k, v in MODE_LABELS.items()],
+            "always_allow": list_always_allow(store),
             "logs": get_logs(store, 30),
         }
+    if path == "/api/approval/always_allow":
+        from .approval import MAX_ALWAYS_ALLOW, list_always_allow
+        return 200, {"ok": True, "limit": MAX_ALWAYS_ALLOW, "rules": list_always_allow(store)}
+    if path == "/api/context/budget":
+        cid = _qint(q, "conversation_id", _qint(q, "cid", 1))
+        return 200, agent.context_budget(cid)
     if path == "/api/handover":
         from .handover import list_handovers
         return 200, {"handovers": list_handovers(store)}
@@ -101,6 +108,38 @@ def handle_ops_post(path: str, body: dict, cfg: dict, store, agent) -> tuple[int
         from .approval import set_policy
         res = set_policy(store, str(body.get("mode") or ""))
         return (200 if res.get("ok") else 400), res
+    if path == "/api/approval/always_allow/add":
+        from .approval import grant_always_allow
+        res = grant_always_allow(
+            store, str(body.get("tool") or ""), body.get("args") or {}, str(body.get("summary") or "")
+        )
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/approval/always_allow/revoke":
+        from .approval import revoke_always_allow
+        res = revoke_always_allow(store, str(body.get("key") or ""))
+        return 200, res
+    if path == "/api/storage/maintain":
+        # Safe SQLite maintenance (adapted from Hermes session_retention.py): VACUUM only when freelist >= 25% or forced
+        force = bool(body.get("force", False))
+        with store._lock:
+            pages = store.db.execute("PRAGMA page_count").fetchone()[0] or 0
+            freelist = store.db.execute("PRAGMA freelist_count").fetchone()[0] or 0
+            ratio = round((freelist / pages), 4) if pages > 0 else 0.0
+            vacuumed = False
+            if force or ratio >= 0.25:
+                store.db.execute("VACUUM")
+                vacuumed = True
+                pages = store.db.execute("PRAGMA page_count").fetchone()[0] or 0
+                freelist = store.db.execute("PRAGMA freelist_count").fetchone()[0] or 0
+        db_bytes = store.path.stat().st_size if store.path.exists() else 0
+        return 200, {
+            "ok": True,
+            "pages": pages,
+            "freelist": freelist,
+            "freelist_ratio": ratio,
+            "vacuumed": vacuumed,
+            "db_bytes": db_bytes,
+        }
     if path == "/api/conversations/compact":
         cid = int(body.get("conversation_id") or body.get("id") or 1)
         keep = int(body.get("keep_recent") or 10)

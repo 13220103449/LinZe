@@ -1,9 +1,79 @@
 """Multi-bot Group Chat: bots discuss together and can autonomously [INVITE] or [LEAVE] mid-discussion."""
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import threading
+import time
+from collections import deque
 from datetime import datetime
+
+from .redact import redact_secrets
+
+
+class BotLoopGuard:
+    """Sliding-window & chain-hop loop guard for multi-bot group chats.
+
+    Adapted from NousResearch/hermes-agent `gateway/bot_loop_guard.py`.
+    Prevents bots from ping-ponging forever, repeating identical replies, or retrying after auth/billing holds.
+    """
+
+    def __init__(self, max_events: int = 20, window_sec: float = 300.0,
+                 cooldown_sec: float = 600.0, max_hops: int = 6):
+        self.max_events = max_events
+        self.window_sec = window_sec
+        self.cooldown_sec = cooldown_sec
+        self.max_hops = max_hops
+        self._lock = threading.Lock()
+        self._events: dict[int, deque[float]] = {}
+        self._cooldown_until: dict[int, float] = {}
+        self._chains: dict[int, dict] = {}
+
+    def reset_for_human(self, gid: int) -> None:
+        with self._lock:
+            self._chains[gid] = {"hops": 0, "asks": set(), "held": False, "updated": time.monotonic()}
+
+    def hold(self, gid: int, reason: str = "") -> None:
+        with self._lock:
+            ch = self._chains.setdefault(gid, {"hops": 0, "asks": set(), "held": False, "updated": time.monotonic()})
+            ch["held"] = True
+            ch["reason"] = reason
+            ch["updated"] = time.monotonic()
+
+    def is_held(self, gid: int) -> bool:
+        with self._lock:
+            return bool((self._chains.get(gid) or {}).get("held"))
+
+    def admit_bot_turn(self, gid: int, bot_name: str, text: str) -> tuple[bool, str]:
+        now = time.monotonic()
+        with self._lock:
+            if self._cooldown_until.get(gid, 0.0) > now:
+                return False, "cooldown"
+            ch = self._chains.setdefault(gid, {"hops": 0, "asks": set(), "held": False, "updated": now})
+            if ch.get("held"):
+                return False, "held"
+            if ch["hops"] >= self.max_hops:
+                return False, "max_hops"
+            sig = (bot_name.lower(), hashlib.sha256(" ".join((text or "").split()).encode("utf-8")).hexdigest())
+            if sig in ch["asks"]:
+                return False, "duplicate"
+            ev = self._events.setdefault(gid, deque())
+            cutoff = now - self.window_sec
+            while ev and ev[0] <= cutoff:
+                ev.popleft()
+            if len(ev) >= self.max_events:
+                self._cooldown_until[gid] = now + self.cooldown_sec
+                ev.clear()
+                return False, "rate_limited"
+            ev.append(now)
+            ch["hops"] += 1
+            ch["asks"].add(sig)
+            ch["updated"] = now
+            return True, "ok"
+
+
+_GROUP_GUARD = BotLoopGuard()
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS bot_groups (
@@ -155,6 +225,7 @@ def send_group_message(agent, gid: int, user_text: str, max_extra_invites: int =
     if not user_text:
         return {"ok": False, "error": "空消息"}
     add_group_message(store, gid, "user", "我", user_text)
+    _GROUP_GUARD.reset_for_human(int(gid))
 
     all_bots = {b["id"]: b for b in store.list_bots()}
     bots_by_name = {b["name"].strip().lower(): b for b in all_bots.values()}
@@ -169,6 +240,17 @@ def send_group_message(agent, gid: int, user_text: str, max_extra_invites: int =
             continue
         spoken.add(bid)
         bot = all_bots[bid]
+        ok_guard, gstate = _GROUP_GUARD.admit_bot_turn(int(gid), bot["name"], user_text if not spoken else f"{bid}:{user_text}")
+        if not ok_guard:
+            reason_map = {
+                "max_hops": f"已达本轮群聊发言上限（{_GROUP_GUARD.max_hops} 轮），避免无限接龙。",
+                "cooldown": "群聊触发防刷冷却，请稍后再试。",
+                "rate_limited": "群聊短时间发言过多，已自动进入冷却保护。",
+                "held": "因鉴权或额度异常，已暂停自动群聊接龙；请检查模型配置后再发消息。",
+                "duplicate": "检测到重复发言，已自动跳过。",
+            }
+            add_group_message(store, gid, "system", "系统", reason_map.get(gstate, "已拦截重复/循环发言。"))
+            break
         cur_names = "、".join(all_bots[i]["name"] for i in member_ids if i in all_bots)
         other_bots = [b for i, b in all_bots.items() if i not in member_ids]
         other_desc = "\n".join(f"- {b['name']}：{b.get('duty','')}" for b in other_bots) or "（无其他同事）"
@@ -199,9 +281,12 @@ def send_group_message(agent, gid: int, user_text: str, max_extra_invites: int =
                 llm_override=active_llm, caller=f"group:{bot['name']}",
             )
         except Exception as e:
-            raw_reply = f"（{bot['name']} 发言时遇到错误：{e}）"
+            err_code = getattr(e, "code", "")
+            if err_code in ("LLM_AUTH", "BUDGET_EXCEEDED"):
+                _GROUP_GUARD.hold(int(gid), err_code)
+            raw_reply = f"（{bot['name']} 发言时遇到错误：{redact_secrets(str(e))}）"
 
-        clean, invites, leaves = parse_group_actions(raw_reply)
+        clean, invites, leaves = parse_group_actions(redact_secrets(raw_reply))
         if clean:
             add_group_message(store, gid, "bot", bot["name"], clean, bot.get("color") or "#64748b")
 

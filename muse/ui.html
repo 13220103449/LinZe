@@ -1475,22 +1475,24 @@ function renderPending(items){
     if (pendingCards.has(p.id)) continue;
     const card = document.createElement('div'); card.className = 'approval-card';
     card.innerHTML = `<div class="ah">🔐 需要你授权 #${p.id}</div><div class="as"></div>
-      <div class="ab"><button class="btn primary">允许</button><button class="btn">拒绝</button></div>`;
+      <div class="ab"><button class="btn primary">允许</button><button class="btn" title="仅非红线操作可记住，后续可在审批设置中撤销">始终允许</button><button class="btn">拒绝</button></div>`;
     card.querySelector('.as').textContent = p.summary;
-    const [ok, no] = card.querySelectorAll('button');
-    const resolve = async approve => {
-      ok.disabled = no.disabled = true;
+    const [ok, alwaysBtn, no] = card.querySelectorAll('button');
+    const resolve = async (approve, alwaysAllow = false) => {
+      ok.disabled = alwaysBtn.disabled = no.disabled = true;
       card.querySelector('.ah').textContent = approve ? '⏳ 执行中…' : '已拒绝';
       showTyping(true);
       try {
-        const r = await api('/api/pending/resolve', { id: p.id, approve });
-        card.querySelector('.ah').textContent = approve ? '✅ 已允许' : '🚫 已拒绝';
+        const r = await api('/api/pending/resolve', { id: p.id, approve, always_allow: alwaysAllow });
+        card.querySelector('.ah').textContent = approve ? (alwaysAllow ? '✅ 已允许并记住规则' : '✅ 已允许') : '🚫 已拒绝';
+        if (r.always_allow_note) showErr(r.always_allow_note);
         if (r.error) showErr(r.error);
       } catch(e){ showErr(e.message); }
       showTyping(false); await poll(); await loadOverview();
     };
-    ok.onclick = () => resolve(true);
-    no.onclick = () => resolve(false);
+    ok.onclick = () => resolve(true, false);
+    alwaysBtn.onclick = () => resolve(true, true);
+    no.onclick = () => resolve(false, false);
     pendingCards.set(p.id, card);
     $('#stream').appendChild(card);
   }
@@ -3436,11 +3438,19 @@ function openJobsModal(){
   }, true);
 }
 async function compactCurrentConv(){
-  if (!confirm('把当前会话更早的消息压缩成滚动摘要（保留最近 10 条原文），用来节省 Token？')) return;
+  let hint = '';
+  try {
+    const b = await api('/api/context/budget?conversation_id=' + encodeURIComponent(currentCid));
+    if (b && b.ok){
+      hint = `\n当前上下文估算：约 ${b.estimated_tokens} / ${b.context_window} tokens（${b.usage_pct}%）· 活跃消息 ${b.active_messages} 条 · 已归档 ${b.archived_count} 条。\n`;
+    }
+  } catch(e){}
+  if (!confirm(`把当前会话更早的消息压缩成滚动摘要（保留最近 10 条原文），用来节省 Token？${hint}`)) return;
   try {
     const r = await api('/api/conversations/compact', { id: currentCid, keep_recent: 10 });
     if (!r.ok){ alert(r.error || '暂不需要压缩'); return; }
-    alert(`已压缩归档 ${r.compressed || 0} 条更早消息。\n\n摘要预览：\n${String(r.summary || '').slice(0, 220)}`);
+    const fb = r.fallback ? '\n（提示：摘要模型暂不可用，已使用确定性历史摘录兜底，未丢失消息。）' : '';
+    alert(`已压缩归档 ${r.compressed || 0} 条更早消息。${fb}\n\n摘要预览：\n${String(r.summary || '').slice(0, 220)}`);
     await poll();
   } catch(e){ alert('压缩失败：' + e.message); }
 }

@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 VALID_MODES = ("strict", "smart", "full_auto")
+MAX_ALWAYS_ALLOW = 200
 MODE_LABELS = {
     "strict": "严格模式（全部敏感操作均需确认）",
     "smart": "智能自主（低风险自动放行并留痕，高风险仍需确认）",
@@ -188,18 +189,96 @@ def backup_before_overwrite(workspace: Path, target: Path) -> str | None:
         return None
 
 
+def is_hard_red_line(tool_name: str, args: dict) -> tuple[bool, str]:
+    """Return (True, reason) for operations that must NEVER be auto-approved or always-allowed."""
+    if tool_name in ("delete_file", "publish_site"):
+        return True, "高危红线：删除/发布必须人工确认"
+    if tool_name == "write_file":
+        raw_p = str(args.get("path") or "")
+        if _touches_secret(raw_p):
+            return True, "涉及敏感凭据文件"
+    if tool_name == "run_shell":
+        cmd = str(args.get("command") or "")
+        if _touches_secret(cmd):
+            return True, "命令涉及敏感凭据路径"
+        if any(p.search(cmd) for p in _HARD_RED_PATTERNS):
+            return True, "命中高危命令红线"
+    return False, ""
+
+
+def rule_key_for(tool_name: str, args: dict) -> str:
+    """Stable scoped permission key for persistent Always-Allow grants (OpenMausBot pattern)."""
+    if tool_name == "run_shell":
+        cmd = " ".join(str(args.get("command") or "").strip().split())
+        return f"shell:{cmd[:180]}"
+    if tool_name == "write_file":
+        return f"write:{str(args.get('path') or '').strip()[:180]}"
+    if tool_name in ("desktop_app_action", "desktop_smart_action"):
+        target = str(args.get("app") or args.get("action") or "").strip()[:80]
+        return f"desktop:{tool_name}:{target}"
+    return f"tool:{tool_name}"
+
+
+def list_always_allow(store) -> list[dict]:
+    items = store.get_setting("always_allow_rules", []) or []
+    return list(items) if isinstance(items, list) else []
+
+
+def grant_always_allow(store, tool_name: str, args: dict, summary: str = "") -> dict:
+    """Persist a bounded Always-Allow rule unless blocked by hard red lines."""
+    red, reason = is_hard_red_line(tool_name, args)
+    if red:
+        return {"ok": False, "error": f"不可加入始终允许：{reason}"}
+    key = rule_key_for(tool_name, args)
+    items = list_always_allow(store)
+    if any(it.get("key") == key for it in items):
+        return {"ok": True, "key": key, "rules": items, "existing": True}
+    if len(items) >= MAX_ALWAYS_ALLOW:
+        return {"ok": False, "error": f"始终允许规则已达上限（{MAX_ALWAYS_ALLOW} 条），请先清理旧规则"}
+    items.append({
+        "key": key,
+        "tool": tool_name,
+        "summary": (summary or key)[:160],
+        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    })
+    store.set_setting("always_allow_rules", items)
+    return {"ok": True, "key": key, "rules": items}
+
+
+def revoke_always_allow(store, key: str) -> dict:
+    k = (key or "").strip()
+    items = list_always_allow(store)
+    kept = [it for it in items if it.get("key") != k]
+    store.set_setting("always_allow_rules", kept)
+    return {"ok": len(kept) < len(items), "rules": kept}
+
+
+def _has_always_allow(store, tool_name: str, args: dict) -> str | None:
+    key = rule_key_for(tool_name, args)
+    for it in list_always_allow(store):
+        if it.get("key") == key:
+            return key
+    return None
+
+
 def evaluate(store, workspace: Path, tool_name: str, args: dict) -> tuple[bool, str, str]:
     """Decide whether to auto-approve a sensitive tool call.
 
     Returns (auto_approve: bool, risk: "low"|"medium"|"high", reason: str).
     """
+    # Hard red lines NEVER auto-approve or bypass via always-allow in any mode
+    red, red_reason = is_hard_red_line(tool_name, args)
+    if red:
+        return False, "high", red_reason
+
+    # User-granted persistent Always-Allow rules (bounded, revocable, non-red-line only)
+    granted = _has_always_allow(store, tool_name, args)
+    if granted:
+        return True, "low", f"命中始终允许规则（{granted[:48]}）"
+
     mode = get_policy(store)
     if mode == "strict":
         return False, "manual", "当前为严格模式"
-
-    # Hard red lines NEVER auto-approve in any mode
-    if tool_name in ("delete_file", "publish_site"):
-        return False, "high", "高危红线：删除/发布必须人工确认"
 
     if tool_name == "desktop_screenshot":
         return True, "low", "只读截屏，低风险可逆"
