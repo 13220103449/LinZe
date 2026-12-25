@@ -76,6 +76,34 @@ def mac_notify(title: str, body: str) -> None:
         pass
 
 
+_LAST_LOG: dict[str, float] = {}
+
+
+def _log_once(key: str, msg: str, cooldown_sec: float = 300.0) -> None:
+    """Rate-limit repeating background warnings so logs aren't flooded every tick."""
+    now_t = time.monotonic()
+    prev = _LAST_LOG.get(key, 0.0)
+    if now_t - prev >= cooldown_sec:
+        _LAST_LOG[key] = now_t
+        print(msg, file=sys.stderr)
+
+
+def goal_opportunity_hints(store: Store, limit: int = 3) -> list[dict]:
+    """Return lightweight zero-token follow-up cues linked to active long-term goals."""
+    goals = store.list_memories("goal")[:limit]
+    hints = []
+    for g in goals:
+        txt = (g.get("content") or "").strip()
+        if not txt:
+            continue
+        hints.append({
+            "goal_id": g["id"],
+            "goal": txt[:120],
+            "suggested_query": f"围绕长期目标「{txt[:40]}」，搜集近期可执行的低成本机会或活动",
+        })
+    return hints
+
+
 class Scheduler:
     """Ticks every `interval` seconds. Fires due reminders and companion slots."""
 
@@ -99,7 +127,7 @@ class Scheduler:
             try:
                 self.tick()
             except Exception as e:  # noqa: BLE001
-                print(f"[scheduler] {e}", file=sys.stderr)
+                _log_once(f"sched:{type(e).__name__}", f"[scheduler] {e}")
             self._stop.wait(self.interval)
 
     def _emit(self, res: dict | None, notify: bool):
@@ -119,7 +147,7 @@ class Scheduler:
             from .backup import maybe_daily_backup
             maybe_daily_backup(self.store, self.agent.cfg, self.agent.tools.workspace, now=now)
         except Exception as e:  # noqa: BLE001
-            print(f"[backup] {e}", file=sys.stderr)
+            _log_once(f"backup:{type(e).__name__}", f"[backup] {e}")
         comp = get_companion(self.store)
         # 1) reminders: explicit user requests, always delivered (even in quiet hours)
         # Mark status='fired' ONLY AFTER successful delivery so transient exceptions retry on next tick!
@@ -141,7 +169,8 @@ class Scheduler:
                 self.store.set_reminder_status(r["id"], "fired")
                 fired.append(res)
             except Exception as e:  # noqa: BLE001 - keep reminder pending for retry on next tick!
-                print(f"[scheduler] reminder #{r['id']} failed (will retry): {e}", file=sys.stderr)
+                _log_once(f"rem:{r['id']}:{type(e).__name__}",
+                          f"[scheduler] reminder #{r['id']} failed (will retry): {e}")
 
         # 2) companion messages: only if opted in
         if comp["enabled"]:

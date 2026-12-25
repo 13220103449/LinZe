@@ -135,14 +135,35 @@ def retry_job(store, job_id: int) -> dict:
     init_schema(store)
     cur = store._exec(
         """UPDATE jobs SET status='queued', error='', result='', started_at='', finished_at='',
-           attempts=0, updated_at=? WHERE id=? AND status IN ('failed','cancelled')""",
+           attempts=0, updated_at=? WHERE id=? AND status IN ('failed','cancelled','needs_review')""",
         (_now(), int(job_id)),
     )
     if cur.rowcount == 0:
         job = get_job(store, job_id)
         if not job:
             return {"ok": False, "error": "任务不存在"}
-        return {"ok": False, "error": f"当前状态为「{job['status']}」，只能重试失败或已取消的任务"}
+        return {"ok": False, "error": f"当前状态为「{job['status']}」，只能重试失败/待质检或已取消的任务"}
+    return {"ok": True, "job": get_job(store, job_id)}
+
+
+def steer_job(store, job_id: int, note: str) -> dict:
+    """Append extra steering context to a queued job without cancelling and recreating it."""
+    init_schema(store)
+    clean_note = (note or "").strip()[:1000]
+    if not clean_note:
+        return {"ok": False, "error": "补充指令不能为空"}
+    job = get_job(store, job_id)
+    if not job:
+        return {"ok": False, "error": "任务不存在"}
+    if job["status"] != "queued":
+        return {"ok": False, "error": f"当前状态为「{job['status']}」，只能给排队中的任务补充指令"}
+    payload = dict(job.get("payload") or {})
+    prev_ctx = str(payload.get("context") or "").strip()
+    payload["context"] = (prev_ctx + "\n\n" if prev_ctx else "") + f"[补充指令 {_now()}] {clean_note}"
+    store._exec(
+        "UPDATE jobs SET payload_json=?, updated_at=? WHERE id=? AND status='queued'",
+        (json.dumps(payload, ensure_ascii=False), _now(), int(job_id)),
+    )
     return {"ok": True, "job": get_job(store, job_id)}
 
 

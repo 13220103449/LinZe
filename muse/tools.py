@@ -690,7 +690,17 @@ class Toolbox:
             f = self._safe_path(f"skills/{s}/SKILL.md")
             if not f.is_file():
                 return f"没找到技能 `{s}`。"
-            return f.read_text(encoding="utf-8", errors="replace")[:12000]
+            txt = f.read_text(encoding="utf-8", errors="replace")[:12000]
+            try:
+                usage = dict(self.store.get_setting("skill_usage", {}) or {})
+                cur = dict(usage.get(s) or {})
+                cur["count"] = int(cur.get("count") or 0) + 1
+                cur["last_used"] = datetime.now().replace(microsecond=0).isoformat()
+                usage[s] = cur
+                self.store.set_setting("skill_usage", usage)
+            except Exception:  # noqa: BLE001 - tracking must never break skill load
+                pass
+            return txt
 
         self.add(Tool("load_skill", "读取某个已保存的 SKILL.md 技能全文并按里面的步骤执行。",
                       _obj({"slug": {"type": "string"}}, ["slug"]), load_skill))

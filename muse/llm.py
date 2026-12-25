@@ -11,7 +11,9 @@ _THINK_RE = re.compile(r"<think>.*?</think>", re.S)
 
 
 class LLMError(Exception):
-    pass
+    def __init__(self, message: str, code: str = "LLM_ERROR"):
+        super().__init__(message)
+        self.code = code
 
 
 def clean_content(text: str | None) -> str:
@@ -71,23 +73,33 @@ class OpenAICompatLLM:
                 break
             except urllib.error.HTTPError as e:
                 detail = e.read().decode("utf-8", "replace")[:600]
-                last_err = LLMError(f"模型接口返回 HTTP {e.code}: {detail}")
+                code = ("LLM_RATE_LIMIT" if e.code == 429
+                        else ("LLM_AUTH" if e.code in (401, 403)
+                        else ("LLM_SERVER_ERROR" if e.code >= 500 else "LLM_HTTP_ERROR")))
+                last_err = LLMError(f"模型接口返回 HTTP {e.code}: {detail}", code=code)
                 if e.code in (429, 500, 502, 503, 504) and attempt < 2:
                     time.sleep(2 * (attempt + 1))
                     continue
                 raise last_err
-            except (urllib.error.URLError, TimeoutError, OSError) as e:
-                last_err = LLMError(f"连不上模型接口: {e}")
+            except TimeoutError as e:
+                last_err = LLMError(f"模型接口超时: {e}", code="LLM_TIMEOUT")
+                if attempt < 2:
+                    time.sleep(2 * (attempt + 1))
+                    continue
+                raise last_err
+            except (urllib.error.URLError, OSError) as e:
+                code = "LLM_TIMEOUT" if "timed out" in str(e).lower() else "LLM_NETWORK"
+                last_err = LLMError(f"连不上模型接口: {e}", code=code)
                 if attempt < 2:
                     time.sleep(2 * (attempt + 1))
                     continue
                 raise last_err
         else:  # pragma: no cover
-            raise last_err or LLMError("unknown error")
+            raise last_err or LLMError("unknown error", code="LLM_ERROR")
         try:
             msg = payload["choices"][0]["message"]
         except (KeyError, IndexError, TypeError):
-            raise LLMError(f"模型返回格式不对: {str(payload)[:400]}")
+            raise LLMError(f"模型返回格式不对: {str(payload)[:400]}", code="LLM_BAD_RESPONSE")
         tool_calls = []
         for tc in msg.get("tool_calls") or []:
             fn = tc.get("function") or {}

@@ -93,6 +93,10 @@ def handle_ops_post(path: str, body: dict, cfg: dict, store, agent) -> tuple[int
         if res.get("ok") and jw is not None:
             jw.wake()
         return (200 if res.get("ok") else 400), {**res, "stats": queue_stats(store)}
+    if path == "/api/jobs/steer":
+        from .jobs import queue_stats, steer_job
+        res = steer_job(store, int(body["id"]), str(body.get("note") or body.get("context") or ""))
+        return (200 if res.get("ok") else 400), {**res, "stats": queue_stats(store)}
     if path == "/api/approval/set":
         from .approval import set_policy
         res = set_policy(store, str(body.get("mode") or ""))

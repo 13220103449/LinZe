@@ -30,7 +30,7 @@ cp build/base.apk build/unsigned.apk
 
 "$BT/zipalign" -f 4 build/unsigned.apk build/aligned.apk
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out dist/linze-native-v3.6.0.apk build/aligned.apk
-"$BT/apksigner" verify --print-certs dist/linze-native-v3.6.0.apk
-ls -lh dist/linze-native-v3.6.0.apk
-echo "✅ PURE NATIVE APK built: $(pwd)/dist/linze-native-v3.6.0.apk"
+  --out dist/linze-native-v3.8.0.apk build/aligned.apk
+"$BT/apksigner" verify --print-certs dist/linze-native-v3.8.0.apk
+ls -lh dist/linze-native-v3.8.0.apk
+echo "✅ PURE NATIVE APK built: $(pwd)/dist/linze-native-v3.8.0.apk"

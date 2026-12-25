@@ -59,6 +59,9 @@ class Agent:
         self.tools = toolbox or Toolbox(cfg, store)
         self.lock = threading.RLock()
         self._summarizing = False
+        self._skill_cache_sig: tuple | None = None
+        self._skill_cache_lines: list[str] = []
+        self._compact_cooldown_sec = 180.0
         self._register_delegation_tool()
 
     def _register_delegation_tool(self):
@@ -140,26 +143,44 @@ class Agent:
         self.tools.add(Tool("roundtable", "多视角圆桌讨论（理性分析 / 直觉创意 / 长期主义三方对照）。",
                             _obj({"topic": {"type": "string"}}, ["topic"]), roundtable))
 
+    def invalidate_skill_cache(self) -> None:
+        self._skill_cache_sig = None
+        self._skill_cache_lines = []
+
     def _skill_catalog_lines(self) -> list[str]:
         root = self.tools.workspace / "skills"
         if not root.is_dir():
+            self._skill_cache_sig = ()
+            self._skill_cache_lines = []
             return []
-        lines = []
+        entries: list[tuple[str, Path, int, int]] = []
         for d in sorted(root.iterdir()):
             f = d / "SKILL.md"
             if d.is_dir() and f.is_file():
-                txt = f.read_text(encoding="utf-8", errors="replace")
-                title, desc = d.name, ""
-                if txt.startswith("---"):
-                    parts = txt.split("---", 2)
-                    if len(parts) == 3:
-                        for ln in parts[1].splitlines():
-                            if ln.startswith("title:"):
-                                title = ln.split(":", 1)[1].strip()
-                            elif ln.startswith("description:"):
-                                desc = ln.split(":", 1)[1].strip()
-                lines.append(f"- `{d.name}`：{title}" + (f"（{desc}）" if desc else ""))
-        return lines
+                try:
+                    st = f.stat()
+                    entries.append((d.name, f, st.st_mtime_ns, st.st_size))
+                except OSError:
+                    continue
+        sig = tuple((n, mt, sz) for n, _, mt, sz in entries)
+        if sig == self._skill_cache_sig:
+            return list(self._skill_cache_lines)
+        lines = []
+        for name, f, _, _ in entries:
+            txt = f.read_text(encoding="utf-8", errors="replace")
+            title, desc = name, ""
+            if txt.startswith("---"):
+                parts = txt.split("---", 2)
+                if len(parts) == 3:
+                    for ln in parts[1].splitlines():
+                        if ln.startswith("title:"):
+                            title = ln.split(":", 1)[1].strip()
+                        elif ln.startswith("description:"):
+                            desc = ln.split(":", 1)[1].strip()
+            lines.append(f"- `{name}`：{title}" + (f"（{desc}）" if desc else ""))
+        self._skill_cache_sig = sig
+        self._skill_cache_lines = lines
+        return list(lines)
 
     def _llm_for_bot(self, bot: dict):
         from .config import PROVIDER_PRESETS
@@ -237,8 +258,11 @@ class Agent:
             reply, used = self._run(messages, task, allow_tools=True, tool_whitelist=allowed,
                                     max_steps=12, llm_override=worker_llm, caller=bot["name"])
         except LLMError as e:
+            err_code = getattr(e, "code", "LLM_ERROR")
+            if "私密模式" in str(e) or "非本机" in str(e):
+                err_code = "PRIVACY_BLOCKED"
             self.store.finish_bot_task(tid, "failed", str(e))
-            return {"ok": False, "task_id": tid, "bot_name": bot["name"], "error": str(e)}
+            return {"ok": False, "task_id": tid, "bot_name": bot["name"], "error": str(e), "error_code": err_code}
         reply = reply or "任务已跑完，但没有返回文字内容。"
         pending_tools = [u for u in (used or []) if u.get("pending_id")]
         qa_status, qa_note = _qa_check_worker_output(reply, pending_tools)
@@ -464,19 +488,40 @@ class Agent:
                 messages.append({"role": "tool", "tool_call_id": tc["id"], "content": out["result"][:12000]})
         return "", used
 
-    def chat(self, text: str, conversation_id: int = 1) -> dict:
+    def chat(self, text: str, conversation_id: int = 1, client_msg_id: str = "") -> dict:
         text = text.strip()
         cid = int(conversation_id or 1)
+        cmid = (client_msg_id or "").strip()[:120]
         if not text:
-            return {"reply": "", "error": "空消息"}
+            return {"reply": "", "error": "空消息", "error_code": "EMPTY_MESSAGE"}
         with self.lock:
+            if cmid:
+                existing = self.store.find_message_by_client_id(cmid)
+                if existing:
+                    ecid = int(existing.get("conversation_id") or cid)
+                    ans = self.store._one(
+                        "SELECT * FROM messages WHERE conversation_id=? AND id > ? AND role='assistant' ORDER BY id ASC LIMIT 1",
+                        (ecid, int(existing["id"])),
+                    )
+                    if ans:
+                        ameta = json.loads(ans.get("meta") or "{}")
+                        used_prev = ameta.get("tools") or []
+                        return {
+                            "reply": ans["content"],
+                            "message_id": ans["id"],
+                            "user_message_id": existing["id"],
+                            "tools": used_prev,
+                            "pending": [u for u in used_prev if u.get("pending_id")],
+                            "deduplicated": True,
+                        }
+                    return {"reply": "", "user_message_id": existing["id"], "tools": [], "pending": [], "deduplicated": True}
             # Support optional direct mention shortcut: @星巴克 上周销售
             if text.startswith("@"):
                 parts = text[1:].split(None, 1)
                 if len(parts) == 2:
                     b = self.store.get_bot_by_name(parts[0])
                     if b:
-                        uid = self.store.add_message("user", text, conversation_id=cid)
+                        uid = self.store.add_message("user", text, conversation_id=cid, client_msg_id=cmid)
                         wr = self.run_worker_bot(b["id"], parts[1], source="direct")
                         reply = (f"刚直接让「{b['name']}」处理完了：\n\n{wr['result']}"
                                  if wr["ok"] else f"派给「{b['name']}」没成：{wr['error']}")
@@ -489,7 +534,7 @@ class Agent:
             if (self.cfg.get("routing") or {}).get("local_zero_token", True):
                 lr = local_reply(text, self.store, self.cfg)
                 if lr is not None:
-                    uid = self.store.add_message("user", text, conversation_id=cid)
+                    uid = self.store.add_message("user", text, conversation_id=cid, client_msg_id=cmid)
                     self.store.log_llm_usage("local-0token", "local", "rule", 0, True)
                     mid = self.store.add_message("assistant", lr["reply"], meta={"tier": "local-0token"}, conversation_id=cid)
                     return {"reply": lr["reply"], "message_id": mid, "user_message_id": uid,
@@ -497,16 +542,17 @@ class Agent:
             # Daily budget circuit breaker
             ok_budget, budget_msg = check_daily_budget(self.store, self.cfg)
             if not ok_budget:
-                uid = self.store.add_message("user", text, conversation_id=cid)
+                uid = self.store.add_message("user", text, conversation_id=cid, client_msg_id=cmid)
                 mid = self.store.add_message("assistant", budget_msg, conversation_id=cid)
-                return {"reply": budget_msg, "message_id": mid, "user_message_id": uid, "tools": [], "pending": []}
-            uid = self.store.add_message("user", text, conversation_id=cid)
+                return {"reply": budget_msg, "message_id": mid, "user_message_id": uid,
+                        "tools": [], "pending": [], "error_code": "BUDGET_EXCEEDED"}
+            uid = self.store.add_message("user", text, conversation_id=cid, client_msg_id=cmid)
             self._active_cid = cid
             messages = [{"role": "system", "content": self.build_system(text)}] + self.history_messages(cid)
             try:
                 reply, used = self._run(messages, text)
             except LLMError as e:
-                return {"reply": "", "error": str(e), "user_message_id": uid}
+                return {"reply": "", "error": str(e), "error_code": getattr(e, "code", "LLM_ERROR"), "user_message_id": uid}
             if not reply:
                 reply = "……刚脑子卡了一下，哥你再说一遍？" if not used else "弄好了，你看一下。"
             meta = {"tools": used} if used else {}
@@ -598,6 +644,13 @@ class Agent:
         key = self._summary_key(cid)
         summary = self.store.get_setting(key, {}) or {}
         upto = int(summary.get("upto") or 0)
+        if not sync and summary.get("updated_at"):
+            try:
+                elapsed = (datetime.now() - datetime.fromisoformat(summary["updated_at"])).total_seconds()
+                if elapsed < self._compact_cooldown_sec:
+                    return
+            except ValueError:
+                pass
         if self.store.count_messages_after(upto, conversation_id=cid) <= window + 20 or self._summarizing:
             return
         self._summarizing = True
@@ -606,6 +659,8 @@ class Agent:
             try:
                 recent = self.store.recent_messages(window, after_id=upto, conversation_id=cid)
                 cut = recent[0]["id"] - 1 if recent else upto
+                if cut <= upto:
+                    return
                 old = self.store.messages_between(upto, cut, conversation_id=cid)
                 if not old:
                     return

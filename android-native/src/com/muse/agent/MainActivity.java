@@ -455,7 +455,7 @@ public class MainActivity extends Activity {
         addAppCard(grid, IconView.Kind.SERVER, UiKit.OK_SOFT, UiKit.OK,
                 "跨 Agent 交接", "扫描与后台接管", v -> showHandoverSheet());
         addAppCard(grid, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前 v3.6.0", v -> checkUpdateSheet());
+                "检查更新", "当前 v3.8.0", v -> checkUpdateSheet());
         addAppCard(grid, IconView.Kind.SETTINGS, UiKit.SUBTLE, UiKit.TEXT,
                 "账号与设置", "地址、密码与退出", v -> showSettingsSheet());
 
@@ -821,6 +821,7 @@ public class MainActivity extends Activity {
                 JSONObject body = new JSONObject();
                 body.put("text", text);
                 body.put("conversation_id", currentCid);
+                body.put("client_msg_id", java.util.UUID.randomUUID().toString());
                 ApiClient.Resp r = api.postJson("/api/chat", body, 120000);
                 runOnUiThread(() -> {
                     busy = false;
@@ -828,6 +829,11 @@ public class MainActivity extends Activity {
                     if (!r.ok()) {
                         Toast.makeText(this, "发送失败（HTTP " + r.code + "）", Toast.LENGTH_SHORT).show();
                         return;
+                    }
+                    String err = r.json != null ? r.json.optString("error", "") : "";
+                    String errCode = r.json != null ? r.json.optString("error_code", "") : "";
+                    if (!err.isEmpty()) {
+                        Toast.makeText(this, friendlyErr(errCode, err), Toast.LENGTH_LONG).show();
                     }
                     loadChatState();
                 });
@@ -1701,7 +1707,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/version?force=1");
-                String cur = "3.6.0";
+                String cur = "3.8.0";
                 String latest = r.json.optString("latest", cur);
                 String dl = r.json.optString("android_apk", "");
                 String page = r.json.optString("html_url", "https://github.com/13220103449/LinZe/releases");
@@ -1723,6 +1729,18 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private String friendlyErr(String code, String fallback) {
+        if ("LLM_RATE_LIMIT".equals(code)) return "模型请求过于频繁（429），稍等几秒再试或切到备用模型。";
+        if ("LLM_AUTH".equals(code)) return "模型密钥或权限验证失败（401/403），请检查模型配置。";
+        if ("LLM_TIMEOUT".equals(code)) return "模型响应超时，网络恢复后重发不会重复记账。";
+        if ("LLM_NETWORK".equals(code)) return "网络连接失败，请检查服务器或网络状态。";
+        if ("LLM_SERVER_ERROR".equals(code)) return "模型服务临时故障（5xx），稍后重试。";
+        if ("LLM_UNCONFIGURED".equals(code)) return "还没配置模型，请先到设置里填写 API Key 与模型。";
+        if ("BUDGET_EXCEEDED".equals(code)) return "已触发今日调用上限保护，可在设置里调整配额。";
+        if ("PRIVACY_BLOCKED".equals(code)) return "私密模式已拦截云端外发，请先启动本机 Ollama。";
+        return fallback;
+    }
+
     private void showJobsSheet() {
         new Thread(() -> {
             try {
@@ -1742,14 +1760,19 @@ public class MainActivity extends Activity {
                             if (j == null) continue;
                             int jid = j.optInt("id", 0);
                             String status = j.optString("status", "queued");
+                            boolean isWarn = "awaiting_approval".equals(status) || "needs_review".equals(status);
                             int bg = "done".equals(status) ? UiKit.OK_SOFT
                                     : ("failed".equals(status) ? UiKit.DANGER_SOFT
-                                    : ("running".equals(status) ? UiKit.ACCENT_SOFT : UiKit.SUBTLE));
+                                    : (isWarn ? 0xFFFEF3C7
+                                    : ("running".equals(status) ? UiKit.ACCENT_SOFT : UiKit.SUBTLE)));
                             int fg = "done".equals(status) ? UiKit.OK
                                     : ("failed".equals(status) ? UiKit.DANGER
-                                    : ("running".equals(status) ? UiKit.ACCENT : UiKit.SUB));
+                                    : (isWarn ? 0xFFB45309
+                                    : ("running".equals(status) ? UiKit.ACCENT : UiKit.SUB)));
+                            String stLabel = "awaiting_approval".equals(status) ? "待审批"
+                                    : ("needs_review".equals(status) ? "待质检" : status);
                             String title = "#" + jid + " · " + j.optString("title", "任务");
-                            String desc = status + " · " + j.optString("bot_name", j.optString("kind", ""));
+                            String desc = stLabel + " · " + j.optString("bot_name", j.optString("kind", ""));
                             h.body.addView(Sheet.row(this, "done".equals(status) ? IconView.Kind.CHECK : IconView.Kind.CALENDAR,
                                     bg, fg, title, desc, true, v -> {
                                         h.dismiss();
@@ -1771,7 +1794,9 @@ public class MainActivity extends Activity {
     private void showJobDetailSheet(JSONObject j) {
         int jid = j.optInt("id", 0);
         String status = j.optString("status", "");
-        Sheet.Handle h = Sheet.create(this, "任务 #" + jid, status + " · " + j.optString("bot_name", j.optString("kind", "")));
+        String stLabel = "awaiting_approval".equals(status) ? "待人工审批"
+                : ("needs_review".equals(status) ? "主管质检未通过" : status);
+        Sheet.Handle h = Sheet.create(this, "任务 #" + jid, stLabel + " · " + j.optString("bot_name", j.optString("kind", "")));
         String detail = j.optString("result", "");
         if (detail.isEmpty()) detail = j.optString("error", "暂无输出内容");
         TextView tv = new TextView(this);
@@ -1785,6 +1810,26 @@ public class MainActivity extends Activity {
         tp.bottomMargin = UiKit.dp(this, 14);
         h.body.addView(tv, tp);
         if ("queued".equals(status)) {
+            EditText steerEt = Sheet.input(this, "补充指令（Steer，可选）：执行前追加要求", false, true);
+            h.body.addView(steerEt);
+            h.body.addView(Sheet.primaryBtn(this, "补充指令（Steer）", UiKit.ACCENT, Color.WHITE, v -> {
+                String note = steerEt.getText().toString().trim();
+                if (note.isEmpty()) {
+                    Toast.makeText(this, "请先输入补充指令", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                h.dismiss();
+                new Thread(() -> {
+                    try {
+                        JSONObject b = new JSONObject(); b.put("id", jid); b.put("note", note);
+                        ApiClient.Resp sr = api.postJson("/api/jobs/steer", b);
+                        runOnUiThread(() -> {
+                            Toast.makeText(this, sr.ok() ? "已追加补充指令" : "追加失败", Toast.LENGTH_SHORT).show();
+                            showJobsSheet();
+                        });
+                    } catch (Exception ignored) {}
+                }).start();
+            }));
             h.body.addView(Sheet.primaryBtn(this, "取消任务", UiKit.DANGER_SOFT, UiKit.DANGER, v -> {
                 h.dismiss();
                 new Thread(() -> {
@@ -1795,7 +1840,7 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) {}
                 }).start();
             }));
-        } else if ("failed".equals(status) || "cancelled".equals(status)) {
+        } else if ("failed".equals(status) || "cancelled".equals(status) || "needs_review".equals(status)) {
             h.body.addView(Sheet.primaryBtn(this, "重新排队重试", UiKit.ACCENT, Color.WHITE, v -> {
                 h.dismiss();
                 new Thread(() -> {
@@ -1929,7 +1974,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSettingsSheet() {
-        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.6.0");
+        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.8.0");
         h.body.addView(Sheet.row(this, IconView.Kind.SHIELD, UiKit.OK_SOFT, UiKit.OK,
                 "自主审批策略", "控制低风险自动放行与高危人工确认", true, v -> { h.dismiss(); showApprovalSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.SERVER, UiKit.ACCENT_SOFT, UiKit.ACCENT,
@@ -1969,7 +2014,7 @@ public class MainActivity extends Activity {
                     }));
                 }));
         h.body.addView(Sheet.row(this, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前版本 v3.6.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
+                "检查更新", "当前版本 v3.8.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.LOGOUT, UiKit.DANGER_SOFT, UiKit.DANGER,
                 "退出登录", "清除本地会话并返回登录页", false, v -> {
                     h.dismiss();

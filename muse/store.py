@@ -187,6 +187,18 @@ class Store:
             mcols = {r["name"] for r in self._all("PRAGMA table_info(messages)")}
             if "conversation_id" not in mcols:
                 self.db.execute("ALTER TABLE messages ADD COLUMN conversation_id INTEGER DEFAULT 1")
+            if "client_msg_id" not in mcols:
+                self.db.execute("ALTER TABLE messages ADD COLUMN client_msg_id TEXT DEFAULT ''")
+            # Performance indexes (prevents full-table scans on long chat/usage histories)
+            self.db.executescript("""
+                CREATE INDEX IF NOT EXISTS idx_messages_conv_id ON messages(conversation_id, id);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id
+                    ON messages(client_msg_id) WHERE client_msg_id != '';
+                CREATE INDEX IF NOT EXISTS idx_memories_status_cat ON memories(status, category);
+                CREATE INDEX IF NOT EXISTS idx_usage_created_at ON llm_usage(created_at);
+                CREATE INDEX IF NOT EXISTS idx_bot_tasks_bot_id ON bot_tasks(bot_id, id);
+                CREATE INDEX IF NOT EXISTS idx_reminders_status_due ON reminders(status, due_at);
+            """)
             if self._one("SELECT COUNT(*) AS n FROM conversations")["n"] == 0:
                 ts = now_iso()
                 self.db.execute("INSERT INTO conversations(id, title, created_at, updated_at) VALUES (1,'主聊天',?,?)", (ts, ts))
@@ -212,17 +224,42 @@ class Store:
         with self._lock:
             return [dict(r) for r in self.db.execute(sql, params).fetchall()]
 
+    def close(self) -> None:
+        with self._lock:
+            try:
+                self.db.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def __enter__(self) -> "Store":
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
     def _one(self, sql: str, params=()) -> dict | None:
         rows = self._all(sql, params)
         return rows[0] if rows else None
 
     # --------------------------------------------------------------- messages
+    def find_message_by_client_id(self, client_msg_id: str) -> dict | None:
+        cid = (client_msg_id or "").strip()
+        if not cid:
+            return None
+        r = self._one("SELECT * FROM messages WHERE client_msg_id=? LIMIT 1", (cid,))
+        return self._msg(r) if r else None
+
     def add_message(self, role: str, content: str, proactive: bool = False, meta: dict | None = None,
-                    conversation_id: int = 1) -> int:
+                    conversation_id: int = 1, client_msg_id: str = "") -> int:
         ts = now_iso()
+        cmid = (client_msg_id or "").strip()[:120]
+        if cmid:
+            existing = self.find_message_by_client_id(cmid)
+            if existing:
+                return int(existing["id"])
         cur = self._exec(
-            "INSERT INTO messages(role, content, created_at, proactive, meta, conversation_id) VALUES (?,?,?,?,?,?)",
-            (role, content, ts, int(proactive), json.dumps(meta or {}, ensure_ascii=False), int(conversation_id)),
+            "INSERT INTO messages(role, content, created_at, proactive, meta, conversation_id, client_msg_id) VALUES (?,?,?,?,?,?,?)",
+            (role, content, ts, int(proactive), json.dumps(meta or {}, ensure_ascii=False), int(conversation_id), cmid),
         )
         self._exec("UPDATE conversations SET updated_at=? WHERE id=?", (ts, int(conversation_id)))
         return cur.lastrowid
