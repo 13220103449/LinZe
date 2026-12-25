@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.7.0-2563EB?style=for-the-badge" alt="Release v3.7.0"/></a>
+  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.8.0-2563EB?style=for-the-badge" alt="Release v3.8.0"/></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B%20零第三方依赖-10B981?style=for-the-badge&logo=python&logoColor=white" alt="Python Zero Deps"/>
   <img src="https://img.shields.io/badge/Android-纯原生%2081KB%20零%20WebView-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Native Android"/>
-  <img src="https://img.shields.io/badge/Tests-87%2F87%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
+  <img src="https://img.shields.io/badge/Tests-95%2F95%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
 </p>
 
 <p align="center">
@@ -135,7 +135,7 @@ python3 -m muse serve --port 8765
 
 | 端 | 获取方式 | 说明 |
 | :--- | :--- | :--- |
-| **Android（推荐）** | [下载 `linze-native-v3.6.0.apk`](https://github.com/13220103449/LinZe/releases/latest) | **纯原生 Java（零 WebView）**，正式签名，支持附件上传、语音通话、自主审批、后台任务队列与跨 Agent 交接抽屉 |
+| **Android（推荐）** | [下载 `linze-native-v3.8.0.apk`](https://github.com/13220103449/LinZe/releases/latest) | **纯原生 Java（零 WebView，81 KB）**，正式签名，支持附件上传、语音通话、消息幂等去重、错误码指引、任务 Steer 补充指令与跨 Agent 交接抽屉 |
 | **网页端** | 浏览器直开主机地址或你的 Tunnel 域名 | 自适应手机与桌面，无需安装 |
 | **Windows** | 查看 `windows/` 目录或对应 Release | 基于 Edge/Chrome 的轻量桌面网页应用启动器（非独立原生 Win32 GUI） |
 | **终端 CLI** | `python3 -m muse chat` | 纯命令行交互 |
@@ -145,14 +145,14 @@ python3 -m muse serve --port 8765
 ```bash
 cd android-native
 ./build_release.sh
-# 产物：android-native/dist/linze-native-v3.3.0.apk
+# 产物：android-native/dist/linze-native-v3.8.0.apk
 ```
 
 ### 4. 运行测试
 
 ```bash
 python3 -W ignore -m unittest discover -s tests -t .
-# 当前状态：70/70 全部通过
+# 当前状态：95/95 全部通过（默认 TMPDIR 与 TMPDIR=/tmp 双环境均通过）
 ```
 
 ---
@@ -172,7 +172,9 @@ LinZe/
 │   ├── llm_pool.py       # 多厂商模型池与自动档位识别
 │   ├── auth.py / vault.py# scrypt 登录鉴权与 Encrypt-then-MAC 加密保险箱
 │   ├── computer.py       # macOS 双层智能桌面控制
-│   ├── server.py         # HTTP REST + SSE 服务与版本检测
+│   ├── server.py         # HTTP REST + SSE 服务与版本检测（已精简至 1,220 行）
+│   ├── routes_ops.py     # 任务队列 / 审批 / 交接 / A2A / 保险箱路由模块
+│   ├── routes_content.py # 笔记 / 动态 / 资产 / 机会 / 节点 / 进化 / 模型池路由模块
 │   └── ui.html           # 响应式网页前端
 ├── android-native/       # 100% 纯原生安卓客户端（零 WebView）
 │   └── src/com/muse/agent/
@@ -183,7 +185,7 @@ LinZe/
 │       ├── Sheet.java          # 现代圆角底部抽屉组件
 │       └── OrbView.java        # 硬件加速动态光球
 ├── windows/              # Windows 桌面客户端
-├── tests/                # 70 项单元测试（含审批/交接/安全拦截）
+├── tests/                # 95 项单元测试（含审批/交接/安全拦截/幂等/上游优化）
 └── docs/                 # Banner 与真机截图资源
 ```
 
@@ -193,6 +195,7 @@ LinZe/
 
 | 版本 | 核心更新 |
 | :--- | :--- |
+| **`v3.8.0`** | **参考三大上游仓库（OpenMausBot `v0.1.217` / Hermes Agent `v1.1.1` / OpenClaw `v2026.12.20`）迭代升级**：结构化 `LLMError.code` 错误码分类与中文恢复引导；`client_msg_id` 消息幂等去重（弱网重发不重复扣费）；SQLite 性能索引 + `Store.close()` 句柄释放；技能目录 `(name, mtime_ns, size)` 缓存与 `load_skill` 单次落盘计数；压缩归档 180s 冷却防抖；后台任务 **Steer 补充指令**与 `needs_review` 重试；主动机会提示 `/api/opportunities` 与限流日志 `_log_once`；拆分 `muse/routes_content.py`（`server.py` 再瘦身 **207 行**至 1,220 行）；Web 端新增后台任务弹窗、一键压缩归档、引用段落间距与粘贴 URL 自动转 Markdown 链接；安卓纯原生 `v3.8.0`（81 KB）同步上线幂等、错误引导、`待审批`/`待质检`徽章与排队任务 Steer 补充指令 |
 | **`v3.7.0`** | **第二轮审计全项加固**：`allow_tools=False` 强制拦截（修复主动陪伴越权调工具）、`/compact` 精准作用于当前会话并保留长消息首尾（防丢截止日期）、记忆同主体覆盖（甲店→乙店）、提醒异常保留重试不丢发、主管质检门禁与任务 `awaiting_approval` / `needs_review` 状态、重启不再盲目重跑防重复写入、修复 `TMPDIR=/tmp` 扫描路径 Bug（87/87 双环境全过）、新增轻量 **A2A 任务交付验收协议**（`muse/a2a.py`） |
 | **`v3.6.0`** | **多会话独立压缩归档（`/compact` + 单条超长历史折叠）**、拆分 `muse/routes_ops.py` 路由模块（`server.py` 精简 ~130 行）、安卓纯原生 5×2 功能中心新增 **「后台任务」**（查看/取消/重试）与 **「跨 Agent 交接」**（扫描/异步入队）抽屉及「压缩归档当前会话」按钮 |
 | **`v3.5.0`** | **持久化后台任务队列**（`muse/jobs.py`）：SQLite 落盘、非阻塞异步派单、崩溃/重启自动恢复、取消/重试、完成通知回会话；新增 `dispatch_bot_async` / `list_jobs` 与 `/api/jobs*` REST 接口 |
