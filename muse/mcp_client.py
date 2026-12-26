@@ -235,9 +235,12 @@ def _http_rpc(url: str, headers: dict, method: str, params: dict | None,
         raise RuntimeError(f"MCP HTTP 连接失败: {redact_secrets(str(e))}") from e
 
 
+_SAFE_STDIO_ENV_KEYS = ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TMPDIR", "TERM", "NODE_PATH", "VIRTUAL_ENV")
+
+
 def _stdio_session_call(srv: dict, calls: list[tuple[str, dict | None, int | None]], timeout: int = 25) -> list[dict | None]:
-    """Run a bounded sequence of JSON-RPC messages over a stdio MCP subprocess."""
-    env = dict(os.environ)
+    """Run a bounded sequence of JSON-RPC messages over a stdio MCP subprocess with minimal allowlisted env."""
+    env = {k: os.environ[k] for k in _SAFE_STDIO_ENV_KEYS if k in os.environ}
     env.update(srv.get("env") or {})
     cmd = [srv["command"]] + list(srv.get("args") or [])
     proc = subprocess.Popen(

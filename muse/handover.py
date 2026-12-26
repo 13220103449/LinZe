@@ -216,15 +216,9 @@ def set_handover_status(store, agent_id: str, status: str) -> bool:
         (status, _now(), agent_id)).rowcount > 0
 
 
-_REDACT_PAT = re.compile(
-    r"(ghp_[A-Za-z0-9]{12,}|sk-[A-Za-z0-9_-]{12,}|lz_[a-f0-9]{12,}|AKIA[0-9A-Z]{12,}|"
-    r"(?:api[_-]?key|token|secret|password)\s*[:=]\s*['\"]?[^\s'\"]{8,})",
-    re.I,
-)
-
-
 def _redact(text: str) -> str:
-    return _REDACT_PAT.sub("[REDACTED]", text or "")
+    from .redact import redact_secrets
+    return redact_secrets(text or "")
 
 
 def _summarize_md(path: Path, rel: str, max_chars: int = 360) -> dict:

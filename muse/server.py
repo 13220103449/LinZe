@@ -147,9 +147,16 @@ def make_handler(agent, cfg):
             return ""
 
         def _client_ip(self) -> str:
-            return (self.headers.get("CF-Connecting-IP")
-                    or (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-                    or (self.client_address[0] if self.client_address else ""))
+            peer = self.client_address[0] if self.client_address else ""
+            # Only trust proxy-forwarded IP headers when the direct peer is loopback (e.g. local cloudflared tunnel)
+            if peer in ("127.0.0.1", "::1"):
+                cf_ip = (self.headers.get("CF-Connecting-IP") or "").strip()
+                if cf_ip:
+                    return cf_ip
+                xff = (self.headers.get("X-Forwarded-For") or "").strip()
+                if xff:
+                    return xff.split(",")[-1].strip()
+            return peer
 
         def _session_cookie_header(self, sid: str, max_age: int = 30 * 86400) -> tuple[str, str]:
             secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""
@@ -256,15 +263,24 @@ def make_handler(agent, cfg):
                     ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
                     if ctype.startswith("text/") or ctype in ("application/javascript", "application/json"):
                         ctype += "; charset=utf-8"
-                    return self._send(200, target.read_bytes(), ctype)
+                    # Isolate generated sites in an opaque sandbox origin so scripts can NEVER hit /api/* or steal cookies
+                    sandbox_headers = [
+                        ("Content-Security-Policy",
+                         "sandbox allow-scripts allow-forms; default-src 'none'; "
+                         "style-src 'unsafe-inline' data:; img-src data: https:; "
+                         "script-src 'unsafe-inline'; font-src data:; connect-src 'none'"),
+                        ("X-Content-Type-Options", "nosniff"),
+                        ("Referrer-Policy", "no-referrer"),
+                    ]
+                    return self._send(200, target.read_bytes(), ctype, extra_headers=sandbox_headers)
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.11.0"})
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.12.0"})
             if path == "/api/version":
                 import time as _t
                 import urllib.request as _ur
-                cur = "3.11.0"
+                cur = "3.12.0"
                 now_ts = _t.time()
                 cache = getattr(make_handler, "_ver_cache", None)
                 force = "force" in q
@@ -303,8 +319,9 @@ def make_handler(agent, cfg):
                 return self._send(200, out)
             if path == "/api/auth/status":
                 from .auth import auth_status
-                st = auth_status(store, cfg)
-                st["authenticated"] = self._authed()
+                authed = self._authed()
+                st = auth_status(store, cfg, authenticated=authed)
+                st["authenticated"] = authed
                 return self._send(200, st)
             if not path.startswith("/api/"):
                 return self._send(404, {"error": "not found"})
@@ -615,10 +632,15 @@ def make_handler(agent, cfg):
             try:
                 if path == "/api/auth/setup":
                     from .auth import create_session, setup_account
-                    res = setup_account(store, str(body.get("username") or ""),
-                                        str(body.get("password") or ""), str(body.get("email") or ""))
+                    res = setup_account(
+                        store,
+                        str(body.get("username") or ""),
+                        str(body.get("password") or ""),
+                        str(body.get("email") or ""),
+                        current_password=str(body.get("current_password") or ""),
+                    )
                     if not res.get("ok"):
-                        return self._send(400, res)
+                        return self._send(403 if "已存在" in res.get("error", "") else 400, res)
                     sid = create_session(store, res["username"])
                     return self._send(200, res, extra_headers=[self._session_cookie_header(sid)])
                 if path == "/api/chat":
@@ -990,12 +1012,15 @@ def make_handler(agent, cfg):
                     title = title or slug
                     html = str(body.get("html") or "")
                     if not html.strip():
+                        import html as _h
+                        et = _h.escape(title)
+                        ed = _h.escape(str(body.get("description") or "站点已就绪，可以直接让林泽帮你填充内容和交互。"))
                         html = (f"<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'>"
                                 f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-                                f"<title>{title}</title><style>body{{font-family:-apple-system,sans-serif;max-width:720px;margin:60px auto;padding:0 20px;color:#111}}h1{{font-size:28px}}p{{color:#555;line-height:1.6}}</style></head>"
-                                f"<body><h1>{title}</h1><p>{body.get('description') or '站点已就绪，可以直接让林泽帮你填充内容和交互。'}</p></body></html>")
+                                f"<title>{et}</title><style>body{{font-family:-apple-system,sans-serif;max-width:720px;margin:60px auto;padding:0 20px;color:#111}}h1{{font-size:28px}}p{{color:#555;line-height:1.6}}</style></head>"
+                                f"<body><h1>{et}</h1><p>{ed}</p></body></html>")
                     agent.tools.execute("create_site", {"slug": slug, "title": title, "html": html,
-                                                        "description": str(body.get("description") or "")})
+                                                        "description": str(body.get("description") or "")}, approved=True)
                     return self._send(200, {"ok": True, "sites": store.list_sites(), "slug": slug})
                 if path == "/api/sites/update":
                     ok = store.update_site(int(body["id"]), **{k: body[k] for k in ("title", "description", "public_access") if k in body})
@@ -1063,9 +1088,14 @@ def make_handler(agent, cfg):
                         if not row:
                             continue
                         norm = {str(k or "").strip().lower(): str(v or "").strip() for k, v in row.items()}
-                        # Skip income rows if direction column clearly says 收入
+                        # Skip non-expense / refunded / closed / neutral rows (WeChat & Alipay CSV exports)
                         direction = norm.get("收/支") or norm.get("direction") or norm.get("type") or ""
-                        if "收入" in direction and "支出" not in direction:
+                        status_col = norm.get("当前状态") or norm.get("交易状态") or norm.get("status") or ""
+                        if (
+                            ("收入" in direction and "支出" not in direction)
+                            or any(k in direction for k in ("不计收支", "中性", "/", "退款"))
+                            or any(k in status_col for k in ("已退款", "退款成功", "全额退款", "交易关闭", "已关闭", "撤销", "支付失败"))
+                        ):
                             skipped += 1
                             continue
                         raw_amt = (norm.get("金额(元)") or norm.get("金额") or norm.get("amount") or norm.get("value") or "")
@@ -1140,17 +1170,25 @@ def make_handler(agent, cfg):
                 if path == "/api/llm":
                     from .llm import make_llm
                     llm = cfg.setdefault("llm", {})
+                    old_url = (llm.get("base_url") or "").strip().rstrip("/")
                     prov = str(body.get("provider") or llm.get("provider") or "openai").strip().lower()
                     llm["provider"] = "mmx" if prov == "mmx" else "openai"
+                    url_changed = False
                     if "base_url" in body:
-                        llm["base_url"] = str(body["base_url"]).strip()
+                        new_url = str(body["base_url"]).strip()
+                        oh = (urllib.parse.urlparse(old_url).scheme, urllib.parse.urlparse(old_url).netloc.lower())
+                        nh = (urllib.parse.urlparse(new_url).scheme, urllib.parse.urlparse(new_url).netloc.lower())
+                        if nh != oh:
+                            url_changed = True
+                        llm["base_url"] = new_url
                     if "model" in body and str(body["model"]).strip():
                         llm["model"] = str(body["model"]).strip()
                     if "temperature" in body and body["temperature"] != "":
                         llm["temperature"] = max(0.0, min(1.5, float(body["temperature"])))
                     if "api_key" in body and str(body["api_key"]).strip():
                         llm["api_key"] = str(body["api_key"]).strip()
-                    elif body.get("clear_key"):
+                    elif body.get("clear_key") or url_changed:
+                        # Never leak old API key to a newly changed endpoint host
                         llm["api_key"] = ""
                     # Save back to config.json (chmod 600)
                     cpath = Path(cfg.get("_config_path") or (Path(__file__).resolve().parent.parent / "config.json"))
@@ -1174,8 +1212,10 @@ def make_handler(agent, cfg):
                         "model": llm.get("model", ""),
                         "ready": llm_ready(cfg),
                     })
-            except (KeyError, ValueError, TypeError) as e:
+            except (KeyError, ValueError, TypeError, AttributeError, json.JSONDecodeError) as e:
                 return self._send(400, {"error": f"参数错误: {e}"})
+            except Exception as e:  # noqa: BLE001 - never drop socket on malformed input
+                return self._send(400, {"error": f"请求处理失败: {type(e).__name__}"})
             return self._send(404, {"error": "not found"})
 
     return Handler
@@ -1197,7 +1237,7 @@ def serve(agent, cfg, scheduler: bool = True):
         sched.start()
     httpd = ThreadingHTTPServer((host, port), make_handler(agent, cfg))
     tok = cfg["server"].get("access_token")
-    print(f"✅ {cfg['bot_name']} 已启动: http://{host}:{port}/" + (f"?token={tok}" if tok else ""))
+    print(f"✅ {cfg['bot_name']} 已启动: http://{host}:{port}/" + ("（已启用 access_token 保护）" if tok else ""))
     if not llm_ready(cfg):
         print("⚠️  还没配置模型，先运行 `python3 -m muse init` 或编辑 config.json")
     try:

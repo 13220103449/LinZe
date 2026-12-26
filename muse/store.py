@@ -170,6 +170,11 @@ class Store:
         self.path = self.data_dir / "muse.db"
         self._lock = threading.RLock()
         self.db = sqlite3.connect(self.path, check_same_thread=False)
+        try:
+            import os as _os
+            _os.chmod(self.path, 0o600)
+        except OSError:
+            pass
         self.db.row_factory = sqlite3.Row
         with self._lock:
             self.db.executescript(SCHEMA)

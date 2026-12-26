@@ -466,22 +466,27 @@ class BotTeamTests(unittest.TestCase):
 class SitesTests(unittest.TestCase):
     def test_create_site_and_backup(self):
         agent, _ = make()
-        out = agent.tools.execute("create_site", {
+        # Unapproved bot call MUST generate pending approval request
+        pend = agent.tools.execute("create_site", {
             "slug": "My Demo!", "title": "测试看板", "html": "<h1>v1</h1>", "description": "demo"
         })
+        self.assertIsNotNone(pend["pending_id"])
+        out = agent.tools.execute("create_site", {
+            "slug": "My Demo!", "title": "测试看板", "html": "<h1>v1</h1>", "description": "demo"
+        }, approved=True)
         self.assertIn("/sites/my-demo/", out["result"])
         site = agent.store.get_site("my-demo")
         self.assertIsNotNone(site)
         self.assertEqual(site["status"], "local")
         # Updating overwrites with a local backup saved
-        agent.tools.execute("create_site", {"slug": "my-demo", "title": "测试看板", "html": "<h1>v2</h1>"})
+        agent.tools.execute("create_site", {"slug": "my-demo", "title": "测试看板", "html": "<h1>v2</h1>"}, approved=True)
         baks = list((agent.tools.workspace / ".site_backups" / "my-demo").glob("*.html"))
         self.assertEqual(len(baks), 1)
         self.assertIn("v1", baks[0].read_text(encoding="utf-8"))
 
     def test_publish_requires_approval(self):
         agent, _ = make()
-        agent.tools.execute("create_site", {"slug": "demo", "title": "Demo", "html": "<h1>hi</h1>"})
+        agent.tools.execute("create_site", {"slug": "demo", "title": "Demo", "html": "<h1>hi</h1>"}, approved=True)
         out = agent.tools.execute("publish_site", {"slug": "demo"})
         self.assertIsNotNone(out["pending_id"])
         self.assertIn("需要授权", out["result"])

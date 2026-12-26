@@ -46,29 +46,39 @@ _SAFE_OVERWRITE_EXTS = {".md", ".txt", ".csv", ".tsv", ".log", ".note"}
 
 _SECRET_TOKENS = (
     ".ssh", ".gnupg", ".aws", ".kube", ".secret", ".secrets",
-    ".config/linze", "vault.key", "github_token", "keystore_pass",
-    "credentials.json", "auth_profiles.json", ".keystore", ".pem",
-    ".jks", ".p12", ".pfx", ".netrc",
+    ".config/linze", ".config/gh", ".docker/config.json", ".codex/auth.json",
+    ".claude/.credentials", ".npmrc", ".pypirc", ".git-credentials", ".gitconfig",
+    ".zsh_history", ".bash_history", ".python_history", ".pgpass", ".my.cnf",
+    ".zshrc", ".bashrc", ".profile", ".bash_profile", ".zprofile",
+    "vault.key", "github_token", "keystore_pass", "credentials.json",
+    "auth_profiles.json", "auth.json", "hosts.yml", "secrets.yaml", "secrets.yml",
+    ".keystore", ".pem", ".jks", ".p12", ".pfx", ".netrc", ".email_creds",
+    "passwords.md", "openclaw.json", "keychain", "cookies",
 )
+_SHELL_DOTFILES = {".zshrc", ".bashrc", ".profile", ".bash_profile", ".zprofile", ".zshenv", ".bash_login"}
+_SHELL_BYPASS_CHARS = ("$", "`", "&", ";", "\n", "\r", ">", "<")
+_GLOB_CHARS = ("*", "?", "[", "]")
 
 # Hard red-line patterns that must NEVER be auto-approved in any mode
 _HARD_RED_PATTERNS = [
-    re.compile(r"(?:^|[\s;|&])sudo(?:\s|$)"),
-    re.compile(r"(?:^|[\s;|&])rm\s+[^\n]*-[a-zA-Z]*r"),
-    re.compile(r"(?:^|[\s;|&])rm\s+[^\n]*/"),
-    re.compile(r"(?:^|[\s;|&])(?:mkfs|fdisk|diskutil\s+erase|dd\s+if=|shutdown|reboot|halt)(?:\s|$)"),
-    re.compile(r"(?:^|[\s;|&])chmod\s+(?:-R\s+)?777(?:\s|$)"),
-    re.compile(r"(?:^|[\s;|&])chown\s+-R(?:\s|$)"),
-    re.compile(r"(?:^|[\s;|&])git\s+push\s+[^\n]*(?:--force|-f\b)"),
-    re.compile(r"(?:^|[\s;|&])git\s+reset\s+--hard"),
-    re.compile(r"(?:^|[\s;|&])launchctl\s+(?:unload|remove|bootout|disable)"),
-    re.compile(r"(?:^|[\s;|&])crontab\s+-r"),
+    re.compile(r"(?:^|[\s;|&/])sudo(?:\s|$)"),
+    re.compile(r"(?:^|[\s;|&/])rm\s+[^\n]*-[a-zA-Z]*r"),
+    re.compile(r"(?:^|[\s;|&/])rm\s+[^\n]*/"),
+    re.compile(r"(?:^|[\s;|&/])(?:mkfs|fdisk|diskutil\s+erase|dd|shutdown|reboot|halt)(?:\s|$)"),
+    re.compile(r"(?:^|[\s;|&/])chmod\s+(?:-R\s+)?777(?:\s|$)"),
+    re.compile(r"(?:^|[\s;|&/])chown\s+-R(?:\s|$)"),
+    re.compile(r"(?:^|[\s;|&/])git\s+push\s+[^\n]*(?:--force|-f\b)"),
+    re.compile(r"(?:^|[\s;|&/])git\s+reset\s+--hard"),
+    re.compile(r"(?:^|[\s;|&/])launchctl\s+(?:unload|remove|bootout|disable)"),
+    re.compile(r"(?:^|[\s;|&/])crontab\s+-r"),
     re.compile(r"curl[^\n]*\|\s*(?:sh|bash|zsh)"),
     re.compile(r"wget[^\n]*\|\s*(?:sh|bash|zsh)"),
+    re.compile(r"(?:^|[\s;|&/])find\s+[^\n]*(?:-delete|-exec|-execdir|-ok|-okdir|-fprint)"),
+    re.compile(r"\$ifs", re.I),
 ]
 
 _MEDIUM_RISK_TOKENS = re.compile(
-    r"(?:^|[\s;|&])(?:rm|mv|chmod|chown|kill|pkill|killall|brew|pip|pip3|npm|yarn|pnpm|curl|wget|osascript|open|sed\s+-i|launchctl|git\s+push|git\s+reset|git\s+clean)(?:\s|$)"
+    r"(?:^|[\s;|&/])(?:rm|mv|chmod|chown|kill|pkill|killall|brew|pip|pip3|npm|yarn|pnpm|curl|wget|osascript|open|sed\s+-i|launchctl|git\s+push|git\s+reset|git\s+clean|dd|tee|xargs|eval|exec|env|python3?|perl|ruby|node)(?:\s|$)"
 )
 
 
@@ -85,13 +95,29 @@ def _touches_secret(text: str) -> bool:
     return False
 
 
+def _is_home_root_arg(arg: str) -> bool:
+    s = (arg or "").strip()
+    if s in ("~", "~/", "/"):
+        return True
+    try:
+        home = Path.home().resolve()
+        p = Path(s).expanduser().resolve()
+        return p == home or p == Path("/")
+    except Exception:
+        return True
+
+
 def is_readonly_shell(cmd: str) -> tuple[bool, str]:
-    """Return (True, reason) only if every pipeline stage is strictly read-only and non-secret."""
+    """Return (True, reason) only if every pipeline stage is strictly read-only, non-glob, non-secret."""
     s = (cmd or "").strip()
     if not s:
         return False, "空命令"
-    if any(ch in s for ch in (";", "&&", "||", "$(", "`", "\n", "\r", ">", "<")):
-        return False, "含复合控制符或重定向"
+    # Block &, ;, &&, ||, $, `, >, <, newlines (single '&' backgrounds arbitrary commands!)
+    if any(ch in s for ch in _SHELL_BYPASS_CHARS):
+        return False, "含复合控制符、变量展开或重定向"
+    # Block shell globs (* ? [ ]) which bypass secret-path checks like `cat ~/.ss*/id_rsa`
+    if any(ch in s for ch in _GLOB_CHARS):
+        return False, "含通配符，无法保证不触及敏感路径"
     if _touches_secret(s):
         return False, "涉及敏感凭据路径"
     if any(p.search(s) for p in _HARD_RED_PATTERNS):
@@ -109,7 +135,16 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
             return False, "空子命令"
         prog = Path(toks[0]).name
         args = toks[1:]
-        # Block write/exec flags across read-only commands (e.g. sort -o out.txt, git diff --output=x, git -c)
+        # Block recursive grep/rg/find/du/tree scanning home root or "/" (exposes dotfiles/secrets)
+        if prog in ("grep", "egrep", "fgrep", "rg", "find", "du", "tree", "ls"):
+            is_rec = (
+                prog == "find"
+                or any(a in ("-r", "-R", "--recursive") or (a.startswith("-") and not a.startswith("--") and ("r" in a[1:] or "R" in a[1:])) for a in args)
+                or prog in ("rg", "tree")
+            )
+            if is_rec and any(_is_home_root_arg(a) for a in args if not a.startswith("-")):
+                return False, f"禁止对主目录或根目录递归执行 {prog}"
+        # Block write/exec flags across read-only commands
         if prog in ("sort", "git", "uniq", "grep", "egrep", "fgrep", "rg"):
             for a in args:
                 if a in ("-o", "--output", "-T", "--temporary-directory", "--compress-program", "--files0-from", "--exec-path") \
@@ -120,11 +155,9 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
                 if prog == "sort" and a.startswith("-o"):
                     return False, "sort 含 -o 输出参数"
         if prog == "sort":
-            # Guard combined short flags like -ro / -no / -uo
             if any(a.startswith("-") and not a.startswith("--") and ("o" in a[1:] or "T" in a[1:]) for a in args):
                 return False, "sort 含 -o/-T 输出参数"
         if prog == "uniq":
-            # uniq INFILE OUTFILE writes to the 2nd positional argument
             pos = [a for a in args if not a.startswith("-")]
             if len(pos) >= 2:
                 return False, "uniq 含输出文件参数"
@@ -191,18 +224,31 @@ def backup_before_overwrite(workspace: Path, target: Path) -> str | None:
 
 def is_hard_red_line(tool_name: str, args: dict) -> tuple[bool, str]:
     """Return (True, reason) for operations that must NEVER be auto-approved or always-allowed."""
-    if tool_name in ("delete_file", "publish_site"):
-        return True, "高危红线：删除/发布必须人工确认"
+    if tool_name in ("delete_file", "publish_site", "create_site"):
+        return True, "高危红线：删除/发布/创建站点必须人工确认"
     if tool_name == "write_file":
         raw_p = str(args.get("path") or "")
-        if _touches_secret(raw_p):
-            return True, "涉及敏感凭据文件"
+        if _touches_secret(raw_p) or Path(raw_p).name.lower() in _SHELL_DOTFILES:
+            return True, "涉及敏感凭据或 Shell 启动配置"
     if tool_name == "run_shell":
         cmd = str(args.get("command") or "")
         if _touches_secret(cmd):
             return True, "命令涉及敏感凭据路径"
         if any(p.search(cmd) for p in _HARD_RED_PATTERNS):
             return True, "命中高危命令红线"
+        if any(ch in cmd for ch in ("$IFS", "$(", "`", "${")):
+            return True, "含 Shell 变量/命令替换，禁止自动放行"
+        # Token-level basename check catches /bin/rm, /usr/bin/dd, /usr/bin/find -delete, etc.
+        try:
+            toks = shlex.split(cmd)
+        except ValueError:
+            return True, "命令无法安全解析"
+        if toks:
+            prog = Path(toks[0]).name.lower()
+            if prog in ("rm", "dd", "mkfs", "fdisk", "sudo", "shutdown", "reboot", "halt"):
+                return True, f"命中高危命令：{prog}"
+            if prog == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf") for a in toks[1:]):
+                return True, "find 含删除/执行参数"
     return False, ""
 
 
@@ -305,6 +351,8 @@ def evaluate(store, workspace: Path, tool_name: str, args: dict) -> tuple[bool, 
         if ro_ok:
             return True, "low", ro_reason
         if mode == "full_auto":
+            if any(ch in cmd for ch in _SHELL_BYPASS_CHARS) or any(ch in cmd for ch in _GLOB_CHARS):
+                return False, "high", "含复合符/重定向/展开/通配符，需人工确认"
             if _MEDIUM_RISK_TOKENS.search(cmd):
                 return False, "high", "变更/系统/外部命令需人工确认"
             return True, "medium", "全权托管：常规非破坏性命令"

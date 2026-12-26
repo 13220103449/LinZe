@@ -456,7 +456,7 @@ public class MainActivity extends Activity {
         addAppCard(grid, IconView.Kind.SERVER, UiKit.OK_SOFT, UiKit.OK,
                 "跨 Agent 交接", "扫描与后台接管", v -> showHandoverSheet());
         addAppCard(grid, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前 v3.11.0", v -> checkUpdateSheet());
+                "检查更新", "当前 v3.12.0", v -> checkUpdateSheet());
         addAppCard(grid, IconView.Kind.SETTINGS, UiKit.SUBTLE, UiKit.TEXT,
                 "账号与设置", "地址、密码与退出", v -> showSettingsSheet());
 
@@ -1867,7 +1867,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/version?force=1");
-                String cur = "3.11.0";
+                String cur = "3.12.0";
                 String latest = r.json.optString("latest", cur);
                 String dl = r.json.optString("android_apk", "");
                 String page = r.json.optString("html_url", "https://github.com/13220103449/LinZe/releases");
@@ -2339,7 +2339,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSettingsSheet() {
-        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.11.0");
+        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.12.0");
         h.body.addView(Sheet.row(this, IconView.Kind.SHIELD, UiKit.OK_SOFT, UiKit.OK,
                 "自主审批策略", "控制低风险自动放行与高危人工确认", true, v -> { h.dismiss(); showApprovalSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.SERVER, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
@@ -2383,7 +2383,7 @@ public class MainActivity extends Activity {
                     }));
                 }));
         h.body.addView(Sheet.row(this, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前版本 v3.11.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
+                "检查更新", "当前版本 v3.12.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.LOGOUT, UiKit.DANGER_SOFT, UiKit.DANGER,
                 "退出登录", "清除本地会话并返回登录页", false, v -> {
                     h.dismiss();

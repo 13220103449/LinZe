@@ -149,14 +149,18 @@ class Toolbox:
             return {"ok": False, "result": f"执行失败: {type(e).__name__}: {e}", "pending_id": None}
 
     # --------------------------------------------------------------- paths
-    _SECRET_DIR_NAMES = {".ssh", ".gnupg", ".aws", ".kube", ".secret", ".secrets"}
+    _SECRET_DIR_NAMES = {".ssh", ".gnupg", ".aws", ".kube", ".secret", ".secrets", ".docker"}
     _SECRET_FILE_NAMES = {
         "vault.key", "github_token", "keystore_pass", "config.json",
-        "credentials.json", "auth_profiles.json", ".netrc", ".env",
+        "credentials.json", "auth_profiles.json", "auth.json", ".credentials.json",
+        ".netrc", ".env", ".npmrc", ".pypirc", ".git-credentials", ".gitconfig",
+        ".pgpass", ".my.cnf", ".zsh_history", ".bash_history", ".python_history",
+        ".zshrc", ".bashrc", ".profile", ".bash_profile", ".zprofile", ".zshenv",
         "id_rsa", "id_ed25519", "id_ecdsa", ".email_creds", "passwords.md",
-        "openclaw.json", "openclaw.json.last-good",
+        "openclaw.json", "openclaw.json.last-good", "hosts.yml", "credentials.yml",
+        "credentials.yaml", "secrets.yaml", "secrets.yml", "cookies",
     }
-    _SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore", ".jks")
+    _SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".keystore", ".jks", ".keychain", ".keychain-db")
 
     def _safe_path(self, rel: str) -> Path:
         p = (self.workspace / (rel or ".")).expanduser().resolve()
@@ -168,7 +172,9 @@ class Toolbox:
         parts = set(p.parts)
         if parts & self._SECRET_DIR_NAMES:
             return True
-        if ".config" in parts and "linze" in parts:
+        if ".config" in parts and ("linze" in parts or "gh" in parts):
+            return True
+        if ".codex" in parts and p.name.lower() == "auth.json":
             return True
         name = p.name.lower()
         if name in self._SECRET_FILE_NAMES or name.startswith(".env."):
@@ -562,7 +568,8 @@ class Toolbox:
                   "title": {"type": "string", "description": "站点中文标题"},
                   "html": {"type": "string", "description": "完整的单页 HTML（内联 CSS/JS 即可）"},
                   "description": {"type": "string", "description": "一句话简介（可选）"}}, ["slug", "title", "html"]),
-            create_site))
+            create_site, sensitive=True,
+            summarize=lambda a: f"创建/覆盖站点：{a.get('title') or a.get('slug')}（sites/{a.get('slug')}/index.html）"))
 
         def list_sites() -> str:
             items = self.store.list_sites()

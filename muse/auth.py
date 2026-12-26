@@ -25,12 +25,18 @@ CREATE TABLE IF NOT EXISTS auth_codes (
     email TEXT NOT NULL,
     code_hash TEXT NOT NULL,
     expires_at TEXT NOT NULL,
-    used INTEGER DEFAULT 0
+    used INTEGER DEFAULT 0,
+    attempts INTEGER DEFAULT 0
 );
 """
 
+MAX_OTP_ATTEMPTS = 5
+MAX_FAILS_PER_IP = 8
+MAX_FAILS_PER_ACCT = 5
+
 _RATE_LOCK = threading.Lock()
 _LOGIN_FAILS: dict[str, list[float]] = {}
+_ACCT_FAILS: dict[str, list[float]] = {}
 _CODE_SENDS: dict[str, float] = {}
 
 
@@ -41,6 +47,9 @@ def _now() -> datetime:
 def init_schema(store) -> None:
     with store._lock:
         store.db.executescript(SCHEMA)
+        cols = {r["name"] for r in store._all("PRAGMA table_info(auth_codes)")}
+        if "attempts" not in cols:
+            store.db.execute("ALTER TABLE auth_codes ADD COLUMN attempts INTEGER DEFAULT 0")
         store.db.commit()
 
 
@@ -76,25 +85,44 @@ def _mask_email(email: str) -> str:
     return local[:2] + "***@" + dom
 
 
-def _check_fail_limit(ip: str) -> bool:
+def _hash_session(sid: str) -> str:
+    return "h$" + hashlib.sha256(sid.encode("utf-8")).hexdigest()
+
+
+def _check_fail_limit(ip: str, acct_key: str = "") -> bool:
     now = time.time()
     with _RATE_LOCK:
         arr = [t for t in _LOGIN_FAILS.get(ip, []) if now - t < 300]
         _LOGIN_FAILS[ip] = arr
-        return len(arr) < 8
+        if len(arr) >= MAX_FAILS_PER_IP:
+            return False
+        if acct_key:
+            ak = acct_key.strip().lower()
+            aarr = [t for t in _ACCT_FAILS.get(ak, []) if now - t < 300]
+            _ACCT_FAILS[ak] = aarr
+            if len(aarr) >= MAX_FAILS_PER_ACCT:
+                return False
+        return True
 
 
-def _record_fail(ip: str) -> None:
+def _record_fail(ip: str, acct_key: str = "") -> None:
     now = time.time()
     with _RATE_LOCK:
         arr = [t for t in _LOGIN_FAILS.get(ip, []) if now - t < 300]
         arr.append(now)
         _LOGIN_FAILS[ip] = arr
+        if acct_key:
+            ak = acct_key.strip().lower()
+            aarr = [t for t in _ACCT_FAILS.get(ak, []) if now - t < 300]
+            aarr.append(now)
+            _ACCT_FAILS[ak] = aarr
 
 
-def _clear_fails(ip: str) -> None:
+def _clear_fails(ip: str, acct_key: str = "") -> None:
     with _RATE_LOCK:
         _LOGIN_FAILS.pop(ip, None)
+        if acct_key:
+            _ACCT_FAILS.pop(acct_key.strip().lower(), None)
 
 
 def get_account(store) -> dict:
@@ -106,20 +134,28 @@ def smtp_ready(cfg: dict) -> bool:
     return bool(em.get("smtp_host") and em.get("smtp_user") and em.get("smtp_pass"))
 
 
-def auth_status(store, cfg: dict) -> dict:
+def auth_status(store, cfg: dict, authenticated: bool = False) -> dict:
     acc = get_account(store)
     em_cfg = (cfg or {}).get("email") or {}
     email = acc.get("email") or em_cfg.get("to_email") or ""
-    return {
-        "has_account": bool(acc.get("username") and acc.get("password_hash")),
-        "username": acc.get("username") or "",
-        "email_masked": _mask_email(email),
+    has_acc = bool(acc.get("username") and acc.get("password_hash"))
+    base = {
+        "has_account": has_acc,
         "email_smtp_ready": smtp_ready(cfg),
         "token_enabled": bool((cfg or {}).get("server", {}).get("access_token")),
     }
+    if authenticated:
+        base["username"] = acc.get("username") or ""
+        base["email_masked"] = _mask_email(email)
+    return base
 
 
-def setup_account(store, username: str, password: str, email: str = "") -> dict:
+def setup_account(store, username: str, password: str, email: str = "",
+                  current_password: str = "") -> dict:
+    existing = get_account(store)
+    if existing.get("username") and existing.get("password_hash"):
+        if not verify_password(current_password or "", existing["password_hash"]):
+            return {"ok": False, "error": "账号已存在，修改需提供当前密码"}
     username = (username or "").strip()
     email = (email or "").strip().lower()
     if len(username) < 2:
@@ -143,9 +179,10 @@ def create_session(store, username: str) -> str:
     now = _now()
     exp = now + timedelta(days=SESSION_TTL_DAYS)
     store._exec("DELETE FROM auth_sessions WHERE expires_at < ?", (now.isoformat(),))
+    # Store SHA-256 hash only so DB disclosure never yields live session cookies
     store._exec(
         "INSERT INTO auth_sessions(token, username, created_at, expires_at) VALUES (?,?,?,?)",
-        (sid, username, now.isoformat(), exp.isoformat()),
+        (_hash_session(sid), username, now.isoformat(), exp.isoformat()),
     )
     return sid
 
@@ -154,11 +191,12 @@ def verify_session(store, sid: str) -> str | None:
     if not sid or not sid.startswith("lzs_"):
         return None
     init_schema(store)
-    row = store._one("SELECT username, expires_at FROM auth_sessions WHERE token=?", (sid,))
+    h = _hash_session(sid)
+    row = store._one("SELECT username, expires_at FROM auth_sessions WHERE token=?", (h,))
     if not row:
         return None
     if row["expires_at"] < _now().isoformat():
-        store._exec("DELETE FROM auth_sessions WHERE token=?", (sid,))
+        store._exec("DELETE FROM auth_sessions WHERE token=?", (h,))
         return None
     return row["username"]
 
@@ -167,11 +205,12 @@ def revoke_session(store, sid: str) -> None:
     if not sid:
         return
     init_schema(store)
-    store._exec("DELETE FROM auth_sessions WHERE token=?", (sid,))
+    store._exec("DELETE FROM auth_sessions WHERE token=?", (_hash_session(sid),))
 
 
 def login_with_password(store, username: str, password: str, ip: str = "") -> dict:
-    if not _check_fail_limit(ip):
+    uname_key = f"pw:{(username or '').strip().lower()}"
+    if not _check_fail_limit(ip, uname_key):
         return {"ok": False, "error": "尝试次数过多，请 5 分钟后再试"}
     acc = get_account(store)
     if not (acc.get("username") and acc.get("password_hash")):
@@ -179,19 +218,20 @@ def login_with_password(store, username: str, password: str, ip: str = "") -> di
     u_ok = hmac.compare_digest((username or "").strip().encode("utf-8"), acc["username"].encode("utf-8"))
     p_ok = verify_password(password or "", acc["password_hash"])
     if not (u_ok and p_ok):
-        _record_fail(ip)
+        _record_fail(ip, uname_key)
         return {"ok": False, "error": "账号或密码错误"}
-    _clear_fails(ip)
+    _clear_fails(ip, uname_key)
     return {"ok": True, "session": create_session(store, acc["username"]), "username": acc["username"]}
 
 
 def login_with_token(store, given: str, server_token: str, ip: str = "") -> dict:
-    if not _check_fail_limit(ip):
+    tok_key = "tok:global"
+    if not _check_fail_limit(ip, tok_key):
         return {"ok": False, "error": "尝试次数过多，请 5 分钟后再试"}
     if not server_token or not secrets.compare_digest((given or "").strip().encode("utf-8"), server_token.encode("utf-8")):
-        _record_fail(ip)
+        _record_fail(ip, tok_key)
         return {"ok": False, "error": "访问令牌错误"}
-    _clear_fails(ip)
+    _clear_fails(ip, tok_key)
     acc = get_account(store)
     user = acc.get("username") or "owner"
     return {"ok": True, "session": create_session(store, user), "username": user}
@@ -240,24 +280,36 @@ def request_email_code(store, cfg: dict, email: str, ip: str = "") -> dict:
 
 
 def verify_email_code(store, email: str, code: str, ip: str = "") -> dict:
-    if not _check_fail_limit(ip):
-        return {"ok": False, "error": "尝试次数过多，请 5 分钟后再试"}
     email = (email or "").strip().lower()
     code = (code or "").strip()
+    em_key = f"otp:{email}"
+    if not _check_fail_limit(ip, em_key):
+        return {"ok": False, "error": "尝试次数过多，请 5 分钟后再试"}
     if not email or not code:
         return {"ok": False, "error": "请输入邮箱和验证码"}
     init_schema(store)
     row = store._one(
-        "SELECT id, code_hash, expires_at FROM auth_codes WHERE email=? AND used=0 ORDER BY id DESC LIMIT 1",
+        "SELECT id, code_hash, expires_at, COALESCE(attempts, 0) AS attempts FROM auth_codes "
+        "WHERE email=? AND used=0 ORDER BY id DESC LIMIT 1",
         (email,),
     )
-    if not row or row["expires_at"] < _now().isoformat() or not hmac.compare_digest(
-        row["code_hash"], _hash_code(email, code)
-    ):
-        _record_fail(ip)
+    if not row or row["expires_at"] < _now().isoformat():
+        _record_fail(ip, em_key)
+        return {"ok": False, "error": "验证码无效或已过期"}
+    if int(row["attempts"]) >= MAX_OTP_ATTEMPTS:
+        store._exec("UPDATE auth_codes SET used=1 WHERE id=?", (row["id"],))
+        _record_fail(ip, em_key)
+        return {"ok": False, "error": "验证码错误次数过多已失效，请重新获取"}
+    if not hmac.compare_digest(row["code_hash"], _hash_code(email, code)):
+        new_att = int(row["attempts"]) + 1
+        if new_att >= MAX_OTP_ATTEMPTS:
+            store._exec("UPDATE auth_codes SET attempts=?, used=1 WHERE id=?", (new_att, row["id"]))
+        else:
+            store._exec("UPDATE auth_codes SET attempts=? WHERE id=?", (new_att, row["id"]))
+        _record_fail(ip, em_key)
         return {"ok": False, "error": "验证码无效或已过期"}
     store._exec("UPDATE auth_codes SET used=1 WHERE id=?", (row["id"],))
-    _clear_fails(ip)
+    _clear_fails(ip, em_key)
     acc = get_account(store)
     user = acc.get("username") or email
     return {"ok": True, "session": create_session(store, user), "username": user}

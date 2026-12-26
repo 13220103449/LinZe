@@ -670,9 +670,30 @@ class Agent:
                 status = "approved" if out["ok"] else "failed"
                 self.store.resolve_pending(pid, status, out["result"][:4000])
                 event = f"哥在界面上批准了授权请求 #{pid}（{p['summary']}）{aa_note}。执行结果：{redact_secrets(out['result'])[:3000]}"
+                new_task_status = "done" if out["ok"] else "failed"
+                new_task_result = redact_secrets(out["result"])[:4000]
             else:
                 self.store.resolve_pending(pid, "rejected")
                 event = f"哥拒绝了授权请求 #{pid}（{p['summary']}），操作没有执行。"
+                new_task_status = "cancelled"
+                new_task_result = f"用户已拒绝授权请求 #{pid}（{p['summary']}）。"
+            # Sync any background jobs / bot_tasks stuck in awaiting_approval for this pending_id
+            try:
+                marker = f"#{pid}"
+                now_ts = datetime.now().replace(microsecond=0).isoformat()
+                for tbl in ("jobs", "bot_tasks"):
+                    rows = self.store._all(f"SELECT id, result FROM {tbl} WHERE status='awaiting_approval'")
+                    for rw in rows:
+                        res_txt = str(rw.get("result") or "")
+                        if marker in res_txt:
+                            self.store._exec(
+                                f"UPDATE {tbl} SET status=?, result=?, updated_at=? WHERE id=?"
+                                if tbl == "jobs" else
+                                f"UPDATE {tbl} SET status=?, result=?, finished_at=? WHERE id=?",
+                                (new_task_status, new_task_result, now_ts, int(rw["id"])),
+                            )
+            except Exception:  # noqa: BLE001
+                pass
             self.store.add_message("event", event)
             messages = [{"role": "system", "content": self.build_system()}] + self.history_messages()
             messages[-1]["content"] += "\n请简短告诉哥结果（或接受他的拒绝），需要的话继续完成剩下的任务。"

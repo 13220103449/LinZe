@@ -16,10 +16,17 @@ _TELEGRAM_BOT_RE = re.compile(r"/bot\d{6,}(?::|%3[aA])[A-Za-z0-9_-]{20,}(?=/|$)"
 _URL_RE = re.compile(r"https?://[^\s<>\"'`)\]]+", re.I)
 _SECRET_PATTERNS = [
     re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
-    re.compile(r"\b(sk-[A-Za-z0-9_-]{16,})\b"),
-    re.compile(r"\b(ghp_[A-Za-z0-9]{20,})\b"),
-    re.compile(r"\b(github_pat_[A-Za-z0-9_]{20,})\b"),
-    re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{16,}"),
+    re.compile(r"\b(sk-[A-Za-z0-9_-]{12,})\b"),
+    re.compile(r"\b(oc_sk_[A-Za-z0-9_-]{8,})\b"),
+    re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{12,})\b"),
+    re.compile(r"\b(github_pat_[A-Za-z0-9_]{16,})\b"),
+    re.compile(r"\b(xox[bpars]-[A-Za-z0-9-]{10,})\b"),
+    re.compile(r"\b(AIza[0-9A-Za-z_-]{20,})\b"),
+    re.compile(r"\b(AKIA[0-9A-Z]{12,})\b"),
+    re.compile(r"\b(lzs?_[A-Za-z0-9_-]{12,})\b"),
+    re.compile(r"\b(eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b"),
+    re.compile(r"(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]{8,}"),
+    re.compile(r"(?i)\b((?:api[_-]?key|token|secret|password|passwd)\s*[:=]\s*['\"]?)[^\s'\"]{8,}"),
 ]
 
 
@@ -100,7 +107,8 @@ def redact_secrets(text: str) -> str:
         return s
     s = _URL_RE.sub(lambda m: redact_url(m.group(0)), s)
     s = _SECRET_PATTERNS[0].sub("[REDACTED_PRIVATE_KEY]", s)
-    for pat in _SECRET_PATTERNS[1:4]:
+    for pat in _SECRET_PATTERNS[1:10]:
         s = pat.sub(lambda m: m.group(1)[:6] + "•••", s)
-    s = _SECRET_PATTERNS[4].sub(lambda m: m.group(1) + "***", s)
+    for pat in _SECRET_PATTERNS[10:]:
+        s = pat.sub(lambda m: m.group(1) + "***", s)
     return s

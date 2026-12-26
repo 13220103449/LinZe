@@ -179,20 +179,31 @@ def add_provider(store, name: str, base_url: str, api_key: str = "",
 
 def update_provider(store, pid: str, name: str | None = None, base_url: str | None = None,
                     api_key: str | None = None, enabled: bool | None = None) -> dict:
+    import urllib.parse as _up
     pool = get_pool(store)
     for p in pool:
         if p["id"] == pid:
+            old_url = (p.get("base_url") or "").strip().rstrip("/")
             if name is not None and name.strip():
                 p["name"] = name.strip()
+            url_changed = False
             if base_url is not None and base_url.strip():
-                p["base_url"] = base_url.strip().rstrip("/")
+                new_url = base_url.strip().rstrip("/")
+                oh = (_up.urlparse(old_url).scheme, _up.urlparse(old_url).netloc.lower())
+                nh = (_up.urlparse(new_url).scheme, _up.urlparse(new_url).netloc.lower())
+                if nh != oh:
+                    url_changed = True
+                p["base_url"] = new_url
             if api_key is not None and api_key.strip():
                 p["api_key"] = api_key.strip()
+            elif url_changed:
+                # Never forward an existing API key to a newly changed host/origin!
+                p["api_key"] = ""
             if enabled is not None:
                 p["enabled"] = bool(enabled)
             p["updated_at"] = _now()
             save_pool(store, pool)
-            return {"ok": True, "providers": public_pool(store)}
+            return {"ok": True, "key_cleared": url_changed and not (api_key and api_key.strip()), "providers": public_pool(store)}
     return {"ok": False, "error": "未找到该接入商"}
 
 
