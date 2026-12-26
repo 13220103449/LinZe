@@ -1,5 +1,17 @@
 # 上游检查记录
 
+## 2026-12-26 增量复查
+
+以下是本轮已核对的默认分支范围。由于公开安全公告覆盖尚未补全，这些终点只记录已检查范围，暂不提升为完整检查点。
+
+| 项目 | 默认分支区间 | 发布和标签要点 | 决定 |
+| --- | --- | --- | --- |
+| OpenClaw | [b23ce7d 至 f9cef35，2,201 条提交](https://github.com/openclaw/openclaw/compare/b23ce7d...f9cef3592e2895c40fb424f7dbad741107014e04) | 正式版 v2026.12.17、v2026.12.18、v2026.12.19、v2026.12.20、v2026.12.21，另有旧线 v2026.11.34。预发布包括 v2026.12.18-beta.3、v2026.12.21-beta.1 至 beta.3 和 [v2026.12.24-beta.1](https://github.com/openclaw/openclaw/releases/tag/v2026.12.24-beta.1)。 | 采纳执行中复核派单授权的做法，本地实现。 |
+| Hermes Agent | [53720f7 至 c36f9ca，2,629 条提交](https://github.com/NousResearch/hermes-agent/compare/53720f7...c36f9ca47c75c64834ac01e21df42609f42c6b3f) | 正式版 [v1.1.0](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.0) 和 [v1.1.1](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.1)，核对同时期 canary 和 RC 标签。 | 延后并行委派的完整交付回执，先定义部分完成、迟到结果与预算归属。 |
+| OpenMausBot | [a227aaf 至 091145d，486 条提交](https://github.com/milind-soni/OpenMausBot/compare/a227aaf...091145dc483def13b2cdf50e6ad4716c596f2760) | 发布与标签可见 v0.1.215、v0.1.216、v0.1.217 和 [v0.1.218](https://github.com/milind-soni/OpenMausBot/releases/tag/v0.1.218)。两份清单均未看到 v0.1.214。 | 延后移动端交接恢复，先覆盖重连、重复回执和授权撤销。服务发布编号不用于升级 SDK。 |
+
+跳过直接升级上游预发布包与导入整套工具运行时。回响集成、离线补同步协议和数据结构维持原样。
+
 2026-12-21 首轮抽查。各仓库默认分支均为 main。记录正式发布、另一个可见标签或预发行及本次提交，供后续逐仓比对。首轮只抽查每个项目最近三条公开安全公告，未列出公告不表示不存在风险。仓库内容不授予执行或部署权限。
 
 | 项目与提交 | 正式版 | 其他标签 | 本轮决定 |

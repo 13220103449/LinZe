@@ -5,13 +5,14 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 
 from linze.hub import Router
 from linze.memory import Ledger
 from linze.provider import endpoint
-from linze.runtime import Runtime
+from linze.runtime import Runtime, run
 from linze.server import make_server
 
 
@@ -94,6 +95,27 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert not errors,errors
             p.close()
         assert len(Fixture.calls)==6,Fixture.calls
+        rt.manage_bot("private", name="验收校对", duty="核对标题")
+        bot = next(b for b in rt.state("private")["bots"] if b["name"] == "验收校对")
+
+        def run_then_change(goal, *args, **kwargs):
+            result = run(goal, *args, **kwargs)
+            if goal == "撤销检查":
+                rt.manage_bot("private", **dict(bot, duty="核对人名"))
+            return result
+
+        p = browser.new_page(viewport={"width":1440,"height":844})
+        p.goto(url)
+        with patch("linze.runtime.run", side_effect=run_then_change):
+            p.fill("#goal", "@验收校对 撤销检查")
+            p.click("#send")
+            p.locator("#feed article").filter(has_text="请核对后重新派单").wait_for()
+        p.locator("#bots button[data-bot^=bot_]").filter(has_text="验收校对").click()
+        card = p.locator("#botView article").filter(has_text="撤销检查")
+        card.get_by_text("已暂停", exact=False).wait_for()
+        assert "已验收" not in card.inner_text()
+        assert "本周完成两项校对" not in card.inner_text()
+        p.close()
     finally:
         rt.stop.set()
         browser.close()

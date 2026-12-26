@@ -13,6 +13,7 @@ HELP = ("可以创建林泽内部的文字助手。比如「创建 Bot 周报，
         "助手只能处理交给它的文字，不能自行访问文件、设备或对外发送。")
 KIND = r"(?:bot|agent|智能体|机器人|助手)"
 EXTERNAL = r"telegram|discord|微信|钉钉|飞书|slack|whatsapp|外部平台|qq机器人"
+STALE_ASSIGNMENT = "助手已暂停或设置发生变化。请核对后重新派单。"
 
 
 def init(db):
@@ -145,6 +146,13 @@ def load(c, job, scope):
     return request, None
 
 
+def assignment_current(c, scope, request):
+    return c.execute(
+        "SELECT 1 FROM custom_bots WHERE scope=? AND id=? AND revision=? AND enabled=1",
+        (scope, request["id"], request["revision"]),
+    ).fetchone() is not None
+
+
 def manage(c, scope, request):
     op = request["op"]
     if op == "help":
@@ -152,7 +160,7 @@ def manage(c, scope, request):
     if op == "external":
         return "这里可以创建林泽内部助手，尚未接入第三方平台的机器人部署。"
     if op == "stale":
-        return "助手已暂停或设置发生变化。请核对后重新派单。"
+        return STALE_ASSIGNMENT
     if op == "unknown":
         return "当前分区没有这个助手。请在「我的 Bot」核对名称。"
     if op == "ambiguous":

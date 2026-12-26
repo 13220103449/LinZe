@@ -2,6 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from linze.memory import Ledger
 from linze.mobile import Devices
@@ -112,6 +113,44 @@ class Team(unittest.TestCase):
         self.assertEqual(result["answer"],"有标题")
         self.assertEqual(len(result["usage"]["calls"]),4)
         self.assertIn("Team A",self.ask("团队进度")["answer"])
+
+    def test_pause_during_draft_stops_review_and_discards_result(self):
+        self.rt.manage_bot("private", name="校对", duty="检查错字")
+        row, = self.bots()
+
+        def model(system, data):
+            self.calls.append(data)
+            self.rt.manage_bot("private", **dict(row, enabled=False))
+            return {"answer": "过期草稿"}
+
+        self.rt.model = model
+        result = self.ask("@校对 检查标题")
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(result["status"], "paused")
+        self.assertTrue(result["assignment_stale"])
+        self.assertIn("重新派单", result["answer"])
+        self.assertNotIn("过期草稿", str(result))
+
+    def test_changed_assignment_cannot_publish_after_review(self):
+        from linze.runtime import run
+
+        self.rt.manage_bot("private", name="校对", duty="检查错字")
+        row, = self.bots()
+
+        def run_then_change(*args, **kwargs):
+            result = run(*args, **kwargs)
+            self.rt.manage_bot("private", **dict(row, duty="只校对人名"))
+            return result
+
+        with patch("linze.runtime.run", side_effect=run_then_change):
+            result = self.ask("@校对 检查标题")
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(result["status"], "paused")
+        self.assertTrue(result["assignment_stale"])
+        self.assertNotIn("合成分析", str(result))
+        result = self.ask("@校对 检查人名")
+        self.assertEqual(result["status"], "completed")
+        self.assertIn("只校对人名", str(self.calls[-2][1]))
 
     def test_cancel_creation(self):
         self.rt.web_submit("private", "创建 Bot 作家，负责写作")
