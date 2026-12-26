@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     browser=pw.chromium.launch(executable_path=os.getenv("LINZE_CHROMIUM") or None)
     try:
         for width in (320,390,1440):
-            p=browser.new_page(viewport=dict(width=width,height=844))
+            p=browser.new_page(has_touch=width<800,viewport=dict(width=width,height=844))
             p.set_default_timeout(4000)
             errors=[]
             p.on("pageerror",lambda e:errors.append(str(e)))
@@ -65,6 +65,39 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
             assert "北门见面" in p.evaluate("window.copiedAnswer")
             p.get_by_text("回到最新",exact=True).click()
             p.locator("#msg"+ident).wait_for(state="detached")
+            if width==390:p.evaluate("document.documentElement.classList.add('dark')")
+            # Switch scope after headers but before the old locate body is delivered.
+            p.evaluate("""()=>{
+                const request=window.fetch
+                window.fetch=async(...args)=>{
+                    const response=await request(...args)
+                    if(args[0]==='/v1/locate'){
+                        const json=response.json.bind(response)
+                        response.json=async()=>{
+                            const data=await json()
+                            await new Promise(resolve=>{window.releaseLocate=resolve;document.body.dataset.pending='yes'})
+                            if(window.innerWidth===320)throw new SyntaxError("truncated")
+                            return data
+                        }
+                    }
+                    return response
+                }
+            }""")
+            p.keyboard.press("Control+k")
+            p.fill("#jumpQuery","北门见面")
+            p.press("#jumpQuery","Enter")
+            hit=p.locator("#briefBody article button").first
+            hit.tap() if width<800 else hit.click()
+            p.wait_for_selector("body[data-pending]")
+            p.select_option("#scope","web")
+            p.evaluate("async()=>{releaseLocate();await new Promise(r=>setTimeout(r,0));await refresh()}")
+            assert p.locator("#msg"+ident).count()==0
+            assert p.evaluate("archive.length===0")
+            assert not p.inner_text("#tip"),p.inner_text("#tip")
+            p.select_option("#scope","private")
+            p.wait_for_selector('#chatSelect option[value="'+chat+'"]',state="attached")
+            p.select_option("#chatSelect",value=chat)
+            p.locator("#chatSelect option:checked").filter(has_text="周末展览").wait_for(state="attached")
             p.evaluate("""()=>{window.SpeechRecognition=class{start(){window.dictation=this} abort(){}}}""")
             p.fill("#goal","北门集合")
             p.locator("#goal").evaluate("n=>n.setSelectionRange(2,2)")

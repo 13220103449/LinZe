@@ -364,7 +364,7 @@ async function api(action,data={}){
  if(token)headers.Authorization='Bearer '+token
  let r
  try{r=await fetch('/v1/'+action,{method:'POST',redirect:'error',headers,body:JSON.stringify({...data,scope:$('scope').value})})}
- catch{throw Object.assign(new TypeError('未收到服务响应，请核对连接和操作结果。'),{network:true})}
+ catch{if(old!==epoch)throw Error('已切换分区');throw Object.assign(new TypeError('未收到服务响应，请核对连接和操作结果。'),{network:true})}
  if(old!==epoch)throw Error('已切换分区')
  if(r.status===401||r.status===403){
   const message=r.status===401?'登录失效（401），请重新登录管理页。':'管理访问被拒绝（403）。服务可能已重启。请刷新并重新登录，使用终端链接时请从最新完整链接进入。'
@@ -373,12 +373,12 @@ async function api(action,data={}){
  }
  if(!r.ok)throw Error('管理接口返回 HTTP '+r.status+'，请核对操作结果。')
  let x
- try{x=await r.json()}catch{throw Error('未收到有效数据，可能返回了登录页。请重新登录并核对操作结果。')}
+ try{x=await r.json()}catch{if(old!==epoch)throw Error('已切换分区');throw Error('未收到有效数据，可能返回了登录页。请重新登录并核对操作结果。')}
+ if(old!==epoch)throw Error('已切换分区')
  if(action==='models'&&x?.error){
   const reasons={ModuleNotFoundError:'服务端缺少 cryptography 加密组件，请在运行林泽的 Python 环境中安装。',ImportError:'服务端无法加载 cryptography 加密组件。',PermissionError:'服务端无法写入模型密钥文件，请检查数据目录权限。',OperationalError:'无法写入模型数据库，请检查磁盘空间和写入权限。',RuntimeError:'模型库已锁定，请核对原密钥文件和加密组件。不要删除原密钥。',ValueError:'请检查厂商是否重名、API 地址是否为 HTTPS、密钥格式及模型名称。'}
   throw Error(reasons[x.error]||'模型配置操作未完成，请核对厂商和服务端存储。')
  }
- if(old!==epoch) throw Error('已切换分区')
  if(x?.error)throw Error(({remember:'无法保存，请检查名称、内容或同名记忆的版本。',work:'请检查工作现场是否启用，以及网址是否在白名单中。','plugin-preview':'文件解析失败，请确认格式及内容。',focus:'请填写目标，使用自动分析还需先启用模型。',register:'请填写短语与方法，检查是否与已有技能冲突。','project-save':'请检查项目名称、下一步和时间。'})[action]||'请检查权限、输入内容或服务启动选项。')
  return x
 }

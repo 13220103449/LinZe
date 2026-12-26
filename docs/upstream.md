@@ -1,5 +1,19 @@
 # 上游检查记录
 
+## 2026-12-26 第二轮 · 默认分支均为 main
+
+| 仓库 | 已核对范围 | 正式版与预发行、标签 | 决定 |
+| --- | --- | --- | --- |
+| OpenClaw | [27 条](https://github.com/openclaw/openclaw/compare/f9cef3592e2895c40fb424f7dbad741107014e04...19e05eb3a4fde0270ff390570d50eafa6abc2428) | v2026.12.21、v2026.12.24-beta.1 | 延后长会话保存并发设计，现有历史按页读取。 |
+| Hermes | [30 条](https://github.com/NousResearch/hermes-agent/compare/c36f9ca47c75c64834ac01e21df42609f42c6b3f...b0e6904a8d70ba3f4d2bb716ea09ab720d3ceade) | v1.1.1、canary.20261225T064627Z-v1.1.1 | 借鉴[前台会话归属](https://github.com/NousResearch/hermes-agent/commit/877d5cb372fc96264ed99252df1dfc2eda907b65)，独立修复旧分区网络及解码错误污染当前会话。 |
+| OpenMausBot | [306 条](https://github.com/milind-soni/OpenMausBot/compare/091145dc483def13b2cdf50e6ad4716c596f2760...0016b379b1494f96bce9a792c53a3508fedf8120) | v0.1.219，SDK 预发行 mausbot-sdk-v0.2.0-rc.3 | SDK 入口增加 Retry-After 等处理。保留 NOTICE 指定子集，先验证重试幂等与预算。 |
+| AirGlide | [1 条](https://github.com/castor639/airglide/compare/6f4d35b336a0e71707e3e335dca7c6b1edd54aac...bcf369ae420cce96260c71ec3f9ee6dd64bc7592) | v0.2.3、windows-v0.1.1，未见预发行 | 仅 README 更新，跳过。 |
+
+四仓根许可文件与上述起点哈希一致。按更新时间倒序查询公开公告，OpenClaw 和 Hermes 可见最新分别为 11 月 19 日和 12 月 16 日，另两仓为空。仅核对近期公开记录，未覆盖全部旧公告与历史标签，保留此前完整基线。没有导入上游代码或新增依赖。
+
+本次适用于 main 的 linze 网页，基于 c513d84 延续开发。v3.10.0 标签指向 v2 分支的 muse 客户端，不能假定此修复已覆盖它。
+
+
 ## 2026-12-26 增量复查
 
 以下是本轮已核对的默认分支范围。由于公开安全公告覆盖尚未补全，这些终点只记录已检查范围，暂不提升为完整检查点。
