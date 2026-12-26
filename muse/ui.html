@@ -2787,6 +2787,7 @@ function openSettingsModal(tab='general'){
         <button data-st="nodes" class="${tab==='nodes'?'active':''}">🌐 节点 CDN</button>
         <button data-st="mcp" class="${tab==='mcp'?'active':''}">🔌 MCP 工具</button>
         <button data-st="harness2" class="${tab==='harness2'?'active':''}">🧬 Harness² 递归</button>
+        <button data-st="approval" class="${tab==='approval'?'active':''}">🛡️ 自主审批</button>
         <button data-st="handover" class="${tab==='handover'?'active':''}">🔄 交接与导入</button>
         <button data-st="about" class="${tab==='about'?'active':''}">ℹ️ 关于与手机端</button>
       </div>
@@ -3557,6 +3558,55 @@ function openSettingsModal(tab='general'){
           if (!confirm('确认从经验库删除此条目？')) return;
           await api('/api/harness2/delete', { domain: b.dataset.h2Dm, entry_id: b.dataset.h2Del });
           show('harness2');
+        });
+      } else if (t === 'approval'){
+        const ap = await api('/api/approval');
+        if (stale()) return;
+        const mode = ap.mode || 'strict';
+        const modes = ap.modes || [
+          { id:'strict', label:'严格模式（全部敏感操作均需确认）' },
+          { id:'smart', label:'智能自主（低风险自动放行并留痕，高危仍需确认）' },
+          { id:'full_auto', label:'全权托管（除硬红线外自动放行）' },
+        ];
+        const rules = ap.always_allow || [];
+        const logs = ap.logs || [];
+        const modeBtns = modes.map(m => `
+          <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;margin-top:6px;border:1px solid ${m.id===mode?'var(--accent)':'var(--line-strong)'};border-radius:10px;cursor:pointer;background:${m.id===mode?'rgba(37,99,235,.08)':'var(--panel)'}">
+            <input type="radio" name="apMode" value="${esc(m.id)}" ${m.id===mode?'checked':''}>
+            <span style="font-size:13px">${esc(m.label)}</span>
+          </label>`).join('');
+        const ruleRows = rules.length ? rules.map(rl => `
+          <div class="mem-row" style="align-items:center">
+            <div class="mc" style="flex:1;min-width:0">
+              <b>${esc(rl.summary || rl.key)}</b>
+              <div class="hint" style="margin-top:2px;word-break:break-all"><code>${esc(rl.key)}</code> · ${esc(rl.created_at || '')}</div>
+            </div>
+            <button class="btn" data-aa-rev="${esc(rl.key)}" style="padding:4px 10px;font-size:12px;color:#b91c1c;flex-shrink:0">撤销</button>
+          </div>`).join('') : '<div class="hint">当前没有记住任何「始终允许」规则。在聊天审批卡片点击「始终允许」后，会集中显示在这里供你随时撤销（硬红线操作永远无法加入）。</div>';
+        const logRows = logs.length ? logs.slice(0, 20).map(lg => `
+          <div class="hint" style="padding:6px 0;border-bottom:1px solid var(--line)">
+            <b>${esc(lg.tool || '')}</b> · ${esc(lg.at || '')} · <span class="badge">${esc(lg.risk || '')}</span><br>
+            ${esc(lg.summary || '')}（原因：${esc(lg.reason || '')}）
+          </div>`).join('') : '<div class="hint">暂无自主放行留痕记录。</div>';
+        pane.innerHTML = `<div class="set-card"><h4>自主审批策略</h4>
+          ${modeBtns}
+          <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
+            <button class="btn primary" id="apSaveBtn">保存策略</button>
+            <span class="hint" id="apMsg"></span>
+          </div>
+        </div>
+        <div class="set-card"><h4>始终允许规则（${rules.length} / 200）</h4>${ruleRows}</div>
+        <div class="set-card"><h4>最近自主放行记录（${logs.length}）</h4>${logRows}</div>`;
+        $('#apSaveBtn').onclick = async () => {
+          const sel = pane.querySelector('input[name="apMode"]:checked')?.value || 'strict';
+          const r = await api('/api/approval/set', { mode: sel });
+          $('#apMsg').textContent = r.ok ? `已切换：${r.label || sel}` : (r.error || '保存失败');
+        };
+        pane.querySelectorAll('[data-aa-rev]').forEach(b => b.onclick = async () => {
+          const key = b.dataset.aaRev;
+          if (!confirm(`确认撤销始终允许规则：\n${key}？`)) return;
+          await api('/api/approval/always_allow/revoke', { key });
+          show('approval');
         });
       } else {
         pane.innerHTML = `<div class="set-card"><h4>版本与检测更新</h4>
