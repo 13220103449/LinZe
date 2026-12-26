@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.10.0-2563EB?style=for-the-badge" alt="Release v3.10.0"/></a>
+  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.11.0-2563EB?style=for-the-badge" alt="Release v3.11.0"/></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B%20零第三方依赖-10B981?style=for-the-badge&logo=python&logoColor=white" alt="Python Zero Deps"/>
   <img src="https://img.shields.io/badge/Android-纯原生%2089KB%20零%20WebView-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Native Android"/>
-  <img src="https://img.shields.io/badge/Tests-107%2F107%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
+  <img src="https://img.shields.io/badge/Tests-111%2F111%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
 </p>
 
 <p align="center">
@@ -135,7 +135,7 @@ python3 -m muse serve --port 8765
 
 | 端 | 获取方式 | 说明 |
 | :--- | :--- | :--- |
-| **Android（推荐）** | [下载 `linze-native-v3.10.0.apk`](https://github.com/13220103449/LinZe/releases/latest) | **纯原生 Java（零 WebView，89 KB）**，正式签名，支持原生 `clarify` 拍板卡片、MCP 工具服务管理、「始终允许」审批规则与任务 Steer 补充指令 |
+| **Android（推荐）** | [下载 `linze-native-v3.11.0.apk`](https://github.com/13220103449/LinZe/releases/latest) | **纯原生 Java（零 WebView，89 KB）**，正式签名，支持 Harness² 递归优化抽屉、原生 `clarify` 拍板卡片、MCP 工具服务管理与「始终允许」审批规则 |
 | **网页端** | 浏览器直开主机地址或你的 Tunnel 域名 | 自适应手机与桌面，无需安装 |
 | **Windows** | 查看 `windows/` 目录或对应 Release | 基于 Edge/Chrome 的轻量桌面网页应用启动器（非独立原生 Win32 GUI） |
 | **终端 CLI** | `python3 -m muse chat` | 纯命令行交互 |
@@ -145,14 +145,14 @@ python3 -m muse serve --port 8765
 ```bash
 cd android-native
 ./build_release.sh
-# 产物：android-native/dist/linze-native-v3.10.0.apk
+# 产物：android-native/dist/linze-native-v3.11.0.apk
 ```
 
 ### 4. 运行测试
 
 ```bash
 python3 -W ignore -m unittest discover -s tests -t .
-# 当前状态：107/107 全部通过（默认 TMPDIR 与 TMPDIR=/tmp 双环境均通过）
+# 当前状态：111/111 全部通过（默认 TMPDIR 与 TMPDIR=/tmp 双环境均通过）
 ```
 
 ---
@@ -180,6 +180,7 @@ LinZe/
 │   ├── search.py         # 中文 U+200B 分词 SQLite FTS5 全文搜索（源自 OpenMausBot）
 │   ├── mcp_client.py     # 零依赖 MCP 客户端（stdio + Streamable HTTP/SSE）
 │   ├── clarify.py        # 结构化 clarify 提问拍板卡片后端（源自 Hermes）
+│   ├── harness2.py       # 递归优化引擎（移植自 Google Research Harness²，Apache-2.0）
 │   └── ui.html           # 响应式网页前端
 ├── android-native/       # 100% 纯原生安卓客户端（零 WebView）
 │   └── src/com/muse/agent/
@@ -190,7 +191,7 @@ LinZe/
 │       ├── Sheet.java          # 现代圆角底部抽屉组件
 │       └── OrbView.java        # 硬件加速动态光球
 ├── windows/              # Windows 桌面客户端
-├── tests/                # 107 项单元测试（含 MCP/clarify/审批/交接/安全拦截）
+├── tests/                # 111 项单元测试（含 Harness²/MCP/clarify/审批/交接/安全）
 └── docs/                 # Banner 与真机截图资源
 ```
 
@@ -200,6 +201,7 @@ LinZe/
 
 | 版本 | 核心更新 |
 | :--- | :--- |
+| **`v3.11.0`** | **集成 Google Research [Harness²](https://github.com/google-research/harness2) 递归优化引擎（`muse/harness2.py`，Apache-2.0 架构移植，零第三方依赖）**：① 组件树建模（`persona.md` / `guardrails.md` / `tool_guidance.md` / `skills/` / `scripts/` / `sub_agents/`），支持路径越界拦截、密钥与泄漏检测、Python 语法编译校验与技能 `autotrigger()`；② 任务级 **Propose–Probe–Compose** 递归（同时支持 `parallel` 并行探索与 `sequential` 串行精修，`k=1..3`），严格核算 **`R=4k / P=3k` 预算账本**并执行确定性匿名盲选；③ 分领域持久化 **Experience Library**（`INDEX.md` + 完整组件树 + `EXPERIENCE.md` 证据门禁），支持**一键备份并同步至林泽线上 `skills/` 与 `evolve.lessons`**；④ 注册对话工具 `run_harness2`、REST `/api/harness2*`、Web「🧬 Harness² 递归」设置页与安卓纯原生「Harness² 递归优化」抽屉 |
 | **`v3.10.0`** | **新增 MCP 工具协议接入 + 结构化 `clarify` 提问卡片（零第三方依赖）**：① `muse/mcp_client.py` 支持本地 `stdio` 与远程 Streamable HTTP（含 SSE 解析与 `Mcp-Session-Id`），动态注册 `mcp__<server>__<tool>` 进 `Toolbox`，密钥/URL 全脱敏且默认走审批门禁（可通过 `always_allow` 记忆）；Web 新增「🔌 MCP 工具」设置页、安卓新增「MCP 工具服务」抽屉；② `muse/clarify.py` 参考 Hermes `clarify_tool.py` 实现 1–5 题单选/多选/开放输入卡片（推荐项自动置顶并剥离展示后缀），Web 与安卓纯原生均渲染内联可点击卡片，提交后林泽自动延续任务（SSE 实时推送） |
 | **`v3.9.0`** | **通读三大上游源码深度移植（零第三方依赖）**：① **工具调用修复与参数矫正** `muse/tool_repair.py`（Hermes `arg_coercion.py` + OpenClaw `tool-call-repair/`），兼容尾逗号/代码块/字符串数字布尔数组/纯文本 `[tool:...]` 与 `<function=...>` 恢复；② **模型健康隔离与 `Retry-After` 退避**（Hermes `auxiliary_health.py` + `auxiliary_rate_limit_backoff.py` + OpenClaw `retry`），瞬态错误隔离 60s、鉴权失效隔离 30m 并自动绕行健康备用模型；③ **多 Bot 群聊防循环守卫 `BotLoopGuard`**（Hermes `bot_loop_guard.py`），限流/去重/跳数封顶/鉴权熔断；④ **中文 FTS5 全文检索** `muse/search.py`（OpenMausBot `cjk-search.ts`），U+200B 字边界 + 停用词清洗 + 二元词组排序，实测直搜「星巴克」命中真实记录；⑤ **敏感 URL 与密钥脱敏** `muse/redact.py`（OpenClaw `redact-sensitive-url.ts`）；⑥ **有界可撤销「始终允许」规则**（OpenMausBot `always-allow.ts`，上限 200 条、硬红线永不放行），Web 与安卓双端上线；⑦ **上下文预算仪表 `/api/context/budget` + 确定性摘要兜底**（OpenMausBot `context-budget.ts` + `compaction-summary.ts`）；⑧ **活跃提醒防重预览 + 安全 SQLite 整理 `/api/storage/maintain`**（Hermes `session_retention.py`） |
 | **`v3.8.0`** | **参考三大上游仓库（OpenMausBot `v0.1.217` / Hermes Agent `v1.1.1` / OpenClaw `v2026.12.20`）迭代升级**：结构化 `LLMError.code` 错误码分类与中文恢复引导；`client_msg_id` 消息幂等去重（弱网重发不重复扣费）；SQLite 性能索引 + `Store.close()` 句柄释放；技能目录 `(name, mtime_ns, size)` 缓存与 `load_skill` 单次落盘计数；压缩归档 180s 冷却防抖；后台任务 **Steer 补充指令**与 `needs_review` 重试；主动机会提示 `/api/opportunities` 与限流日志 `_log_once`；拆分 `muse/routes_content.py`（`server.py` 再瘦身 **207 行**至 1,220 行）；Web 端新增后台任务弹窗、一键压缩归档、引用段落间距与粘贴 URL 自动转 Markdown 链接；安卓纯原生 `v3.8.0`（81 KB）同步上线幂等、错误引导、`待审批`/`待质检`徽章与排队任务 Steer 补充指令 |
