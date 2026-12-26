@@ -375,11 +375,12 @@ kbd{font:12px system-ui;border:1px solid var(--line);border-radius:6px;padding:2
     const last=trail.at(-1),review=trail.reverse().find(e=>e.stage==='reviewed')
     const brief=task?.brief||trail.find(e=>e.brief)?.brief
     const active=job.status==='working'&&last?.stage!=='reviewed'
-    const status=job.status==='planned'?'仅预演':
+    const status=result.assignment_stale?'已暂停':job.status==='planned'?'仅预演':
      task?.status==='accepted'||review?.ok&&!active?'已验收':
      active?'处理中':({failed:'失败',cancelled:'已取消',paused:'已暂停',interrupted:'已中断',held:'已暂缓'})[job.status]||
      (task?.status==='needs_review'||review?'待复核':'已分配')
-    items.push({id,job,brief,status,active,answer:task?.answer||review?.draft,reason:review?.reason})
+    items.push({id,job,brief,status,active,answer:result.assignment_stale?null:task?.answer||review?.draft,
+     reason:result.assignment_stale?result.answer:review?.reason})
    }
   }
   return items

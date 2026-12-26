@@ -351,6 +351,8 @@ class Runtime:
                     != "working"
                 ):
                     raise InterruptedError()
+                if specialist and not bots.assignment_current(c,scope,command):
+                    raise Pause(bots.STALE_ASSIGNMENT)
 
         meter.check = check
 
@@ -626,6 +628,9 @@ class Runtime:
         result["usage"] = dict(meter.summary(),auto_eco=downgraded,estimated_saved=saved)
         with self.db.db() as c:
             c.execute("BEGIN IMMEDIATE")
+            if specialist and not bots.assignment_current(c,scope,command):
+                result = dict(status="paused", answer=bots.STALE_ASSIGNMENT,
+                              assignment_stale=True, usage=result["usage"])
             if command and not specialist and result["status"]=="recalled" and not receipt:
                 if not c.execute("SELECT 1 FROM jobs WHERE id=? AND status='working'", (ident,)).fetchone():
                     return True
