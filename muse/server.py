@@ -394,11 +394,29 @@ def make_handler(agent, cfg):
                             if txt.startswith("---"):
                                 parts = txt.split("---", 2)
                                 if len(parts) == 3:
-                                    for ln in parts[1].splitlines():
+                                    fm_lines = parts[1].splitlines()
+                                    i = 0
+                                    while i < len(fm_lines):
+                                        ln = fm_lines[i]
                                         if ln.startswith("title:"):
-                                            title = ln.split(":", 1)[1].strip()
+                                            title = ln.split(":", 1)[1].strip().strip('"\'')
                                         elif ln.startswith("description:"):
-                                            desc = ln.split(":", 1)[1].strip()
+                                            val = ln.split(":", 1)[1].strip()
+                                            if val in (">", "|", ">-", "|-", ""):
+                                                collected = []
+                                                j = i + 1
+                                                while j < len(fm_lines) and (fm_lines[j].startswith((" ", "\t")) or not fm_lines[j].strip()):
+                                                    s = fm_lines[j].strip()
+                                                    if s:
+                                                        collected.append(s)
+                                                    j += 1
+                                                desc = " ".join(collected)
+                                                i = j - 1
+                                            else:
+                                                desc = val.strip('"\'')
+                                        i += 1
+                                    if len(desc) > 200:
+                                        desc = desc[:197] + "..."
                                     body = parts[2].strip()
                             items.append({"slug": d.name, "title": title, "description": desc, "content": body})
                 return self._send(200, {"skills": items})
