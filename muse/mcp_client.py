@@ -447,3 +447,31 @@ def sync_mcp_tools(toolbox, store) -> int:
             ))
             count += 1
     return count
+
+
+def search_registered_mcp_tools(toolbox, query: str, limit: int = 8) -> list[dict]:
+    """Search enabled `mcp__*` tools registered on `toolbox` for progressive disclosure."""
+    q = (query or "").strip().lower()
+    tokens = [tok for tok in re.split(r"[\s,，、/]+", q) if tok]
+    scored: list[tuple[int, dict]] = []
+    for name, tool in toolbox.tools.items():
+        if not name.startswith(MCP_TOOL_PREFIX) or not tool.enabled:
+            continue
+        hay = f"{name} {tool.description}".lower()
+        score = 0
+        if not tokens:
+            score = 1
+        else:
+            for tok in tokens:
+                if tok in name.lower():
+                    score += 3
+                elif tok in hay:
+                    score += 1
+        if score > 0:
+            scored.append((score, {
+                "name": name,
+                "description": tool.description[:220],
+                "parameters": tool.parameters,
+            }))
+    scored.sort(key=lambda x: (-x[0], x[1]["name"]))
+    return [item for _, item in scored[: max(1, min(20, int(limit or 8)))]]

@@ -215,12 +215,15 @@ def make_handler(agent, cfg):
 
         def _state(self, after: int = 0, cid: int | None = None) -> dict:
             from .clarify import list_pending_clarifications
+            from .display_sanitize import sanitize_message_for_display
+            raw_msgs = store.messages_after(after, cid) if after else store.recent_messages(120, conversation_id=cid)
             return {
-                "messages": store.messages_after(after, cid) if after else store.recent_messages(120, conversation_id=cid),
+                "messages": [sanitize_message_for_display(m) for m in raw_msgs],
                 "pending": store.list_pending(),
                 "clarifications": list_pending_clarifications(store, cid),
                 "bots": store.list_bots(),
                 "conversations": store.list_conversations(),
+                "conversation_mode": store.get_conversation_mode(cid or 1),
             }
 
         # -------------------------------------------------------- GET
@@ -276,11 +279,11 @@ def make_handler(agent, cfg):
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.12.0"})
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.13.0"})
             if path == "/api/version":
                 import time as _t
                 import urllib.request as _ur
-                cur = "3.12.0"
+                cur = "3.13.0"
                 now_ts = _t.time()
                 cache = getattr(make_handler, "_ver_cache", None)
                 force = "force" in q
@@ -643,12 +646,17 @@ def make_handler(agent, cfg):
                         return self._send(403 if "已存在" in res.get("error", "") else 400, res)
                     sid = create_session(store, res["username"])
                     return self._send(200, res, extra_headers=[self._session_cookie_header(sid)])
+                if path == "/api/chat/preempt":
+                    cid_req = int(body.get("conversation_id") or body.get("cid") or 1)
+                    return self._send(200, agent.preempt.preempt(cid_req))
                 if path == "/api/chat":
                     text = (body.get("text") or "").strip()
                     if not text:
                         return self._send(400, {"error": "空消息", "error_code": "EMPTY_MESSAGE"})
                     cid_req = int(body.get("conversation_id") or 1)
                     cmid = str(body.get("client_msg_id") or "").strip()[:120]
+                    req_mode = body.get("mode")
+                    req_preempt = bool(body.get("preempt", False))
                     cmd = agent.handle_command(text, conversation_id=cid_req)
                     if cmd is not None:
                         return self._send(200, {"command": True, "reply": cmd})
@@ -658,7 +666,8 @@ def make_handler(agent, cfg):
                         if cmid:
                             existing = store.find_message_by_client_id(cmid)
                             if existing:
-                                return self._send(200, agent.chat(text, conversation_id=cid_req, client_msg_id=cmid))
+                                return self._send(200, agent.chat(text, conversation_id=cid_req, client_msg_id=cmid,
+                                                                  mode=req_mode, preempt=req_preempt))
                         lr = local_reply(text, store, cfg)
                         if lr is not None:
                             uid = store.add_message("user", text, conversation_id=cid_req, client_msg_id=cmid)
@@ -669,10 +678,18 @@ def make_handler(agent, cfg):
                     if not (llm_ready(cfg) or getattr(agent, "_force_ready", False)):
                         return self._send(200, {"error": "还没配置模型：编辑 config.json 里的 llm.base_url / api_key / model 后重启。",
                                                 "error_code": "LLM_UNCONFIGURED"})
-                    return self._send(200, agent.chat(text, conversation_id=cid_req, client_msg_id=cmid))
+                    return self._send(200, agent.chat(text, conversation_id=cid_req, client_msg_id=cmid,
+                                                      mode=req_mode, preempt=req_preempt))
                 if path == "/api/conversations/add":
-                    cid = store.add_conversation(str(body.get("title") or "新会话"))
+                    cid = store.add_conversation(str(body.get("title") or "新会话"),
+                                                 mode=str(body.get("mode") or "normal"))
                     return self._send(200, {"ok": True, "id": cid, "conversations": store.list_conversations()})
+                if path == "/api/conversations/mode":
+                    cid_req = int(body.get("id") or body.get("conversation_id") or 1)
+                    eff_m = "lightweight" if str(body.get("mode") or "").lower() == "lightweight" else "normal"
+                    ok = store.set_conversation_mode(cid_req, eff_m)
+                    return self._send(200, {"ok": ok, "conversation_id": cid_req, "mode": eff_m,
+                                            "conversations": store.list_conversations()})
                 if path == "/api/conversations/rename":
                     ok = store.rename_conversation(int(body["id"]), str(body["title"]))
                     return self._send(200, {"ok": ok, "conversations": store.list_conversations()})

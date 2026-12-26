@@ -56,7 +56,22 @@ def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, di
         return 200, {"ok": True, "clarifications": list_pending_clarifications(store, cid or None)}
     if path == "/api/mcp/servers":
         from .mcp_client import public_servers
-        return 200, {"ok": True, "servers": public_servers(store)}
+        routing_cfg = cfg.get("routing") or {}
+        mcp_override = store.get_setting("routing_overrides", {}) or {}
+        return 200, {
+            "ok": True,
+            "servers": public_servers(store),
+            "mcp_lazy": bool(mcp_override.get("mcp_lazy", routing_cfg.get("mcp_lazy", False))),
+            "mcp_direct_limit": int(mcp_override.get("mcp_direct_limit", routing_cfg.get("mcp_direct_limit", 12))),
+        }
+    if path == "/api/hooks":
+        from .hooks import HOOK_EVENTS, get_hooks
+        return 200, {"ok": True, "events": list(HOOK_EVENTS), "hooks": get_hooks(store)}
+    if path == "/api/conversations/export":
+        from .hooks import export_conversation_markdown
+        cid = _qint(q, "cid", _qint(q, "conversation_id", 1))
+        md = export_conversation_markdown(store, cid, bot_name=str(cfg.get("bot_name") or "林泽"))
+        return 200, {"ok": True, "conversation_id": cid, "markdown": md}
     return None
 
 
@@ -279,4 +294,23 @@ def handle_ops_post(path: str, body: dict, cfg: dict, store, agent) -> tuple[int
         from .mcp_client import refresh_server
         res = refresh_server(store, str(body.get("id") or ""), toolbox=agent.tools)
         return (200 if res.get("ok") else 502), res
+    if path == "/api/mcp/routing":
+        cur = store.get_setting("routing_overrides", {}) or {}
+        if "mcp_lazy" in body:
+            cur["mcp_lazy"] = bool(body["mcp_lazy"])
+        if "mcp_direct_limit" in body:
+            cur["mcp_direct_limit"] = max(0, min(200, int(body["mcp_direct_limit"])))
+        store.set_setting("routing_overrides", cur)
+        return 200, {"ok": True, **cur}
+    if path == "/api/hooks/save":
+        from .hooks import save_hooks
+        res = save_hooks(store, body.get("hooks") if isinstance(body.get("hooks"), dict) else {})
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/hooks/test":
+        from .hooks import run_hooks
+        ev = str(body.get("event") or "Stop")
+        cid = int(body.get("conversation_id") or 1)
+        res = run_hooks(store, ev, {"test": True}, conversation_id=cid,
+                        workspace=agent.tools.workspace, persist_notices=bool(body.get("persist", False)))
+        return 200, {"ok": True, **res}
     return None

@@ -41,8 +41,14 @@ TOOL_GROUPS = {
 }
 
 
-def select_tool_names(text: str, available: set[str]) -> set[str]:
-    """Lazy wakeup: only send core + intent-relevant tool schemas to the LLM."""
+def select_tool_names(text: str, available: set[str], *,
+                      mcp_direct_limit: int = 12, mcp_lazy: bool = False) -> set[str]:
+    """Lazy wakeup: only send core + intent-relevant tool schemas to the LLM.
+
+    For MCP external tools: when enabled MCP count exceeds `mcp_direct_limit`
+    (or `mcp_lazy=True`), switch to progressive disclosure via `search_mcp_tools`
+    instead of flooding the prompt with every MCP tool schema.
+    """
     selected = set(CORE_TOOLS) & available
     raw = (text or "").lower()
     # Explicit @bot or task-heavy messages keep full matched groups
@@ -52,8 +58,21 @@ def select_tool_names(text: str, available: set[str]) -> set[str]:
     # If nothing specialized matched and message is very long/complex, unlock life + journal + web
     if len(selected) <= len(CORE_TOOLS) and len(raw) > 80:
         selected |= ({"web_search", "capture_note", "log_life"} & available)
-    # Dynamically include all enabled MCP external tools
-    selected |= {name for name in available if name.startswith("mcp__")}
+    # MCP external tools: direct when compact, progressive disclosure when large/lazy
+    mcp_all = sorted(name for name in available if name.startswith("mcp__"))
+    if mcp_all:
+        if mcp_lazy or len(mcp_all) > max(0, int(mcp_direct_limit)):
+            if "search_mcp_tools" in available:
+                selected.add("search_mcp_tools")
+            if raw:
+                tokens = {tok for tok in re.findall(r"[a-z0-9_]{2,}", raw) if len(tok) >= 2}
+                for mname in mcp_all:
+                    parts = [p for p in mname.lower().split("__") if p and p != "mcp"]
+                    # Auto-activate if user mentions server slug or tool identifier
+                    if any(p in raw or (len(p) >= 3 and p in tokens) for p in parts):
+                        selected.add(mname)
+        else:
+            selected |= set(mcp_all)
     return selected
 
 

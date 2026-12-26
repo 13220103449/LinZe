@@ -194,6 +194,9 @@ class Store:
                 self.db.execute("ALTER TABLE messages ADD COLUMN conversation_id INTEGER DEFAULT 1")
             if "client_msg_id" not in mcols:
                 self.db.execute("ALTER TABLE messages ADD COLUMN client_msg_id TEXT DEFAULT ''")
+            ccols = {r["name"] for r in self._all("PRAGMA table_info(conversations)")}
+            if "mode" not in ccols:
+                self.db.execute("ALTER TABLE conversations ADD COLUMN mode TEXT DEFAULT 'normal'")
             # Performance indexes (prevents full-table scans on long chat/usage histories)
             self.db.executescript("""
                 CREATE INDEX IF NOT EXISTS idx_messages_conv_id ON messages(conversation_id, id);
@@ -256,15 +259,17 @@ class Store:
 
     def add_message(self, role: str, content: str, proactive: bool = False, meta: dict | None = None,
                     conversation_id: int = 1, client_msg_id: str = "") -> int:
+        from .display_sanitize import sanitize_value_for_display
         ts = now_iso()
         cmid = (client_msg_id or "").strip()[:120]
         if cmid:
             existing = self.find_message_by_client_id(cmid)
             if existing:
                 return int(existing["id"])
+        safe_meta = sanitize_value_for_display(meta or {})
         cur = self._exec(
             "INSERT INTO messages(role, content, created_at, proactive, meta, conversation_id, client_msg_id) VALUES (?,?,?,?,?,?,?)",
-            (role, content, ts, int(proactive), json.dumps(meta or {}, ensure_ascii=False), int(conversation_id), cmid),
+            (role, content, ts, int(proactive), json.dumps(safe_meta, ensure_ascii=False), int(conversation_id), cmid),
         )
         self._exec("UPDATE conversations SET updated_at=? WHERE id=?", (ts, int(conversation_id)))
         return cur.lastrowid
@@ -310,9 +315,9 @@ class Store:
     def count_messages_after(self, after_id: int, conversation_id: int | None = None) -> int:
         if conversation_id is not None:
             return self._one(
-                "SELECT COUNT(*) AS n FROM messages WHERE id > ? AND COALESCE(conversation_id,1) = ?",
+                "SELECT COUNT(*) AS n FROM messages WHERE id > ? AND COALESCE(conversation_id,1) = ? AND role != 'hook_notice'",
                 (after_id, int(conversation_id)))["n"]
-        return self._one("SELECT COUNT(*) AS n FROM messages WHERE id > ?", (after_id,))["n"]
+        return self._one("SELECT COUNT(*) AS n FROM messages WHERE id > ? AND role != 'hook_notice'", (after_id,))["n"]
 
     def proactive_count_on(self, day: str) -> int:
         return self._one(
@@ -676,15 +681,30 @@ class Store:
     def list_conversations(self) -> list[dict]:
         rows = self._all("SELECT * FROM conversations ORDER BY (id=1) DESC, updated_at DESC, id DESC")
         for r in rows:
-            last = self._one("SELECT content, role FROM messages WHERE conversation_id=? AND role != 'event' ORDER BY id DESC LIMIT 1", (r["id"],))
+            r["mode"] = str(r.get("mode") or "normal")
+            last = self._one(
+                "SELECT content, role FROM messages WHERE conversation_id=? AND role NOT IN ('event','hook_notice') ORDER BY id DESC LIMIT 1",
+                (r["id"],),
+            )
             r["preview"] = (last["content"][:28] if last else "")
         return rows
 
-    def add_conversation(self, title: str) -> int:
+    def add_conversation(self, title: str, mode: str = "normal") -> int:
         ts = now_iso()
-        cur = self._exec("INSERT INTO conversations(title, created_at, updated_at) VALUES (?,?,?)",
-                         (title.strip() or "新会话", ts, ts))
+        eff_mode = "lightweight" if str(mode or "").strip().lower() == "lightweight" else "normal"
+        cur = self._exec("INSERT INTO conversations(title, mode, created_at, updated_at) VALUES (?,?,?,?)",
+                         (title.strip() or "新会话", eff_mode, ts, ts))
         return cur.lastrowid
+
+    def get_conversation_mode(self, cid: int) -> str:
+        row = self._one("SELECT mode FROM conversations WHERE id=?", (int(cid or 1),))
+        return str((row or {}).get("mode") or "normal")
+
+    def set_conversation_mode(self, cid: int, mode: str) -> bool:
+        eff_mode = "lightweight" if str(mode or "").strip().lower() == "lightweight" else "normal"
+        cur = self._exec("UPDATE conversations SET mode=?, updated_at=? WHERE id=?",
+                         (eff_mode, now_iso(), int(cid or 1)))
+        return cur.rowcount > 0
 
     def rename_conversation(self, cid: int, title: str) -> bool:
         cur = self._exec("UPDATE conversations SET title=?, updated_at=? WHERE id=?",

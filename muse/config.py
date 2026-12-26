@@ -43,10 +43,17 @@ DEFAULTS = {
     "data_dir": str(ROOT / "data"),
     "workspace_dir": str(Path.home() / "MuseWorkspace"),
     "allow_shell": False,
+    "shell": {
+        "env_mode": "scrub",      # off | scrub | strict
+        "env_allowlist": [],
+        "trash_shim": True,       # recoverable rm -> .linze_trash on POSIX
+    },
     "search": {"tavily_api_key": "", "provider": "auto"},
     "routing": {
         "local_zero_token": True,
         "lazy_tools": True,
+        "mcp_direct_limit": 12,   # above this count, MCP tools switch to on-demand search_mcp_tools
+        "mcp_lazy": False,        # force on-demand MCP loading even below limit
         "max_calls_per_day": 0,   # 0 = unlimited
     },
     "tts": {

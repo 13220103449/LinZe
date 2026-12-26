@@ -109,7 +109,34 @@ class Toolbox:
     def schemas(self, allow: set[str] | None = None) -> list[dict]:
         return [t.schema() for t in self.tools.values() if t.enabled and (allow is None or t.name in allow)]
 
-    def execute(self, name: str, args: dict, approved: bool = False) -> dict:
+    def _invoke_tool(self, tool: Tool, name: str, args: dict, *, conversation_id: int = 1) -> tuple[bool, str]:
+        from .hooks import run_hooks
+        pre = run_hooks(
+            self.store, "PreToolUse",
+            {"tool": name, "args": args},
+            conversation_id=conversation_id,
+            workspace=self.workspace,
+            matcher_target=name,
+        )
+        if pre.get("blocked"):
+            return False, f"已被 PreToolUse Hook 阻止：{pre.get('block_reason') or '拒绝执行'}"
+        try:
+            out = str(tool.func(**args))
+            ok = True
+        except TypeError as e:
+            return False, f"参数不对: {e}"
+        except Exception as e:  # noqa: BLE001
+            return False, f"执行失败: {type(e).__name__}: {e}"
+        run_hooks(
+            self.store, "PostToolUse",
+            {"tool": name, "ok": ok, "result_preview": out[:400]},
+            conversation_id=conversation_id,
+            workspace=self.workspace,
+            matcher_target=name,
+        )
+        return ok, out
+
+    def execute(self, name: str, args: dict, approved: bool = False, conversation_id: int = 1) -> dict:
         """Returns {"ok": bool, "result": str, "pending_id": int|None}."""
         tool = self.tools.get(name)
         if not tool or not tool.enabled:
@@ -129,24 +156,17 @@ class Toolbox:
                     except Exception:
                         pass
                 record_auto_approval(self.store, name, summary, risk, reason)
-                try:
-                    out = str(tool.func(**args))
-                    return {"ok": True, "pending_id": None, "auto_approved": True,
-                            "result": f"[自主审批通过·{reason}]{bak_note}\n{out}"}
-                except TypeError as e:
-                    return {"ok": False, "result": f"参数不对: {e}", "pending_id": None}
-                except Exception as e:  # noqa: BLE001
-                    return {"ok": False, "result": f"执行失败: {type(e).__name__}: {e}", "pending_id": None}
+                ok, out = self._invoke_tool(tool, name, args, conversation_id=conversation_id)
+                if not ok:
+                    return {"ok": False, "result": out, "pending_id": None}
+                return {"ok": True, "pending_id": None, "auto_approved": True,
+                        "result": f"[自主审批通过·{reason}]{bak_note}\n{out}"}
             pid = self.store.add_pending(name, args, summary)
             return {"ok": True, "pending_id": pid, "result": (
                 f"[需要授权·{reason}] 已生成授权请求 #{pid}：{summary}。操作还没有执行，"
                 "要等哥在界面上点「允许」才会执行。告诉哥需要他确认，不要说已经完成。")}
-        try:
-            return {"ok": True, "result": str(tool.func(**args)), "pending_id": None}
-        except TypeError as e:
-            return {"ok": False, "result": f"参数不对: {e}", "pending_id": None}
-        except Exception as e:  # noqa: BLE001
-            return {"ok": False, "result": f"执行失败: {type(e).__name__}: {e}", "pending_id": None}
+        ok, out = self._invoke_tool(tool, name, args, conversation_id=conversation_id)
+        return {"ok": ok, "result": out, "pending_id": None}
 
     # --------------------------------------------------------------- paths
     _SECRET_DIR_NAMES = {".ssh", ".gnupg", ".aws", ".kube", ".secret", ".secrets", ".docker"}
@@ -411,15 +431,33 @@ class Toolbox:
 
         # ---- shell (disabled unless allow_shell)
         def run_shell(command: str, timeout: int = 60) -> str:
+            from .shell_env import prepare_shell_env
+            env, _removed = prepare_shell_env(self.cfg, self.workspace)
             r = subprocess.run(command, shell=True, cwd=self.workspace, capture_output=True, text=True,
-                               timeout=min(int(timeout), 300))
+                               timeout=min(int(timeout), 300), env=env)
             out = (r.stdout or "") + (("\n[stderr]\n" + r.stderr) if r.stderr else "")
             return f"退出码 {r.returncode}\n{out[-8000:]}"
 
-        self.add(Tool("run_shell", "在工作区目录执行 shell 命令（根据自主审批策略：只读查询/管道在智能自主模式下自动放行，变更/删除/高危命令需哥授权）。", _obj(
+        self.add(Tool("run_shell", "在工作区目录执行 shell 命令（根据自主审批策略：只读查询/管道在智能自主模式下自动放行，变更/删除/高危命令需哥授权；自动剥离敏感环境变量并启用可恢复回收站 rm）。", _obj(
             {"command": {"type": "string"}, "timeout": {"type": "integer"}}, ["command"]),
             run_shell, sensitive=True, summarize=lambda a: f"执行命令: {a.get('command')}",
             enabled=bool(self.cfg.get("allow_shell"))))
+
+        # ---- progressive MCP tool discovery (loaded on demand when MCP tool count is large)
+        def search_mcp_tools(query: str, limit: int = 8) -> str:
+            from .mcp_client import search_registered_mcp_tools
+            matches = search_registered_mcp_tools(self, query, limit=int(limit or 8))
+            if not matches:
+                return f"未找到与「{query}」匹配的已启用 MCP 工具。"
+            return json.dumps({"ok": True, "matched": matches}, ensure_ascii=False)
+
+        self.add(Tool(
+            "search_mcp_tools",
+            "按关键词检索已启用的外部 MCP 工具，并在下一轮自动加载匹配的工具 schema 供调用。",
+            _obj({"query": {"type": "string", "description": "工具名、服务名或功能关键词"},
+                  "limit": {"type": "integer"}}, ["query"]),
+            search_mcp_tools,
+        ))
 
         # ---- reminders
         def set_reminder(due_at: str, text: str) -> str:

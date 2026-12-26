@@ -135,7 +135,11 @@ class OpenAICompatLLM:
                 "type": "function",
                 "function": {"name": fn.get("name", ""), "arguments": fn.get("arguments") or "{}"},
             })
-        return {"content": msg.get("content") or "", "tool_calls": tool_calls}
+        return {
+            "content": msg.get("content") or "",
+            "tool_calls": tool_calls,
+            "reasoning_content": msg.get("reasoning_content") or "",
+        }
 
 
 class MmxCLILLM:

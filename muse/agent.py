@@ -6,9 +6,19 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
+from .display_sanitize import sanitize_value_for_display
 from .llm import LLMError, clean_content
+from .llm_preempt import (
+    ActiveTurnHandle,
+    LLMPreemptedError,
+    PreemptionRegistry,
+    build_preempted_notice,
+    call_llm_preemptible,
+)
+from .loop_guard import check_reply_loop, loop_trip_message
 from .redact import redact_secrets
 from .store import CATEGORIES, Store
+from .tool_context import measure_stored_tool_usage
 from .tool_repair import coerce_tool_args, extract_plain_text_tool_calls, repair_json_args
 from .tools import Toolbox
 
@@ -64,6 +74,8 @@ class Agent:
         self._skill_cache_sig: tuple | None = None
         self._skill_cache_lines: list[str] = []
         self._compact_cooldown_sec = 180.0
+        self.preempt = PreemptionRegistry()
+        self._preempt_notices: dict[int, dict] = {}
         self._register_delegation_tool()
         try:
             from .mcp_client import sync_mcp_tools
@@ -358,11 +370,21 @@ class Agent:
         text = (override if override.exists() else PERSONA_PATH).read_text(encoding="utf-8")
         return text.replace("{bot_name}", self.cfg["bot_name"]).replace("{user_call}", self.cfg["user_call"])
 
-    def build_system(self, query: str = "") -> str:
+    def build_system(self, query: str = "", mode: str = "normal") -> str:
         from .proactive import get_companion
 
         now = datetime.now()
         wd = "一二三四五六日"[now.weekday()]
+        if mode == "lightweight":
+            # Lightweight conversational mode: omit workspace, memories, skills, MCP, and bot roster
+            return "\n".join([
+                self.persona(),
+                "",
+                "---",
+                "## 轻量对话模式",
+                f"- 现在是 {now:%Y-%m-%d %H:%M} 星期{wd}。",
+                "- 当前为轻量快速问答模式，未挂载工作区文件、长期记忆、技能或外部工具；请直接简洁自然地回答。",
+            ])
         lines = [self.persona(), "", "---", "## 运行环境（系统信息，仅供你参考，不要对哥复述这一节）", ""]
         lines.append(f"- 现在是 {now:%Y-%m-%d %H:%M} 星期{wd}。")
         last_user = self.store.last_message("user")
@@ -484,17 +506,26 @@ class Agent:
     # -------------------------------------------------------------- loop
     def _run(self, messages: list[dict], query: str, allow_tools: bool = True,
              tool_whitelist: set[str] | None = None, max_steps: int | None = None,
-             llm_override=None, caller: str = "linze") -> tuple[str, list[dict]]:
+             llm_override=None, caller: str = "linze",
+             conversation_id: int = 1, handle: ActiveTurnHandle | None = None) -> tuple[str, list[dict]]:
         import time as _time
         from .router import select_tool_names
         used: list[dict] = []
         max_steps = int(self.cfg.get("max_tool_steps", 8) if max_steps is None else max_steps)
+        routing_cfg = self.cfg.get("routing") or {}
+        mcp_override = self.store.get_setting("routing_overrides", {}) or {}
+        mcp_direct_limit = int(mcp_override.get("mcp_direct_limit", routing_cfg.get("mcp_direct_limit", 12)))
+        mcp_lazy = bool(mcp_override.get("mcp_lazy", routing_cfg.get("mcp_lazy", False)))
+        active_tool_names: set[str] | None = None
         if allow_tools:
-            if tool_whitelist is None and (self.cfg.get("routing") or {}).get("lazy_tools", True) and query:
+            if tool_whitelist is None and routing_cfg.get("lazy_tools", True) and query:
                 avail = set(self.tools.tools.keys())
-                wl = select_tool_names(query, avail)
-                tools = self.tools.schemas(wl)
+                active_tool_names = select_tool_names(
+                    query, avail, mcp_direct_limit=mcp_direct_limit, mcp_lazy=mcp_lazy
+                )
+                tools = self.tools.schemas(active_tool_names)
             else:
+                active_tool_names = set(tool_whitelist) if tool_whitelist is not None else set(self.tools.tools.keys())
                 tools = self.tools.schemas(tool_whitelist)
         else:
             tools = None
@@ -524,11 +555,17 @@ class Agent:
                     "content": "工具调用次数已达上限，请不要再调用任何工具。请直接用中文完整总结上面已经实际查到的文件路径、内容和关键结论；没有查到的内容如实说明。",
                 })
             try:
-                res = active_llm.chat(messages, tools=None if final_wrap else tools)
+                res = call_llm_preemptible(
+                    active_llm, messages,
+                    tools=None if final_wrap else tools,
+                    handle=handle,
+                )
                 if picked:
                     from .llm_pool import report_model_outcome
                     report_model_outcome(picked["provider_id"], picked["model"], True)
                 self.store.log_llm_usage(caller, prov, model, int((_time.monotonic() - t0) * 1000), True)
+            except LLMPreemptedError:
+                raise
             except Exception as e:
                 if picked:
                     from .llm_pool import report_model_outcome
@@ -541,6 +578,13 @@ class Agent:
                 raise
             calls = res.get("tool_calls") or []
             raw_content = res.get("content") or ""
+            reasoning = str(res.get("reasoning_content") or "")
+            # Single-turn reply/reasoning loop guard (prevents degenerate repetition burning output limit)
+            trip = check_reply_loop(raw_content, reasoning=reasoning)
+            if trip is not None:
+                if handle is not None:
+                    handle.mark_delivered()
+                return loop_trip_message(trip), used
             # Recover plain-text tool calls emitted by smaller/free/local models (OpenClaw tool-call-repair pattern)
             if not calls and allow_tools and not final_wrap and raw_content:
                 cleaned_txt, recovered = extract_plain_text_tool_calls(raw_content, allowed_tool_names)
@@ -549,17 +593,23 @@ class Agent:
                     raw_content = cleaned_txt
             if not calls or final_wrap:
                 txt = clean_content(raw_content)
+                if handle is not None:
+                    handle.mark_delivered()
                 if txt:
                     return txt, used
                 if used:
                     bullets = "\n".join(f"- {u['tool']}({u['args'].get('path', u['args'].get('command', ''))}): {u['result'][:160]}" for u in used[-6:])
                     return f"已实际执行 {len(used)} 步检查，但模型未生成总结，最近几步原始结果：\n{bullets}", used
                 return "", used
+            if handle is not None:
+                handle.mark_delivered()
             messages.append({"role": "assistant", "content": raw_content, "tool_calls": calls})
+            unlocked_mcp = False
             for tc in calls:
                 name = tc["function"]["name"]
+                raw_args_str = tc["function"].get("arguments") or "{}"
                 try:
-                    args = repair_json_args(tc["function"].get("arguments") or "{}")
+                    args = repair_json_args(raw_args_str)
                     t_obj = self.tools.tools.get(name)
                     if t_obj is not None:
                         args = coerce_tool_args(args, t_obj.parameters)
@@ -574,20 +624,50 @@ class Agent:
                     elif caller != "linze" and name in SUPERVISOR_TOOLS:
                         out = {"ok": False, "result": f"权限拒绝：员工 Bot 不能调用主管工具 `{name}`", "pending_id": None}
                     else:
-                        out = self.tools.execute(name, args)
-                safe_preview = redact_secrets(out["result"])[:500]
-                used.append({"tool": name, "args": args, "ok": out["ok"], "pending_id": out.get("pending_id"),
-                             "result": safe_preview})
-                messages.append({"role": "tool", "tool_call_id": tc["id"], "content": out["result"][:12000]})
+                        out = self.tools.execute(name, args, conversation_id=conversation_id)
+                        # Progressive MCP disclosure: unlock newly discovered MCP tools for the next turn step
+                        if name == "search_mcp_tools" and out.get("ok") and active_tool_names is not None:
+                            try:
+                                matched_payload = json.loads(out["result"])
+                                for mitem in matched_payload.get("matched") or []:
+                                    mname = str(mitem.get("name") or "")
+                                    if mname in self.tools.tools and mname not in active_tool_names:
+                                        active_tool_names.add(mname)
+                                        unlocked_mcp = True
+                            except (json.JSONDecodeError, TypeError, ValueError):
+                                pass
+                raw_res = str(out.get("result") or "")
+                safe_preview = redact_secrets(str(sanitize_value_for_display(raw_res)))[:500]
+                args_bytes = len((raw_args_str if isinstance(raw_args_str, str) else json.dumps(args, ensure_ascii=False)).encode("utf-8", "replace"))
+                res_bytes = len(raw_res.encode("utf-8", "replace"))
+                used.append({
+                    "tool": name,
+                    "args": sanitize_value_for_display(args),
+                    "args_bytes": args_bytes,
+                    "result_bytes": res_bytes,
+                    "ok": out["ok"],
+                    "pending_id": out.get("pending_id"),
+                    "result": safe_preview,
+                })
+                messages.append({"role": "tool", "tool_call_id": tc["id"], "content": raw_res[:12000]})
+            if unlocked_mcp and active_tool_names is not None:
+                tools = self.tools.schemas(active_tool_names)
         return "", used
 
-    def chat(self, text: str, conversation_id: int = 1, client_msg_id: str = "") -> dict:
+    def chat(self, text: str, conversation_id: int = 1, client_msg_id: str = "",
+             mode: str | None = None, preempt: bool = False) -> dict:
         text = text.strip()
         cid = int(conversation_id or 1)
         cmid = (client_msg_id or "").strip()[:120]
         if not text:
             return {"reply": "", "error": "空消息", "error_code": "EMPTY_MESSAGE"}
+        if preempt and self.preempt.is_active(cid):
+            self.preempt.preempt(cid)
         with self.lock:
+            eff_mode = (
+                ("lightweight" if str(mode).strip().lower() == "lightweight" else "normal")
+                if mode is not None else self.store.get_conversation_mode(cid)
+            )
             if cmid:
                 existing = self.store.find_message_by_client_id(cmid)
                 if existing:
@@ -608,8 +688,18 @@ class Agent:
                             "deduplicated": True,
                         }
                     return {"reply": "", "user_message_id": existing["id"], "tools": [], "pending": [], "deduplicated": True}
-            # Support optional direct mention shortcut: @星巴克 上周销售
-            if text.startswith("@"):
+            # Hook: UserPromptSubmit (display-only notices isolated from LLM history)
+            from .hooks import run_hooks
+            pre_hook = run_hooks(
+                self.store, "UserPromptSubmit",
+                {"text": text, "mode": eff_mode},
+                conversation_id=cid, workspace=self.tools.workspace,
+            )
+            if pre_hook.get("blocked"):
+                msg = f"发送已被 Hook 拦截：{pre_hook.get('block_reason') or '拒绝'}"
+                return {"reply": msg, "blocked": True, "error_code": "HOOK_BLOCKED", "tools": [], "pending": []}
+            # Support optional direct mention shortcut: @星巴克 上周销售 (skip in lightweight mode)
+            if eff_mode != "lightweight" and text.startswith("@"):
                 parts = text[1:].split(None, 1)
                 if len(parts) == 2:
                     b = self.store.get_bot_by_name(parts[0])
@@ -641,18 +731,53 @@ class Agent:
                         "tools": [], "pending": [], "error_code": "BUDGET_EXCEEDED"}
             uid = self.store.add_message("user", text, conversation_id=cid, client_msg_id=cmid)
             self._active_cid = cid
-            messages = [{"role": "system", "content": self.build_system(text)}] + self.history_messages(cid)
+            messages = [{"role": "system", "content": self.build_system(text, mode=eff_mode)}] + self.history_messages(cid)
+            # If an earlier turn in this conversation was preempted, attach transient resend notice
+            p_notice = self._preempt_notices.pop(cid, None)
+            if p_notice:
+                messages.insert(1, {
+                    "role": "system",
+                    "content": build_preempted_notice(
+                        wake_reasons=p_notice.get("wake_reasons") or ["user"],
+                        discarded_summary=p_notice.get("discarded_summary"),
+                        delivered=bool(p_notice.get("delivered")),
+                    ),
+                })
+            handle = self.preempt.begin(cid, wake_reasons=["user"])
             try:
-                reply, used = self._run(messages, text)
+                reply, used = self._run(
+                    messages, text,
+                    allow_tools=(eff_mode != "lightweight"),
+                    conversation_id=cid,
+                    handle=handle,
+                )
+            except LLMPreemptedError:
+                self._preempt_notices[cid] = {
+                    "wake_reasons": handle.wake_reasons,
+                    "discarded_summary": handle.discarded_summary,
+                    "delivered": handle.delivered,
+                }
+                return {"reply": "", "preempted": True, "error_code": "LLM_PREEMPTED", "user_message_id": uid,
+                        "tools": [], "pending": []}
             except LLMError as e:
                 return {"reply": "", "error": str(e), "error_code": getattr(e, "code", "LLM_ERROR"), "user_message_id": uid}
+            finally:
+                self.preempt.end(handle)
             if not reply:
                 reply = "……刚脑子卡了一下，哥你再说一遍？" if not used else "弄好了，你看一下。"
             meta = {"tools": used} if used else {}
+            if eff_mode == "lightweight":
+                meta["mode"] = "lightweight"
             mid = self.store.add_message("assistant", reply, meta=meta, conversation_id=cid)
+            # Hook: Stop (display-only notices isolated from model context & compaction)
+            run_hooks(
+                self.store, "Stop",
+                {"conversation_id": cid, "message_id": mid, "mode": eff_mode, "tools_count": len(used)},
+                conversation_id=cid, workspace=self.tools.workspace,
+            )
         self._maybe_summarize(conversation_id=cid)
         return {"reply": reply, "message_id": mid, "user_message_id": uid, "tools": used,
-                "pending": [u for u in used if u.get("pending_id")]}
+                "mode": eff_mode, "pending": [u for u in used if u.get("pending_id")]}
 
     # ---------------------------------------------------------- approvals
     def resolve_pending(self, pid: int, approve: bool, always_allow: bool = False) -> dict:
@@ -761,34 +886,49 @@ class Agent:
         return "（摘要模型暂不可用，以下为保留的关键历史摘录）\n" + "\n".join(lines)
 
     def context_budget(self, conversation_id: int = 1) -> dict:
-        """Estimate active context token usage against model window (OpenMausBot context-budget.ts)."""
+        """Estimate active context token usage + per-tool footprint (minimax-code tool-context-size)."""
         cid = int(conversation_id or 1)
+        conv_mode = self.store.get_conversation_mode(cid)
         prev_cid = getattr(self, "_active_cid", 1)
         self._active_cid = cid
         try:
-            sys_txt = self.build_system("")
+            sys_txt = self.build_system("", mode=conv_mode)
         finally:
             self._active_cid = prev_cid
         summary = self.store.get_setting(self._summary_key(cid), {}) or {}
         upto = int(summary.get("upto") or 0)
         hist = self.history_messages(cid)
+        raw_rows = [r for r in self.store.messages_after(upto, conversation_id=cid) if r.get("role") != "hook_notice"]
+        tool_usage = measure_stored_tool_usage(raw_rows)
+        routing_cfg = self.cfg.get("routing") or {}
+        mcp_override = self.store.get_setting("routing_overrides", {}) or {}
+        mcp_direct_limit = int(mcp_override.get("mcp_direct_limit", routing_cfg.get("mcp_direct_limit", 12)))
+        mcp_lazy = bool(mcp_override.get("mcp_lazy", routing_cfg.get("mcp_lazy", False)))
+        mcp_total = sum(1 for k, t in self.tools.tools.items() if k.startswith("mcp__") and t.enabled)
+        mcp_mode = "on_demand" if (mcp_lazy or mcp_total > mcp_direct_limit) else "direct"
         total_bytes = len(sys_txt.encode("utf-8")) + sum(len(str(m.get("content") or "").encode("utf-8")) for m in hist)
         # Mixed CJK/English conservative estimate (~3 bytes per token)
         est_tokens = max(1, total_bytes // 3)
         window = int((self.cfg.get("llm") or {}).get("context_window") or 128_000)
         budget = int(window * 0.8)
         pct = round(min(100.0, (est_tokens / window) * 100.0), 1)
+        active_msgs = self.store.count_messages_after(upto, conversation_id=cid)
         return {
             "ok": True,
             "conversation_id": cid,
+            "mode": conv_mode,
             "estimated_tokens": est_tokens,
             "context_window": window,
             "compact_threshold": budget,
             "usage_pct": pct,
-            "active_messages": self.store.count_messages_after(upto, conversation_id=cid),
+            "active_messages": active_msgs,
             "archived_count": int(summary.get("archived_count") or 0),
             "has_summary": bool(summary.get("text")),
-            "should_compact": est_tokens >= budget or self.store.count_messages_after(upto, conversation_id=cid) >= int(self.cfg.get("history_messages", 40)) + 20,
+            "should_compact": est_tokens >= budget or active_msgs >= int(self.cfg.get("history_messages", 40)) + 20,
+            "tool_usage": tool_usage,
+            "mcp_total": mcp_total,
+            "mcp_mode": mcp_mode,
+            "mcp_direct_limit": mcp_direct_limit,
         }
 
     def compact_conversation(self, conversation_id: int = 1, keep_recent: int = 10) -> dict:
@@ -798,11 +938,13 @@ class Agent:
         key = self._summary_key(cid)
         summary = self.store.get_setting(key, {}) or {}
         upto = int(summary.get("upto") or 0)
-        recent = self.store.recent_messages(keep_recent, after_id=upto, conversation_id=cid)
+        recent = [r for r in self.store.recent_messages(keep_recent + 20, after_id=upto, conversation_id=cid)
+                  if r.get("role") != "hook_notice"][-keep_recent:]
         if len(recent) < keep_recent:
             return {"ok": False, "error": f"当前未归档消息不足 {keep_recent + 1} 条，暂不需要压缩"}
         cut = recent[0]["id"] - 1
-        old = self.store.messages_between(upto, cut, conversation_id=cid)
+        old = [m for m in self.store.messages_between(upto, cut, conversation_id=cid)
+               if m.get("role") in ("user", "assistant", "event")]
         if not old:
             return {"ok": False, "error": "没有需要压缩归档的更早消息"}
         convo = "\n".join(
@@ -834,6 +976,9 @@ class Agent:
             "archived_count": int(summary.get("archived_count") or 0) + len(old),
             "updated_at": datetime.now().isoformat(),
         })
+        from .hooks import run_hooks
+        run_hooks(self.store, "PostCompact", {"compressed": len(old), "upto": cut},
+                  conversation_id=cid, workspace=self.tools.workspace)
         return {"ok": True, "conversation_id": cid, "compressed": len(old),
                 "summary": text, "upto": cut, "fallback": fallback_used}
 
@@ -860,7 +1005,8 @@ class Agent:
                 cut = recent[0]["id"] - 1 if recent else upto
                 if cut <= upto:
                     return
-                old = self.store.messages_between(upto, cut, conversation_id=cid)
+                old = [m for m in self.store.messages_between(upto, cut, conversation_id=cid)
+                       if m.get("role") in ("user", "assistant", "event")]
                 if not old:
                     return
                 convo = "\n".join(
@@ -901,9 +1047,29 @@ class Agent:
         cmd, args = parts[0].lower(), parts[1:]
         cid = int(conversation_id if conversation_id is not None else (getattr(self, "_active_cid", 1) or 1))
         if cmd == "/help":
-            return ("/compact [保留条数]  压缩归档当前会话省 Token\n/jobs  后台任务队列\n"
+            return ("/compact [保留条数]  压缩归档当前会话省 Token\n/context  查看上下文占用与工具消耗明细\n"
+                    "/light  切换轻量问答模式（零记忆/零工具）\n/normal  切回完整 Agent 模式\n"
+                    "/preempt  打断当前尚未吐字的在途生成\n/jobs  后台任务队列\n"
                     "/memories [类别]  查看记忆\n/forget <id>  删除记忆\n/pending  待授权操作\n"
                     "/approve <id>  允许   /reject <id>  拒绝\n/reminders  提醒列表\n/companion  主动陪伴设置\n/quit 退出(CLI)")
+        if cmd == "/context":
+            b = self.context_budget(cid)
+            tu = b.get("tool_usage") or {}
+            lg = tu.get("largest")
+            extra = (f"\n最大工具占用：{lg['tool']}（{lg['kind']}，{lg['bytes']}B / ~{lg['tokens']} tok）"
+                     if lg else "")
+            return (f"会话 #{cid}（{b.get('mode', 'normal')}）：~{b['estimated_tokens']}/{b['context_window']} tok"
+                    f"（{b['usage_pct']}%）· 活跃 {b['active_messages']} 条 · 已归档 {b['archived_count']} 条"
+                    f"\nMCP：{b.get('mcp_total', 0)} 个工具（{b.get('mcp_mode', 'direct')}）{extra}")
+        if cmd in ("/light", "/lightweight"):
+            self.store.set_conversation_mode(cid, "lightweight")
+            return f"⚡ 会话 #{cid} 已切换为「轻量问答模式」（省 Token：跳过记忆、技能、MCP schema 和工具）。发 /normal 切回。"
+        if cmd == "/normal":
+            self.store.set_conversation_mode(cid, "normal")
+            return f"🧠 会话 #{cid} 已切回「完整模式」。"
+        if cmd == "/preempt":
+            r = self.preempt.preempt(cid)
+            return "已打断当前尚未吐字的生成。" if r.get("result") == "preempted" else "当前没有可打断的在途生成（已开始输出或已结束）。"
         if cmd == "/compact":
             keep = int(args[0]) if args and args[0].isdigit() else 10
             r = self.compact_conversation(cid, keep_recent=keep)

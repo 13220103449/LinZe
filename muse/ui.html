@@ -1367,6 +1367,13 @@ function renderMessage(m){
     const ev = document.createElement('div'); ev.className = 'event-chip'; ev.textContent = m.content;
     stream.appendChild(ev); return;
   }
+  if (m.role === 'hook_notice'){
+    const hn = document.createElement('div');
+    hn.style.cssText = 'margin:8px auto;max-width:86%;padding:8px 12px;border-radius:10px;border:1px solid rgba(217,119,6,.35);background:rgba(245,158,11,.1);color:var(--text);font-size:12.5px;white-space:pre-wrap;word-break:break-word;';
+    const title = (m.meta && m.meta.title) || 'Hook';
+    hn.innerHTML = `<div style="font-weight:600;color:#b45309;margin-bottom:3px">${esc(title)}</div><div>${esc(m.content)}</div>`;
+    stream.appendChild(hn); return;
+  }
   const turn = document.createElement('div'); turn.className = 'turn ' + (m.role === 'user' ? 'me' : 'him');
   const parts = m.role === 'user' ? [m.content] : splitBubbles(m.content);
   for (const p of parts){
@@ -2788,6 +2795,7 @@ function openSettingsModal(tab='general'){
         <button data-st="mcp" class="${tab==='mcp'?'active':''}">🔌 MCP 工具</button>
         <button data-st="harness2" class="${tab==='harness2'?'active':''}">🧬 Harness² 递归</button>
         <button data-st="approval" class="${tab==='approval'?'active':''}">🛡️ 自主审批</button>
+        <button data-st="hooks" class="${tab==='hooks'?'active':''}">🪝 Hook 与模式</button>
         <button data-st="handover" class="${tab==='handover'?'active':''}">🔄 交接与导入</button>
         <button data-st="about" class="${tab==='about'?'active':''}">ℹ️ 关于与手机端</button>
       </div>
@@ -3421,7 +3429,18 @@ function openSettingsModal(tab='general'){
               <button class="btn" data-mcp-del="${esc(s.id)}" style="padding:4px 9px;font-size:12px;color:#b91c1c">删除</button>
             </div>
           </div>`).join('') : '<div class="hint">尚未接入任何 MCP 工具服务。支持本地 stdio 命令和远程 Streamable HTTP 两种方式。</div>';
-        pane.innerHTML = `<div class="set-card"><h4>已接入的 MCP 工具服务</h4>${rows}</div>
+        pane.innerHTML = `<div class="set-card"><h4>MCP 按需加载（省 Token）</h4>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;margin-bottom:8px">
+            <input type="checkbox" id="mcpLazyChk" ${mr.mcp_lazy?'checked':''}> 强制按需加载 MCP 工具（通过 <code>search_mcp_tools</code> 检索后再注入 schema）
+          </label>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <span class="hint">直连阈值（超过即自动切按需）：</span>
+            <input class="input-box" id="mcpLimitInp" type="number" min="0" max="200" value="${Number(mr.mcp_direct_limit??12)}" style="width:90px">
+            <button class="btn" id="mcpRouteSave">保存策略</button>
+            <span class="hint" id="mcpRouteMsg"></span>
+          </div>
+        </div>
+        <div class="set-card"><h4>已接入的 MCP 工具服务</h4>${rows}</div>
         <div class="set-card"><h4>新增 MCP 服务</h4>
           <div style="display:grid;grid-template-columns:1fr 120px;gap:8px;margin-bottom:8px">
             <input class="input-box" id="mcpName" placeholder="名称，如：GitHub / 高德地图">
@@ -3446,6 +3465,13 @@ function openSettingsModal(tab='general'){
             <span class="hint" id="mcpMsg"></span>
           </div>
         </div>`;
+        $('#mcpRouteSave').onclick = async () => {
+          const r = await api('/api/mcp/routing', {
+            mcp_lazy: $('#mcpLazyChk').checked,
+            mcp_direct_limit: Math.max(0, Number($('#mcpLimitInp').value || 12)),
+          });
+          $('#mcpRouteMsg').textContent = r.ok ? '已保存' : (r.error || '保存失败');
+        };
         const tpSel = $('#mcpTp');
         tpSel.onchange = () => {
           $('#mcpHttpFields').style.display = tpSel.value === 'http' ? '' : 'none';
@@ -3608,9 +3634,70 @@ function openSettingsModal(tab='general'){
           await api('/api/approval/always_allow/revoke', { key });
           show('approval');
         });
+      } else if (t === 'hooks'){
+        const [hr, br] = await Promise.all([
+          api('/api/hooks'),
+          api('/api/context/budget?conversation_id=' + encodeURIComponent(currentCid)),
+        ]);
+        if (stale()) return;
+        const tu = (br && br.tool_usage) || {};
+        const topTools = (tu.by_tool || []).slice(0, 8);
+        const toolRows = topTools.length ? topTools.map(x => `
+          <div class="mem-row"><div class="mc" style="flex:1">
+            <b>${esc(x.tool)}</b> <span class="badge" style="margin-left:6px">${x.calls||0} 次</span>
+            <div class="hint" style="margin-top:2px">参数 ${x.argument_bytes||0}B（~${x.argument_tokens||0} tok）· 返回 ${x.result_bytes||0}B（~${x.result_tokens||0} tok）</div>
+          </div></div>`).join('') : '<div class="hint">当前会话暂无工具调用占用记录。</div>';
+        const lg = tu.largest ? `最大单项：<b>${esc(tu.largest.tool)}</b>（${esc(tu.largest.kind)}，${tu.largest.bytes}B / ~${tu.largest.tokens} tok）` : '暂无单项峰值';
+        const curMode = (br && br.mode) || 'normal';
+        pane.innerHTML = `<div class="set-card"><h4>当前会话模式 &amp; 干净导出</h4>
+          <p class="hint" style="margin-top:0">当前会话 #${currentCid}：<b>${curMode==='lightweight'?'⚡ 轻量问答模式':'🧠 完整 Agent 模式'}</b> · MCP：${br.mcp_total||0} 个（${esc(br.mcp_mode||'direct')}）</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <button class="btn ${curMode==='lightweight'?'':'primary'}" id="modeToggleBtn">${curMode==='lightweight'?'切回完整模式':'切换为轻量问答模式'}</button>
+            <button class="btn" id="convExportBtn">导出 Markdown（不含 Hook 通知）</button>
+            <span class="hint" id="modeMsg"></span>
+          </div>
+        </div>
+        <div class="set-card"><h4>上下文工具占用明细</h4>
+          <p class="hint" style="margin-top:0">估算 ~${br.estimated_tokens||0} / ${br.context_window||128000} tokens（${br.usage_pct||0}%） · ${lg}</p>
+          ${toolRows}
+        </div>
+        <div class="set-card"><h4>同步命令 Hooks（JSON）</h4>
+          <p class="hint" style="margin-top:0">支持事件：<code>${(hr.events||[]).join('</code> <code>')}</code>。脚本向 stdout 输出 <code>{"systemMessage":"..."}</code> 仅在界面显示，绝不进入模型上下文或摘要压缩。</p>
+          <textarea class="input-box" id="hooksJson" rows="7" style="font-family:ui-monospace,monospace;font-size:12px">${esc(JSON.stringify(hr.hooks||{}, null, 2))}</textarea>
+          <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn primary" id="hooksSaveBtn">保存 Hooks</button>
+            <button class="btn" id="hooksTestBtn">试跑 Stop Hook</button>
+            <span class="hint" id="hooksMsg"></span>
+          </div>
+        </div>`;
+        $('#modeToggleBtn').onclick = async () => {
+          const next = curMode === 'lightweight' ? 'normal' : 'lightweight';
+          await api('/api/conversations/mode', { id: currentCid, mode: next });
+          show('hooks');
+        };
+        $('#convExportBtn').onclick = async () => {
+          const r = await api('/api/conversations/export?cid=' + encodeURIComponent(currentCid));
+          if (r && r.ok && navigator.clipboard){
+            await navigator.clipboard.writeText(r.markdown || '').catch(()=>{});
+            $('#modeMsg').textContent = '已复制干净 Markdown 到剪贴板';
+          }
+        };
+        $('#hooksSaveBtn').onclick = async () => {
+          try {
+            const parsed = JSON.parse($('#hooksJson').value || '{}');
+            const r = await api('/api/hooks/save', { hooks: parsed });
+            $('#hooksMsg').textContent = r.ok ? '已保存' : (r.error || '保存失败');
+          } catch(e){ $('#hooksMsg').textContent = 'JSON 格式错误：' + e.message; }
+        };
+        $('#hooksTestBtn').onclick = async () => {
+          const r = await api('/api/hooks/test', { event: 'Stop', conversation_id: currentCid, persist: false });
+          $('#hooksMsg').textContent = (r.notices && r.notices.length)
+            ? `返回 ${r.notices.length} 条通知：${r.notices[0].slice(0,80)}`
+            : ((r.errors && r.errors.length) ? `错误：${r.errors[0]}` : '无输出（或未配置 Stop Hook）');
+        };
       } else {
         pane.innerHTML = `<div class="set-card"><h4>版本与检测更新</h4>
-          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v3.12.0</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
+          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v3.13.0</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button class="btn primary" id="verCheckBtn">检查更新</button>
             <a class="btn" id="verApk" style="display:none;text-decoration:none" target="_blank" rel="noopener">📱 下载安卓 APK</a>
@@ -3718,7 +3805,10 @@ async function compactCurrentConv(){
   try {
     const b = await api('/api/context/budget?conversation_id=' + encodeURIComponent(currentCid));
     if (b && b.ok){
-      hint = `\n当前上下文估算：约 ${b.estimated_tokens} / ${b.context_window} tokens（${b.usage_pct}%）· 活跃消息 ${b.active_messages} 条 · 已归档 ${b.archived_count} 条。\n`;
+      const tu = b.tool_usage || {};
+      const lg = tu.largest ? `\n最大工具占用：${tu.largest.tool}（${tu.largest.kind}，${tu.largest.bytes}B / ~${tu.largest.tokens} tok）` : '';
+      const mcp = b.mcp_total ? `\nMCP 工具：${b.mcp_total} 个（${b.mcp_mode === 'on_demand' ? '按需加载' : '直连'}）` : '';
+      hint = `\n当前上下文估算：约 ${b.estimated_tokens} / ${b.context_window} tokens（${b.usage_pct}%）· 活跃消息 ${b.active_messages} 条 · 已归档 ${b.archived_count} 条 · 模式：${b.mode === 'lightweight' ? '轻量问答' : '完整'}${lg}${mcp}\n`;
     }
   } catch(e){}
   if (!confirm(`把当前会话更早的消息压缩成滚动摘要（保留最近 10 条原文），用来节省 Token？${hint}`)) return;
