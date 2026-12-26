@@ -50,6 +50,13 @@ def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, di
     if path == "/api/vault":
         from .vault import list_items
         return 200, {"items": list_items(store)}
+    if path == "/api/clarify":
+        from .clarify import list_pending_clarifications
+        cid = _qint(q, "cid", _qint(q, "conversation_id", 0))
+        return 200, {"ok": True, "clarifications": list_pending_clarifications(store, cid or None)}
+    if path == "/api/mcp/servers":
+        from .mcp_client import public_servers
+        return 200, {"ok": True, "servers": public_servers(store)}
     return None
 
 
@@ -225,4 +232,51 @@ def handle_ops_post(path: str, body: dict, cfg: dict, store, agent) -> tuple[int
     if path == "/api/vault/delete":
         from .vault import delete_item, list_items
         return 200, {"ok": delete_item(store, int(body["id"])), "items": list_items(store)}
+    if path == "/api/clarify/resolve":
+        res = agent.continue_after_clarify(
+            int(body["id"]),
+            answers=body.get("answers") or {},
+            cancelled=bool(body.get("cancelled") or body.get("cancel")),
+        )
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/mcp/servers/add":
+        from .mcp_client import add_server, sync_mcp_tools
+        res = add_server(
+            store,
+            str(body.get("name") or ""),
+            str(body.get("transport") or "http"),
+            command=str(body.get("command") or ""),
+            args=body.get("args"),
+            env=body.get("env") if isinstance(body.get("env"), dict) else None,
+            url=str(body.get("url") or ""),
+            headers=body.get("headers") if isinstance(body.get("headers"), dict) else None,
+            auth_token=str(body.get("auth_token") or ""),
+            require_approval=bool(body.get("require_approval", True)),
+        )
+        if res.get("ok"):
+            sync_mcp_tools(agent.tools, store)
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/mcp/servers/update":
+        from .mcp_client import sync_mcp_tools, update_server
+        res = update_server(
+            store,
+            str(body.get("id") or ""),
+            name=body.get("name"),
+            enabled=body.get("enabled"),
+            require_approval=body.get("require_approval"),
+            url=body.get("url"),
+            auth_token=body.get("auth_token"),
+        )
+        if res.get("ok"):
+            sync_mcp_tools(agent.tools, store)
+        return (200 if res.get("ok") else 404), res
+    if path == "/api/mcp/servers/delete":
+        from .mcp_client import delete_server, sync_mcp_tools
+        res = delete_server(store, str(body.get("id") or ""))
+        sync_mcp_tools(agent.tools, store)
+        return 200, res
+    if path == "/api/mcp/servers/refresh":
+        from .mcp_client import refresh_server
+        res = refresh_server(store, str(body.get("id") or ""), toolbox=agent.tools)
+        return (200 if res.get("ok") else 502), res
     return None

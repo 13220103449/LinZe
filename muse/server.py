@@ -207,9 +207,11 @@ def make_handler(agent, cfg):
                 raise json.JSONDecodeError("invalid utf-8", "", 0) from e
 
         def _state(self, after: int = 0, cid: int | None = None) -> dict:
+            from .clarify import list_pending_clarifications
             return {
                 "messages": store.messages_after(after, cid) if after else store.recent_messages(120, conversation_id=cid),
                 "pending": store.list_pending(),
+                "clarifications": list_pending_clarifications(store, cid),
                 "bots": store.list_bots(),
                 "conversations": store.list_conversations(),
             }
@@ -258,11 +260,11 @@ def make_handler(agent, cfg):
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.9.0"})
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.10.0"})
             if path == "/api/version":
                 import time as _t
                 import urllib.request as _ur
-                cur = "3.9.0"
+                cur = "3.10.0"
                 now_ts = _t.time()
                 cache = getattr(make_handler, "_ver_cache", None)
                 force = "force" in q
@@ -464,6 +466,7 @@ def make_handler(agent, cfg):
                         sig = json.dumps({
                             "m": [m["id"] for m in st["messages"]],
                             "p": [p["id"] for p in st["pending"]],
+                            "c": [c["id"] for c in st.get("clarifications") or []],
                             "b": [(b["id"], b["unread"], b["running"], b["enabled"], b["pinned"]) for b in st["bots"]],
                         })
                         if sig != last_sig:

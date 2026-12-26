@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
     private MediaPlayer mp;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<PendingAttachment> pendingAttach = new ArrayList<>();
+    private final java.util.Set<Integer> shownClarifyIds = new java.util.HashSet<>();
 
     private int curTab = TAB_CHAT;
     private int currentCid = 1;
@@ -455,7 +456,7 @@ public class MainActivity extends Activity {
         addAppCard(grid, IconView.Kind.SERVER, UiKit.OK_SOFT, UiKit.OK,
                 "跨 Agent 交接", "扫描与后台接管", v -> showHandoverSheet());
         addAppCard(grid, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前 v3.9.0", v -> checkUpdateSheet());
+                "检查更新", "当前 v3.10.0", v -> checkUpdateSheet());
         addAppCard(grid, IconView.Kind.SETTINGS, UiKit.SUBTLE, UiKit.TEXT,
                 "账号与设置", "地址、密码与退出", v -> showSettingsSheet());
 
@@ -615,11 +616,13 @@ public class MainActivity extends Activity {
                 cachedConvs = r.json.optJSONArray("conversations") != null ? r.json.optJSONArray("conversations") : new JSONArray();
                 JSONArray msgs = r.json.optJSONArray("messages");
                 JSONArray pending = r.json.optJSONArray("pending");
+                JSONArray clarif = r.json.optJSONArray("clarifications");
                 runOnUiThread(() -> {
                     botName = r.json.optString("bot_name", "林泽");
                     titleNameTv.setText(botName);
                     chatStream.removeAllViews();
                     lastMsgId = 0;
+                    shownClarifyIds.clear();
                     if (msgs != null) {
                         for (int i = 0; i < msgs.length(); i++) {
                             JSONObject m = msgs.optJSONObject(i);
@@ -630,6 +633,12 @@ public class MainActivity extends Activity {
                         for (int i = 0; i < pending.length(); i++) {
                             JSONObject p = pending.optJSONObject(i);
                             if (p != null) appendPendingCard(p);
+                        }
+                    }
+                    if (clarif != null) {
+                        for (int i = 0; i < clarif.length(); i++) {
+                            JSONObject c = clarif.optJSONObject(i);
+                            if (c != null) appendClarifyCard(c);
                         }
                     }
                     scrollChatBottom();
@@ -650,13 +659,29 @@ public class MainActivity extends Activity {
                             ApiClient.Resp r = api.getJson("/api/poll?after=" + lastMsgId + "&cid=" + currentCid);
                             if (r.ok()) {
                                 JSONArray fresh = r.json.optJSONArray("messages");
-                                if (fresh != null && fresh.length() > 0) {
+                                JSONArray clarif = r.json.optJSONArray("clarifications");
+                                if ((fresh != null && fresh.length() > 0) || (clarif != null && clarif.length() > 0)) {
                                     runOnUiThread(() -> {
-                                        for (int i = 0; i < fresh.length(); i++) {
-                                            JSONObject m = fresh.optJSONObject(i);
-                                            if (m != null && m.optInt("id", 0) > lastMsgId) appendMessage(m);
+                                        boolean added = false;
+                                        if (fresh != null) {
+                                            for (int i = 0; i < fresh.length(); i++) {
+                                                JSONObject m = fresh.optJSONObject(i);
+                                                if (m != null && m.optInt("id", 0) > lastMsgId) {
+                                                    appendMessage(m);
+                                                    added = true;
+                                                }
+                                            }
                                         }
-                                        scrollChatBottom();
+                                        if (clarif != null) {
+                                            for (int i = 0; i < clarif.length(); i++) {
+                                                JSONObject c = clarif.optJSONObject(i);
+                                                if (c != null && !shownClarifyIds.contains(c.optInt("id", 0))) {
+                                                    appendClarifyCard(c);
+                                                    added = true;
+                                                }
+                                            }
+                                        }
+                                        if (added) scrollChatBottom();
                                     });
                                 }
                             }
@@ -790,6 +815,132 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "操作失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
+    private void appendClarifyCard(JSONObject c) {
+        int cid = c.optInt("id", 0);
+        if (cid <= 0 || shownClarifyIds.contains(cid)) return;
+        shownClarifyIds.add(cid);
+        JSONArray qs = c.optJSONArray("questions");
+        if (qs == null || qs.length() == 0) return;
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(UiKit.round(this, UiKit.ACCENT_SOFT, 16, UiKit.ACCENT, 1));
+        card.setPadding(UiKit.dp(this, 14), UiKit.dp(this, 12), UiKit.dp(this, 14), UiKit.dp(this, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = UiKit.dp(this, 12);
+
+        TextView head = new TextView(this);
+        head.setText("需要你拍板 #" + cid);
+        head.setTextSize(13.5f);
+        head.setTypeface(Typeface.DEFAULT_BOLD);
+        head.setTextColor(UiKit.ACCENT);
+        card.addView(head);
+
+        final java.util.Map<String, java.util.List<String>> picked = new java.util.HashMap<>();
+        final java.util.Map<String, EditText> otherInputs = new java.util.HashMap<>();
+        final java.util.Map<String, Boolean> multiFlags = new java.util.HashMap<>();
+
+        for (int i = 0; i < qs.length(); i++) {
+            JSONObject q = qs.optJSONObject(i);
+            if (q == null) continue;
+            final String qid = q.optString("qid", "q" + i);
+            final boolean multi = q.optBoolean("multi_select", false);
+            multiFlags.put(qid, multi);
+            picked.put(qid, new ArrayList<>());
+
+            TextView qt = new TextView(this);
+            qt.setText((i + 1) + ". " + q.optString("question", "") + (multi ? "（可多选）" : ""));
+            qt.setTextSize(13.5f);
+            qt.setTypeface(Typeface.DEFAULT_BOLD);
+            qt.setTextColor(UiKit.TEXT);
+            qt.setPadding(0, UiKit.dp(this, 8), 0, UiKit.dp(this, 4));
+            card.addView(qt);
+
+            JSONArray choices = q.optJSONArray("choices");
+            final List<TextView> optionViews = new ArrayList<>();
+            if (choices != null) {
+                for (int oi = 0; oi < choices.length(); oi++) {
+                    final String opt = choices.optString(oi, "");
+                    final TextView tv = new TextView(this);
+                    tv.setText(opt);
+                    tv.setTextSize(13);
+                    tv.setTextColor(UiKit.TEXT);
+                    tv.setBackground(UiKit.round(this, UiKit.PANEL, 10, UiKit.LINE, 1));
+                    tv.setPadding(UiKit.dp(this, 10), UiKit.dp(this, 8), UiKit.dp(this, 10), UiKit.dp(this, 8));
+                    LinearLayout.LayoutParams op = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    op.bottomMargin = UiKit.dp(this, 5);
+                    tv.setOnClickListener(v -> {
+                        List<String> sel = picked.get(qid);
+                        if (multi) {
+                            if (sel.contains(opt)) sel.remove(opt);
+                            else sel.add(opt);
+                        } else {
+                            sel.clear();
+                            sel.add(opt);
+                        }
+                        for (TextView ov : optionViews) {
+                            boolean on = sel.contains(ov.getText().toString());
+                            ov.setBackground(UiKit.round(this, on ? UiKit.ACCENT : UiKit.PANEL, 10, on ? UiKit.ACCENT : UiKit.LINE, 1));
+                            ov.setTextColor(on ? Color.WHITE : UiKit.TEXT);
+                        }
+                    });
+                    optionViews.add(tv);
+                    card.addView(tv, op);
+                }
+            }
+            EditText otherEt = Sheet.input(this, (choices != null && choices.length() > 0) ? "其他（可选，手动输入）" : "请输入你的回答", false, true);
+            otherInputs.put(qid, otherEt);
+            card.addView(otherEt);
+        }
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView submit = Sheet.primaryBtn(this, "提交回答", UiKit.ACCENT, Color.WHITE, v -> {
+            JSONObject answers = new JSONObject();
+            try {
+                for (String qid : picked.keySet()) {
+                    boolean multi = Boolean.TRUE.equals(multiFlags.get(qid));
+                    List<String> sel = picked.get(qid);
+                    String other = otherInputs.get(qid).getText().toString().trim();
+                    if (multi) {
+                        JSONArray arr = new JSONArray();
+                        for (String s : sel) arr.put(s);
+                        if (!other.isEmpty()) arr.put(other);
+                        if (arr.length() > 0) answers.put(qid, arr);
+                    } else {
+                        String val = !other.isEmpty() ? other : (sel.isEmpty() ? "" : sel.get(0));
+                        if (!val.isEmpty()) answers.put(qid, val);
+                    }
+                }
+            } catch (Exception ignored) {}
+            resolveClarify(cid, answers, false);
+        });
+        TextView skip = Sheet.primaryBtn(this, "跳过", UiKit.PANEL, UiKit.TEXT, v -> resolveClarify(cid, new JSONObject(), true));
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, UiKit.dp(this, 40), 1.3f);
+        b1.rightMargin = UiKit.dp(this, 8);
+        row.addView(submit, b1);
+        row.addView(skip, new LinearLayout.LayoutParams(0, UiKit.dp(this, 40), 0.7f));
+        card.addView(row);
+        chatStream.addView(card, lp);
+    }
+
+    private void resolveClarify(int clarId, JSONObject answers, boolean cancelled) {
+        new Thread(() -> {
+            try {
+                JSONObject b = new JSONObject();
+                b.put("id", clarId);
+                b.put("answers", answers);
+                b.put("cancelled", cancelled);
+                api.postJson("/api/clarify/resolve", b);
+                runOnUiThread(this::loadChatState);
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "提交失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
             }
         }).start();
     }
@@ -1716,7 +1867,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/version?force=1");
-                String cur = "3.9.0";
+                String cur = "3.10.0";
                 String latest = r.json.optString("latest", cur);
                 String dl = r.json.optString("android_apk", "");
                 String page = r.json.optString("html_url", "https://github.com/13220103449/LinZe/releases");
@@ -2004,10 +2155,108 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void showMcpSheet() {
+        new Thread(() -> {
+            try {
+                ApiClient.Resp r = api.getJson("/api/mcp/servers");
+                JSONArray list = r.ok() ? (r.json.optJSONArray("servers") != null ? r.json.optJSONArray("servers") : new JSONArray()) : new JSONArray();
+                runOnUiThread(() -> {
+                    Sheet.Handle h = Sheet.create(this, "MCP 工具服务", "外部工具协议接入（stdio / Streamable HTTP）", false, true);
+                    if (list.length() == 0) {
+                        h.body.addView(Sheet.emptyState(this, IconView.Kind.SERVER, "暂无 MCP 服务", "点击下方添加远程 HTTP MCP 服务；本地 stdio 服务也可在网页端配置"));
+                    } else {
+                        for (int i = 0; i < list.length(); i++) {
+                            JSONObject s = list.optJSONObject(i);
+                            if (s == null) continue;
+                            String sid = s.optString("id", "");
+                            boolean en = s.optBoolean("enabled", true);
+                            String sub = s.optString("transport", "http") + " · " + s.optInt("tool_count", 0) + " 工具"
+                                    + (s.optString("last_error", "").isEmpty() ? "" : " · ⚠ " + s.optString("last_error"));
+                            h.body.addView(Sheet.row(this, IconView.Kind.SERVER,
+                                    en ? UiKit.ACCENT_SOFT : UiKit.SUBTLE, en ? UiKit.ACCENT : UiKit.MUTED,
+                                    s.optString("name", sid), sub, true, v -> {
+                                        h.dismiss();
+                                        Sheet.Handle dh = Sheet.create(this, s.optString("name", sid), sub);
+                                        dh.body.addView(Sheet.primaryBtn(this, "刷新发现工具", UiKit.ACCENT, Color.WHITE, x -> {
+                                            dh.dismiss();
+                                            new Thread(() -> {
+                                                try {
+                                                    JSONObject b = new JSONObject(); b.put("id", sid);
+                                                    ApiClient.Resp rr = api.postJson("/api/mcp/servers/refresh", b, 30000);
+                                                    runOnUiThread(() -> {
+                                                        Toast.makeText(this, rr.ok() ? ("已刷新 " + rr.json.optInt("tool_count", 0) + " 个工具") : ("刷新失败：" + rr.json.optString("error", "")), Toast.LENGTH_LONG).show();
+                                                        showMcpSheet();
+                                                    });
+                                                } catch (Exception ignored) {}
+                                            }).start();
+                                        }));
+                                        dh.body.addView(Sheet.primaryBtn(this, en ? "停用服务" : "启用服务", UiKit.SUBTLE, UiKit.TEXT, x -> {
+                                            dh.dismiss();
+                                            new Thread(() -> {
+                                                try {
+                                                    JSONObject b = new JSONObject(); b.put("id", sid); b.put("enabled", !en);
+                                                    api.postJson("/api/mcp/servers/update", b);
+                                                    runOnUiThread(this::showMcpSheet);
+                                                } catch (Exception ignored) {}
+                                            }).start();
+                                        }));
+                                        dh.body.addView(Sheet.primaryBtn(this, "删除服务", UiKit.DANGER_SOFT, UiKit.DANGER, x -> {
+                                            dh.dismiss();
+                                            new Thread(() -> {
+                                                try {
+                                                    JSONObject b = new JSONObject(); b.put("id", sid);
+                                                    api.postJson("/api/mcp/servers/delete", b);
+                                                    runOnUiThread(this::showMcpSheet);
+                                                } catch (Exception ignored) {}
+                                            }).start();
+                                        }));
+                                    }));
+                        }
+                    }
+                    h.body.addView(Sheet.primaryBtn(this, "+ 添加 HTTP MCP 服务", UiKit.ACCENT, Color.WHITE, v -> {
+                        h.dismiss();
+                        Sheet.Handle ah = Sheet.create(this, "添加 HTTP MCP 服务", "支持 Streamable HTTP JSON-RPC 2.0");
+                        EditText nEt = Sheet.input(this, "名称，如 GitHub / 工具服务", false, true);
+                        EditText uEt = Sheet.input(this, "URL，如 https://example.com/mcp", false, true);
+                        EditText tEt = Sheet.input(this, "Bearer Token（选填）", true, true);
+                        ah.body.addView(nEt); ah.body.addView(uEt); ah.body.addView(tEt);
+                        ah.body.addView(Sheet.primaryBtn(this, "保存并接入", UiKit.ACCENT, Color.WHITE, x -> {
+                            String nm = nEt.getText().toString().trim();
+                            String url = uEt.getText().toString().trim();
+                            String tok = tEt.getText().toString().trim();
+                            ah.dismiss();
+                            new Thread(() -> {
+                                try {
+                                    JSONObject b = new JSONObject();
+                                    b.put("name", nm); b.put("transport", "http");
+                                    b.put("url", url); b.put("auth_token", tok);
+                                    b.put("require_approval", true);
+                                    ApiClient.Resp ar = api.postJson("/api/mcp/servers/add", b);
+                                    if (ar.ok()) {
+                                        JSONObject rb = new JSONObject(); rb.put("id", ar.json.optString("id"));
+                                        api.postJson("/api/mcp/servers/refresh", rb, 30000);
+                                    }
+                                    runOnUiThread(() -> {
+                                        Toast.makeText(this, ar.ok() ? "已保存并尝试探测工具" : ar.json.optString("error", "添加失败"), Toast.LENGTH_SHORT).show();
+                                        showMcpSheet();
+                                    });
+                                } catch (Exception ignored) {}
+                            }).start();
+                        }));
+                    }));
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "加载失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
     private void showSettingsSheet() {
-        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.9.0");
+        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.10.0");
         h.body.addView(Sheet.row(this, IconView.Kind.SHIELD, UiKit.OK_SOFT, UiKit.OK,
                 "自主审批策略", "控制低风险自动放行与高危人工确认", true, v -> { h.dismiss(); showApprovalSheet(); }));
+        h.body.addView(Sheet.row(this, IconView.Kind.SERVER, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
+                "MCP 工具服务", "接入外部 stdio / HTTP MCP 工具", true, v -> { h.dismiss(); showMcpSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.SERVER, UiKit.ACCENT_SOFT, UiKit.ACCENT,
                 "服务器地址", api.getBaseUrl(), true, v -> {
                     h.dismiss();
@@ -2045,7 +2294,7 @@ public class MainActivity extends Activity {
                     }));
                 }));
         h.body.addView(Sheet.row(this, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前版本 v3.9.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
+                "检查更新", "当前版本 v3.10.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.LOGOUT, UiKit.DANGER_SOFT, UiKit.DANGER,
                 "退出登录", "清除本地会话并返回登录页", false, v -> {
                     h.dismiss();

@@ -65,6 +65,11 @@ class Agent:
         self._skill_cache_lines: list[str] = []
         self._compact_cooldown_sec = 180.0
         self._register_delegation_tool()
+        try:
+            from .mcp_client import sync_mcp_tools
+            sync_mcp_tools(self.tools, self.store)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _register_delegation_tool(self):
         from .tools import Tool, _obj
@@ -144,6 +149,39 @@ class Agent:
 
         self.tools.add(Tool("roundtable", "多视角圆桌讨论（理性分析 / 直觉创意 / 长期主义三方对照）。",
                             _obj({"topic": {"type": "string"}}, ["topic"]), roundtable))
+
+        def clarify_user(questions: list) -> str:
+            from .clarify import create_clarification
+            cid = int(getattr(self, "_active_cid", 1) or 1)
+            rec, err = create_clarification(self.store, questions, conversation_id=cid)
+            if err:
+                return f"[clarify 参数错误] {err}"
+            return (
+                f"[已弹出结构化提问卡片 #{rec['id']}（共 {len(rec['questions'])} 题）] "
+                "选项已以可点击卡片形式展示给哥，请简短引导哥在卡片里点选或填写，**不要重复罗列选项也不要替哥做决定**。"
+            )
+
+        self.tools.add(Tool(
+            "clarify",
+            "需要哥拍板或补充信息时，弹出 1-5 道可点击的结构化提问卡片（单选/多选/开放输入）。"
+            "把推荐项放在 choices 第一位（界面会自动标「推荐」并附带「其他」手填框）。选项只放 choices，不要写进 question 正文。",
+            _obj({
+                "questions": {
+                    "type": "array",
+                    "description": "1-5 道问题，每题包含 question、可选 choices（最多 4 项，推荐项放第一）、可选 multi_select",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "question": {"type": "string"},
+                            "choices": {"type": "array", "items": {"type": "string"}},
+                            "multi_select": {"type": "boolean"},
+                        },
+                        "required": ["question"],
+                    },
+                }
+            }, ["questions"]),
+            clarify_user,
+        ))
 
     def invalidate_skill_cache(self) -> None:
         self._skill_cache_sig = None
@@ -615,6 +653,31 @@ class Agent:
             reply = reply or ("搞定了。" if approve else "行，那就不弄了。")
             mid = self.store.add_message("assistant", reply, meta={"tools": used} if used else {})
             return {"ok": True, "reply": reply, "message_id": mid, "always_allow_note": aa_note}
+
+    def continue_after_clarify(self, clar_id: int, answers: dict | None = None,
+                               cancelled: bool = False) -> dict:
+        from .clarify import resolve_clarification
+        with self.lock:
+            res = resolve_clarification(self.store, int(clar_id), answers=answers, cancelled=cancelled)
+            if not res.get("ok"):
+                return res
+            rec = res["clarification"]
+            cid = int(rec.get("conversation_id") or 1)
+            event = (f"哥在结构化提问卡片 #{clar_id} 中提交了回答：\n{res['summary']}"
+                     if not cancelled else f"哥跳过了结构化提问卡片 #{clar_id}。")
+            self.store.add_message("event", event, conversation_id=cid)
+            self._active_cid = cid
+            messages = [{"role": "system", "content": self.build_system()}] + self.history_messages(cid)
+            messages[-1]["content"] += "\n请根据哥的上述选择直接继续推进任务，不要重复再问已经回答的问题。"
+            try:
+                reply, used = self._run(messages, event)
+            except LLMError as e:
+                return {"ok": True, "status": res["status"], "summary": res["summary"],
+                        "error": str(e), "error_code": getattr(e, "code", "LLM_ERROR")}
+            reply = reply or ("收到，那我按你的选择继续。" if not cancelled else "好，那我先按默认方案推进。")
+            mid = self.store.add_message("assistant", reply, meta={"tools": used} if used else {}, conversation_id=cid)
+            return {"ok": True, "status": res["status"], "summary": res["summary"],
+                    "reply": reply, "message_id": mid}
 
     # ---------------------------------------------------------- proactive
     def proactive(self, kind: str, instruction: str) -> dict | None:

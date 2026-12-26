@@ -6,7 +6,7 @@ from datetime import datetime
 
 # Always exposed to Supervisor so it can manage memory & delegate effortlessly
 CORE_TOOLS = {
-    "remember", "search_memory", "get_current_time",
+    "remember", "search_memory", "get_current_time", "clarify",
     "list_bots", "create_bot", "delegate_to_bot", "dispatch_bot_async", "list_jobs",
     "scan_local_agents", "handover_agent",
 }
@@ -52,6 +52,8 @@ def select_tool_names(text: str, available: set[str]) -> set[str]:
     # If nothing specialized matched and message is very long/complex, unlock life + journal + web
     if len(selected) <= len(CORE_TOOLS) and len(raw) > 80:
         selected |= ({"web_search", "capture_note", "log_life"} & available)
+    # Dynamically include all enabled MCP external tools
+    selected |= {name for name in available if name.startswith("mcp__")}
     return selected
 
 

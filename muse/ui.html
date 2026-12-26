@@ -1031,6 +1031,7 @@ const IDEAS = [
 
 let state = {}, overview = {}, bots = [], conversations = [], currentCid = 1, activeBotId = null, lastId = 0, lastTime = null, busy = false, rightTab = 'activity', currentView = 'chat';
 let pendingCards = new Map();
+let clarifyCards = new Map();
 
 function renderConversations(){
   const el = $('#convList');
@@ -1064,11 +1065,13 @@ async function switchConversation(cid){
   lastId = 0; lastTime = null;
   $('#stream').innerHTML = '';
   pendingCards.clear();
+  clarifyCards.clear();
   switchView('chat');
   const r = await api('/api/state?cid=' + cid);
   conversations = r.conversations || conversations;
   (r.messages || []).forEach(renderMessage);
   renderPending(r.pending || []);
+  renderClarifications(r.clarifications || []);
   if (!(r.messages || []).length){
     const e = document.createElement('div'); e.className = 'event-chip';
     e.textContent = '新会话已开始，跟他说句话吧';
@@ -1495,6 +1498,68 @@ function renderPending(items){
     no.onclick = () => resolve(false, false);
     pendingCards.set(p.id, card);
     $('#stream').appendChild(card);
+  }
+}
+
+function renderClarifications(items){
+  for (const c of (items || [])){
+    if (clarifyCards.has(c.id)) continue;
+    const card = document.createElement('div');
+    card.className = 'approval-card';
+    card.style.maxWidth = '560px';
+    const qs = Array.isArray(c.questions) ? c.questions : [];
+    const blocks = qs.map((q, qi) => {
+      const choices = Array.isArray(q.choices) ? q.choices : [];
+      const multi = !!q.multi_select;
+      const optHtml = choices.map((ch, oi) => `
+        <label style="display:flex;align-items:center;gap:8px;padding:7px 10px;margin-top:6px;border:1px solid var(--line-strong);border-radius:10px;cursor:pointer;font-size:13px;background:var(--panel)">
+          <input type="${multi ? 'checkbox' : 'radio'}" name="cl_${c.id}_${q.qid}" value="${esc(ch)}">
+          <span>${esc(ch)}</span>
+        </label>`).join('');
+      return `<div style="margin-top:${qi ? 12 : 6}px" data-qid="${esc(q.qid)}" data-multi="${multi ? '1' : '0'}">
+        <div style="font-weight:600;font-size:13.5px">${qi + 1}. ${esc(q.question)}${multi ? ' <span class="hint" style="font-weight:400">（可多选）</span>' : ''}</div>
+        ${optHtml}
+        <input class="input-box" data-other="${esc(q.qid)}" placeholder="${choices.length ? '其他（可选，手动输入）' : '请输入你的回答'}" style="margin-top:6px;font-size:12.5px">
+      </div>`;
+    }).join('');
+    card.innerHTML = `<div class="ah">❓ 需要你拍板 #${c.id}</div>
+      <div class="cl-body">${blocks}</div>
+      <div class="ab" style="margin-top:10px"><button class="btn primary" data-cl-sub>提交回答</button><button class="btn" data-cl-skip>跳过</button></div>`;
+    const subBtn = card.querySelector('[data-cl-sub]');
+    const skipBtn = card.querySelector('[data-cl-skip]');
+    const sendResolve = async cancelled => {
+      subBtn.disabled = skipBtn.disabled = true;
+      const answers = {};
+      if (!cancelled){
+        card.querySelectorAll('[data-qid]').forEach(el => {
+          const qid = el.dataset.qid;
+          const multi = el.dataset.multi === '1';
+          const checked = [...el.querySelectorAll('input[type=radio]:checked, input[type=checkbox]:checked')].map(i => i.value);
+          const other = (el.querySelector(`[data-other="${qid}"]`)?.value || '').trim();
+          if (multi){
+            const arr = [...checked];
+            if (other) arr.push(other);
+            if (arr.length) answers[qid] = arr;
+          } else {
+            const pick = other || checked[0] || '';
+            if (pick) answers[qid] = pick;
+          }
+        });
+      }
+      card.querySelector('.ah').textContent = cancelled ? '已跳过' : '⏳ 提交中…';
+      showTyping(true);
+      try {
+        const r = await api('/api/clarify/resolve', { id: c.id, answers, cancelled });
+        card.querySelector('.ah').textContent = cancelled ? '⏭ 已跳过' : '✅ 已提交';
+        if (r.error) showErr(friendlyErr(r.error_code, r.error));
+      } catch(e){ showErr(e.message); }
+      showTyping(false); await poll(); await loadOverview();
+    };
+    subBtn.onclick = () => sendResolve(false);
+    skipBtn.onclick = () => sendResolve(true);
+    clarifyCards.set(c.id, card);
+    $('#stream').appendChild(card);
+    scrollBottom();
   }
 }
 
@@ -2720,6 +2785,7 @@ function openSettingsModal(tab='general'){
         <button data-st="memory" class="${tab==='memory'?'active':''}">🧠 记忆与人设</button>
         <button data-st="data" class="${tab==='data'?'active':''}">💾 数据与快照</button>
         <button data-st="nodes" class="${tab==='nodes'?'active':''}">🌐 节点 CDN</button>
+        <button data-st="mcp" class="${tab==='mcp'?'active':''}">🔌 MCP 工具</button>
         <button data-st="handover" class="${tab==='handover'?'active':''}">🔄 交接与导入</button>
         <button data-st="about" class="${tab==='about'?'active':''}">ℹ️ 关于与手机端</button>
       </div>
@@ -3332,9 +3398,91 @@ function openSettingsModal(tab='general'){
           $('#impMsg').textContent = `已导入 ${r.notes_added} 篇笔记、${r.memories_added} 条记忆${botHint}`;
           $('#impCommitBtn').disabled = true;
         };
+      } else if (t === 'mcp'){
+        const mr = await api('/api/mcp/servers');
+        if (stale()) return;
+        const srvs = mr.servers || [];
+        const rows = srvs.length ? srvs.map(s => `
+          <div class="mem-row" style="align-items:flex-start">
+            <div class="mc" style="flex:1;min-width:0">
+              <b>${esc(s.name)}</b>
+              <span class="badge" style="margin-left:6px">${esc(s.transport)}</span>
+              <span class="badge" style="margin-left:4px">${s.tool_count||0} 工具</span>
+              ${s.require_approval?'<span class="badge" style="margin-left:4px">需审批</span>':'<span class="badge" style="margin-left:4px">免审批</span>'}
+              <div class="hint" style="margin-top:3px;word-break:break-all">${esc(s.transport==='stdio' ? (s.command+' '+(s.args||[]).join(' ')) : s.url)}</div>
+              ${s.last_error?`<div class="hint" style="color:var(--danger,#b91c1c);margin-top:3px">⚠ ${esc(s.last_error)}</div>`:''}
+              ${(s.tools||[]).length?`<div class="hint" style="margin-top:4px">${(s.tools||[]).slice(0,8).map(x=>`<code>${esc(x.name)}</code>`).join(' ')}</div>`:''}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0">
+              <button class="btn" data-mcp-rf="${esc(s.id)}" style="padding:4px 9px;font-size:12px">刷新工具</button>
+              <button class="btn" data-mcp-tg="${esc(s.id)}" data-en="${s.enabled?'0':'1'}" style="padding:4px 9px;font-size:12px">${s.enabled?'停用':'启用'}</button>
+              <button class="btn" data-mcp-del="${esc(s.id)}" style="padding:4px 9px;font-size:12px;color:#b91c1c">删除</button>
+            </div>
+          </div>`).join('') : '<div class="hint">尚未接入任何 MCP 工具服务。支持本地 stdio 命令和远程 Streamable HTTP 两种方式。</div>';
+        pane.innerHTML = `<div class="set-card"><h4>已接入的 MCP 工具服务</h4>${rows}</div>
+        <div class="set-card"><h4>新增 MCP 服务</h4>
+          <div style="display:grid;grid-template-columns:1fr 120px;gap:8px;margin-bottom:8px">
+            <input class="input-box" id="mcpName" placeholder="名称，如：GitHub / 高德地图">
+            <select id="mcpTp" style="border:1px solid var(--line-strong);border-radius:10px;padding:6px 8px;background:var(--panel);color:var(--text)">
+              <option value="http">HTTP (SSE)</option>
+              <option value="stdio">本地 stdio</option>
+            </select>
+          </div>
+          <div id="mcpHttpFields">
+            <input class="input-box" id="mcpUrl" placeholder="MCP URL，例如 https://example.com/mcp" style="margin-bottom:8px">
+            <input class="input-box" id="mcpTok" type="password" placeholder="Bearer Token（选填，脱敏保存）" style="margin-bottom:8px">
+          </div>
+          <div id="mcpStdioFields" style="display:none">
+            <input class="input-box" id="mcpCmd" placeholder="命令，例如 npx 或 python3" style="margin-bottom:8px">
+            <input class="input-box" id="mcpArgs" placeholder="参数，例如 -y @modelcontextprotocol/server-filesystem /tmp" style="margin-bottom:8px">
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;margin-bottom:10px">
+            <input type="checkbox" id="mcpAp" checked> 外部 MCP 工具调用默认走人工审批（更安全）
+          </label>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn primary" id="mcpAddBtn">保存并接入</button>
+            <span class="hint" id="mcpMsg"></span>
+          </div>
+        </div>`;
+        const tpSel = $('#mcpTp');
+        tpSel.onchange = () => {
+          $('#mcpHttpFields').style.display = tpSel.value === 'http' ? '' : 'none';
+          $('#mcpStdioFields').style.display = tpSel.value === 'stdio' ? '' : 'none';
+        };
+        $('#mcpAddBtn').onclick = async () => {
+          $('#mcpMsg').textContent = '保存中…';
+          const payload = {
+            name: $('#mcpName').value.trim(),
+            transport: tpSel.value,
+            url: $('#mcpUrl').value.trim(),
+            auth_token: $('#mcpTok').value.trim(),
+            command: $('#mcpCmd').value.trim(),
+            args: $('#mcpArgs').value.trim(),
+            require_approval: $('#mcpAp').checked,
+          };
+          const r = await api('/api/mcp/servers/add', payload);
+          if (!r.ok){ $('#mcpMsg').textContent = r.error || '添加失败'; return; }
+          await api('/api/mcp/servers/refresh', { id: r.id }).catch(()=>{});
+          show('mcp');
+        };
+        pane.querySelectorAll('[data-mcp-rf]').forEach(b => b.onclick = async () => {
+          b.disabled = true; b.textContent = '探测中…';
+          const rr = await api('/api/mcp/servers/refresh', { id: b.dataset.mcpRf });
+          if (!rr.ok) alert('刷新失败：' + (rr.error || '连接错误'));
+          show('mcp');
+        });
+        pane.querySelectorAll('[data-mcp-tg]').forEach(b => b.onclick = async () => {
+          await api('/api/mcp/servers/update', { id: b.dataset.mcpTg, enabled: b.dataset.en === '1' });
+          show('mcp');
+        });
+        pane.querySelectorAll('[data-mcp-del]').forEach(b => b.onclick = async () => {
+          if (!confirm('确认移除此 MCP 服务及其注册的工具？')) return;
+          await api('/api/mcp/servers/delete', { id: b.dataset.mcpDel });
+          show('mcp');
+        });
       } else {
         pane.innerHTML = `<div class="set-card"><h4>版本与检测更新</h4>
-          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v2.6.6</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
+          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v3.10.0</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button class="btn primary" id="verCheckBtn">检查更新</button>
             <a class="btn" id="verApk" style="display:none;text-decoration:none" target="_blank" rel="noopener">📱 下载安卓 APK</a>
@@ -3812,6 +3960,7 @@ async function poll(){
     const fresh = (r.messages || []).filter(m => m.id > lastId);
     fresh.forEach(renderMessage);
     renderPending(r.pending || []);
+    renderClarifications(r.clarifications || []);
     if (Array.isArray(r.bots)){ bots = r.bots; renderBotRoster(); }
     if (Array.isArray(r.conversations)){ conversations = r.conversations; renderConversations(); }
     if (fresh.length && stick) scrollBottom();
@@ -3936,6 +4085,7 @@ async function boot(){
   }
   (state.messages || []).forEach(renderMessage);
   renderPending(state.pending || []);
+  renderClarifications(state.clarifications || []);
   if (!(state.messages || []).length){
     const e = document.createElement('div'); e.className = 'event-chip';
     e.textContent = '跟他说句话吧，或者打开「点子」挑个开场';
@@ -3963,6 +4113,7 @@ function connectSSE(){
         const fresh = (r.messages || []).filter(m => m.id > lastId);
         fresh.forEach(renderMessage);
         renderPending(r.pending || []);
+        renderClarifications(r.clarifications || []);
         if (Array.isArray(r.bots)){ bots = r.bots; renderBotRoster(); }
         if (Array.isArray(r.conversations)){ conversations = r.conversations; renderConversations(); }
         if (fresh.length && stick) scrollBottom();
