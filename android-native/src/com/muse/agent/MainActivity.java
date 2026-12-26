@@ -456,7 +456,7 @@ public class MainActivity extends Activity {
         addAppCard(grid, IconView.Kind.SERVER, UiKit.OK_SOFT, UiKit.OK,
                 "跨 Agent 交接", "扫描与后台接管", v -> showHandoverSheet());
         addAppCard(grid, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前 v3.10.0", v -> checkUpdateSheet());
+                "检查更新", "当前 v3.11.0", v -> checkUpdateSheet());
         addAppCard(grid, IconView.Kind.SETTINGS, UiKit.SUBTLE, UiKit.TEXT,
                 "账号与设置", "地址、密码与退出", v -> showSettingsSheet());
 
@@ -1867,7 +1867,7 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/version?force=1");
-                String cur = "3.10.0";
+                String cur = "3.11.0";
                 String latest = r.json.optString("latest", cur);
                 String dl = r.json.optString("android_apk", "");
                 String page = r.json.optString("html_url", "https://github.com/13220103449/LinZe/releases");
@@ -2251,12 +2251,101 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    private void showHarness2Sheet() {
+        new Thread(() -> {
+            try {
+                ApiClient.Resp r = api.getJson("/api/harness2");
+                JSONObject inv = r.ok() && r.json.optJSONObject("inventory") != null ? r.json.optJSONObject("inventory") : new JSONObject();
+                JSONArray lib = r.ok() && r.json.optJSONArray("library") != null ? r.json.optJSONArray("library") : new JSONArray();
+                String sub = "技能 " + (inv.optJSONArray("skills") != null ? inv.optJSONArray("skills").length() : 0)
+                        + " · 组件 " + inv.optInt("total_files", 0) + " · 经验 " + lib.length();
+                runOnUiThread(() -> {
+                    Sheet.Handle h = Sheet.create(this, "Harness² 递归优化", sub, false, true);
+                    if (lib.length() == 0) {
+                        h.body.addView(Sheet.emptyState(this, IconView.Kind.REFRESH, "经验库为空", "发起一次 Propose–Probe–Compose 递归优化沉淀组件树"));
+                    } else {
+                        for (int i = 0; i < lib.length(); i++) {
+                            JSONObject e = lib.optJSONObject(i);
+                            if (e == null) continue;
+                            String dm = e.optString("domain", "general");
+                            String eid = e.optString("entry_id", "");
+                            h.body.addView(Sheet.row(this, IconView.Kind.CHECK, UiKit.OK_SOFT, UiKit.OK,
+                                    e.optString("title", eid) + " [" + dm + "]",
+                                    e.optString("lesson", e.optString("cue", "")), true, v -> {
+                                        h.dismiss();
+                                        Sheet.Handle dh = Sheet.create(this, e.optString("title", eid), "领域：" + dm);
+                                        dh.body.addView(Sheet.primaryBtn(this, "应用到林泽（备份并同步技能）", UiKit.ACCENT, Color.WHITE, x -> {
+                                            dh.dismiss();
+                                            new Thread(() -> {
+                                                try {
+                                                    JSONObject b = new JSONObject();
+                                                    b.put("domain", dm); b.put("entry_id", eid);
+                                                    ApiClient.Resp pr = api.postJson("/api/harness2/promote", b);
+                                                    runOnUiThread(() -> {
+                                                        Toast.makeText(this, pr.ok() ? "已应用到林泽工作区与教训库" : "应用失败", Toast.LENGTH_SHORT).show();
+                                                        showHarness2Sheet();
+                                                    });
+                                                } catch (Exception ignored) {}
+                                            }).start();
+                                        }));
+                                        dh.body.addView(Sheet.primaryBtn(this, "删除此经验", UiKit.DANGER_SOFT, UiKit.DANGER, x -> {
+                                            dh.dismiss();
+                                            new Thread(() -> {
+                                                try {
+                                                    JSONObject b = new JSONObject();
+                                                    b.put("domain", dm); b.put("entry_id", eid);
+                                                    api.postJson("/api/harness2/delete", b);
+                                                    runOnUiThread(this::showHarness2Sheet);
+                                                } catch (Exception ignored) {}
+                                            }).start();
+                                        }));
+                                    }));
+                        }
+                    }
+                    h.body.addView(Sheet.primaryBtn(this, "+ 运行递归优化（k=1 并行）", UiKit.ACCENT, Color.WHITE, v -> {
+                        h.dismiss();
+                        Sheet.Handle rh = Sheet.create(this, "运行 Harness² 优化", "零 Token 离线递归对比并生成候选技能");
+                        EditText tEt = Sheet.input(this, "任务，如：整理星巴克周报", false, true);
+                        EditText dEt = Sheet.input(this, "领域，如 starbucks", false, true);
+                        dEt.setText("general");
+                        rh.body.addView(tEt); rh.body.addView(dEt);
+                        rh.body.addView(Sheet.primaryBtn(this, "开始运行", UiKit.ACCENT, Color.WHITE, x -> {
+                            String task = tEt.getText().toString().trim();
+                            String domain = dEt.getText().toString().trim();
+                            if (task.isEmpty()) { Toast.makeText(this, "请先填写任务", Toast.LENGTH_SHORT).show(); return; }
+                            rh.dismiss();
+                            new Thread(() -> {
+                                try {
+                                    JSONObject b = new JSONObject();
+                                    b.put("task", task);
+                                    b.put("domain", domain.isEmpty() ? "general" : domain);
+                                    b.put("mode", "parallel");
+                                    b.put("k", 1);
+                                    b.put("use_llm", false);
+                                    ApiClient.Resp rr = api.postJson("/api/harness2/run", b, 30000);
+                                    runOnUiThread(() -> {
+                                        Toast.makeText(this, rr.ok() ? ("完成盲选：" + rr.json.optString("chosen_id") + "（" + rr.json.optString("chosen_label") + "）") : "运行失败", Toast.LENGTH_SHORT).show();
+                                        showHarness2Sheet();
+                                    });
+                                } catch (Exception ignored) {}
+                            }).start();
+                        }));
+                    }));
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "加载失败：" + e.getMessage(), Toast.LENGTH_SHORT).show());
+            }
+        }).start();
+    }
+
     private void showSettingsSheet() {
-        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.10.0");
+        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.11.0");
         h.body.addView(Sheet.row(this, IconView.Kind.SHIELD, UiKit.OK_SOFT, UiKit.OK,
                 "自主审批策略", "控制低风险自动放行与高危人工确认", true, v -> { h.dismiss(); showApprovalSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.SERVER, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
                 "MCP 工具服务", "接入外部 stdio / HTTP MCP 工具", true, v -> { h.dismiss(); showMcpSheet(); }));
+        h.body.addView(Sheet.row(this, IconView.Kind.REFRESH, Color.parseColor("#FEF3C7"), Color.parseColor("#B45309"),
+                "Harness² 递归优化", "Propose-Probe-Compose 经验库与技能提升", true, v -> { h.dismiss(); showHarness2Sheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.SERVER, UiKit.ACCENT_SOFT, UiKit.ACCENT,
                 "服务器地址", api.getBaseUrl(), true, v -> {
                     h.dismiss();
@@ -2294,7 +2383,7 @@ public class MainActivity extends Activity {
                     }));
                 }));
         h.body.addView(Sheet.row(this, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前版本 v3.10.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
+                "检查更新", "当前版本 v3.11.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.LOGOUT, UiKit.DANGER_SOFT, UiKit.DANGER,
                 "退出登录", "清除本地会话并返回登录页", false, v -> {
                     h.dismiss();

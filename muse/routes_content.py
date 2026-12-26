@@ -70,6 +70,15 @@ def handle_content_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int
             "routing": routing_summary(store),
             "tiers": TIERS,
         }
+    if path == "/api/harness2":
+        from .harness2 import inventory, list_library_entries, list_runs, snapshot_workspace_tree
+        tree = snapshot_workspace_tree(agent.tools.workspace, agent.persona())
+        return 200, {
+            "ok": True,
+            "inventory": inventory(tree),
+            "runs": list_runs(store, 15),
+            "library": list_library_entries(store.data_dir),
+        }
     return None
 
 
@@ -238,5 +247,39 @@ def handle_content_post(path: str, body: dict, cfg: dict, store, agent) -> tuple
         from .llm_pool import delete_model, routing_summary
         r = delete_model(store, str(body.get("provider_id") or ""), str(body.get("model_id") or ""))
         r["routing"] = routing_summary(store)
+        return 200, r
+    if path == "/api/harness2/run":
+        from .harness2 import list_library_entries, list_runs, run_recursion
+        llm_fn = None
+        if body.get("use_llm") and agent.aux_llm is not None:
+            def _call(p: str) -> str:
+                resp = agent.aux_llm.chat([{"role": "user", "content": p}], temperature=0.3, max_tokens=1000)
+                return str(resp.get("content") or "")
+            llm_fn = _call
+        r = run_recursion(
+            store,
+            agent.tools.workspace,
+            str(body.get("task") or ""),
+            str(body.get("domain") or "general"),
+            str(body.get("mode") or "parallel"),
+            int(body.get("k") or 1),
+            persona_text=agent.persona(),
+            llm_fn=llm_fn,
+        )
+        r["runs"] = list_runs(store, 15)
+        r["library"] = list_library_entries(store.data_dir)
+        return (200 if r.get("ok") else 400), r
+    if path == "/api/harness2/promote":
+        from .harness2 import promote_library_entry
+        r = promote_library_entry(
+            store, agent.tools.workspace, str(body.get("domain") or "general"), str(body.get("entry_id") or "")
+        )
+        if r.get("ok"):
+            agent.invalidate_skill_cache()
+        return (200 if r.get("ok") else 404), r
+    if path == "/api/harness2/delete":
+        from .harness2 import delete_library_entry, list_library_entries
+        r = delete_library_entry(store, str(body.get("domain") or "general"), str(body.get("entry_id") or ""))
+        r["library"] = list_library_entries(store.data_dir)
         return 200, r
     return None

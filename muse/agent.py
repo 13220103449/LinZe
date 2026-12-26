@@ -183,6 +183,36 @@ class Agent:
             clarify_user,
         ))
 
+        def run_harness2_tool(task: str, domain: str = "general", mode: str = "parallel", k: int = 1) -> str:
+            from .harness2 import run_recursion
+            res = run_recursion(
+                self.store, self.tools.workspace, task, domain, mode, int(k or 1),
+                persona_text=self.persona(), llm_fn=None,
+            )
+            if not res.get("ok"):
+                return f"[Harness² 失败] {res.get('error')}"
+            lg = res["ledger"]
+            return (
+                f"已完成 Harness² 递归优化（#{res['run_id']} · {res['mode']} k={res['k']} · "
+                f"R={lg['R']}/{lg['expected_R']} P={lg['P']}/{lg['expected_P']}）。\n"
+                f"匿名盲选选中：{res['chosen_id']}（{res['chosen_label']}）\n"
+                f"理由：{res['why']}\n"
+                f"沉淀经验：{res['experience']['lesson']}\n"
+                "提示：哥可在设置 →「Harness² 递归」查看并一键应用到工作区技能。"
+            )
+
+        self.tools.add(Tool(
+            "run_harness2",
+            "运行 Google Harness² 风格的递归优化（Propose-Probe-Compose），对某领域任务生成并对比候选技能与护栏，沉淀进分领域经验库。",
+            _obj({
+                "task": {"type": "string", "description": "要优化的具体任务"},
+                "domain": {"type": "string", "description": "领域标签，如 starbucks / coding / writing"},
+                "mode": {"type": "string", "enum": ["parallel", "sequential"]},
+                "k": {"type": "integer", "minimum": 1, "maximum": 3},
+            }, ["task"]),
+            run_harness2_tool,
+        ))
+
     def invalidate_skill_cache(self) -> None:
         self._skill_cache_sig = None
         self._skill_cache_lines = []

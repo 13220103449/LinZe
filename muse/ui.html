@@ -2786,6 +2786,7 @@ function openSettingsModal(tab='general'){
         <button data-st="data" class="${tab==='data'?'active':''}">💾 数据与快照</button>
         <button data-st="nodes" class="${tab==='nodes'?'active':''}">🌐 节点 CDN</button>
         <button data-st="mcp" class="${tab==='mcp'?'active':''}">🔌 MCP 工具</button>
+        <button data-st="harness2" class="${tab==='harness2'?'active':''}">🧬 Harness² 递归</button>
         <button data-st="handover" class="${tab==='handover'?'active':''}">🔄 交接与导入</button>
         <button data-st="about" class="${tab==='about'?'active':''}">ℹ️ 关于与手机端</button>
       </div>
@@ -3480,9 +3481,86 @@ function openSettingsModal(tab='general'){
           await api('/api/mcp/servers/delete', { id: b.dataset.mcpDel });
           show('mcp');
         });
+      } else if (t === 'harness2'){
+        const hr = await api('/api/harness2');
+        if (stale()) return;
+        const inv = hr.inventory || {};
+        const lib = hr.library || [];
+        const runs = hr.runs || [];
+        const libRows = lib.length ? lib.map(e => `
+          <div class="mem-row" style="align-items:flex-start">
+            <div class="mc" style="flex:1;min-width:0">
+              <b>${esc(e.title || e.entry_id)}</b>
+              <span class="badge" style="margin-left:6px">${esc(e.domain)}</span>
+              ${e.adopted?`<span class="badge" style="margin-left:4px">${esc(e.adopted)}</span>`:''}
+              <div class="hint" style="margin-top:3px">${esc(e.lesson || e.cue || '')}</div>
+              ${e.evidence?`<div class="hint" style="margin-top:2px;opacity:.8">${esc(e.evidence)}</div>`:''}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0">
+              <button class="btn primary" data-h2-pr="${esc(e.entry_id)}" data-h2-dm="${esc(e.domain)}" style="padding:4px 9px;font-size:12px">应用到林泽</button>
+              <button class="btn" data-h2-del="${esc(e.entry_id)}" data-h2-dm="${esc(e.domain)}" style="padding:4px 9px;font-size:12px;color:#b91c1c">删除</button>
+            </div>
+          </div>`).join('') : '<div class="hint">经验库还是空的。运行一次 Propose–Probe–Compose 递归优化后，证据达标的组件树会存入这里。</div>';
+        const runRows = runs.slice(0, 6).map(rn => {
+          const lg = rn.ledger || {};
+          return `<div class="hint" style="padding:5px 0;border-bottom:1px solid var(--line)">
+            #${rn.id} <b>${esc(rn.domain)}</b> · ${esc(rn.mode)} k=${rn.k} · R=${lg.R||0}/${lg.expected_R||0} P=${lg.P||0}/${lg.expected_P||0} · 盲选 ${esc(rn.chosen_id)}（${esc(rn.chosen_label)}）
+          </div>`;
+        }).join('');
+        pane.innerHTML = `<div class="set-card"><h4>Harness² 组件树概览</h4>
+          <p class="hint" style="margin:0">来源：<code>google-research/harness2</code>（Apache-2.0 架构移植，零第三方依赖） · 常驻文本 <b>${inv.always_on_chars||0}</b> 字符 · 技能 <b>${(inv.skills||[]).length}</b> 份 · 脚本 <b>${(inv.scripts||[]).length}</b> 份 · 总组件 <b>${inv.total_files||0}</b> 个</p>
+        </div>
+        <div class="set-card"><h4>发起递归优化（Propose – Probe – Compose）</h4>
+          <input class="input-box" id="h2Task" placeholder="输入要优化的任务，如：整理星巴克门店周报与报损归因" style="margin-bottom:8px">
+          <div style="display:grid;grid-template-columns:1fr 130px 88px;gap:8px;margin-bottom:8px">
+            <input class="input-box" id="h2Domain" placeholder="领域，如 starbucks" value="general">
+            <select id="h2Mode" style="border:1px solid var(--line-strong);border-radius:10px;padding:6px 8px;background:var(--panel);color:var(--text)">
+              <option value="parallel">并行探索 (agg)</option>
+              <option value="sequential">串行精修 (seq)</option>
+            </select>
+            <select id="h2K" style="border:1px solid var(--line-strong);border-radius:10px;padding:6px 8px;background:var(--panel);color:var(--text)">
+              <option value="1">k = 1</option>
+              <option value="2">k = 2</option>
+              <option value="3">k = 3</option>
+            </select>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;margin-bottom:10px">
+            <input type="checkbox" id="h2UseLlm"> 使用大模型生成候选编辑（不勾选则走离线确定性编辑器，零 Token）
+          </label>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button class="btn primary" id="h2RunBtn">开始递归优化</button>
+            <span class="hint" id="h2Msg"></span>
+          </div>
+        </div>
+        <div class="set-card"><h4>分领域经验库（${lib.length}）</h4>${libRows}</div>
+        ${runRows ? `<div class="set-card"><h4>最近运行账本</h4>${runRows}</div>` : ''}`;
+        $('#h2RunBtn').onclick = async () => {
+          const task = $('#h2Task').value.trim();
+          if (!task){ $('#h2Msg').textContent = '请先填写任务描述'; return; }
+          $('#h2RunBtn').disabled = true; $('#h2Msg').textContent = '正在执行 Propose–Probe–Compose…';
+          const res = await api('/api/harness2/run', {
+            task,
+            domain: $('#h2Domain').value.trim() || 'general',
+            mode: $('#h2Mode').value,
+            k: +$('#h2K').value,
+            use_llm: $('#h2UseLlm').checked,
+          });
+          if (!res.ok){ $('#h2Msg').textContent = res.error || '运行失败'; $('#h2RunBtn').disabled = false; return; }
+          show('harness2');
+        };
+        pane.querySelectorAll('[data-h2-pr]').forEach(b => b.onclick = async () => {
+          const res = await api('/api/harness2/promote', { domain: b.dataset.h2Dm, entry_id: b.dataset.h2Pr });
+          alert(res.ok ? `已应用到林泽！\n同步技能：${(res.promoted_skills||[]).join('、') || '无'}\n经验编号：${res.lesson_id || '无'}` : (res.error || '应用失败'));
+          show('harness2');
+        });
+        pane.querySelectorAll('[data-h2-del]').forEach(b => b.onclick = async () => {
+          if (!confirm('确认从经验库删除此条目？')) return;
+          await api('/api/harness2/delete', { domain: b.dataset.h2Dm, entry_id: b.dataset.h2Del });
+          show('harness2');
+        });
       } else {
         pane.innerHTML = `<div class="set-card"><h4>版本与检测更新</h4>
-          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v3.10.0</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
+          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v3.11.0</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button class="btn primary" id="verCheckBtn">检查更新</button>
             <a class="btn" id="verApk" style="display:none;text-decoration:none" target="_blank" rel="noopener">📱 下载安卓 APK</a>
