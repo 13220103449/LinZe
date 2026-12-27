@@ -45,11 +45,13 @@ def handle_content_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int
         from .proactive import goal_opportunity_hints
         return 200, {"ok": True, "hints": goal_opportunity_hints(store, _qint(q, "limit", 5))}
     if path == "/api/nodes":
-        from .nodes import list_nodes, pick_best_node
+        from .nodes import detect_lan_ip, list_node_invites, list_nodes, pick_best_node
         port = int(cfg["server"].get("port") or 8765)
         return 200, {
             "nodes": list_nodes(store, port),
             "best": pick_best_node(store, default_port=port),
+            "invites": list_node_invites(store, default_port=port),
+            "suggested_hub_url": cfg["server"].get("public_url") or f"http://{detect_lan_ip()}:{port}",
         }
     if path == "/api/nodes/best":
         from .nodes import pick_best_node
@@ -189,6 +191,33 @@ def handle_content_post(path: str, body: dict, cfg: dict, store, agent) -> tuple
         else:
             nodes = probe_all_nodes(store)
         return 200, {"ok": True, "nodes": nodes, "best": pick_best_node(store)}
+    if path == "/api/nodes/invite":
+        from .nodes import create_node_invite, detect_lan_ip, list_node_invites, list_nodes
+        port = int(cfg["server"].get("port") or 8765)
+        hub_url = str(body.get("hub_url") or "").strip() or (cfg["server"].get("public_url") or f"http://{detect_lan_ip()}:{port}")
+        raw_caps = body.get("capabilities")
+        if isinstance(raw_caps, str):
+            caps = [c.strip() for c in raw_caps.replace("，", ",").split(",") if c.strip()]
+        elif isinstance(raw_caps, list):
+            caps = raw_caps
+        else:
+            caps = ["chat"]
+        res = create_node_invite(
+            store,
+            str(body.get("name") or ""),
+            hub_url,
+            region=str(body.get("region") or "auto").strip().lower(),
+            capabilities=caps,
+            ttl_hours=int(body.get("ttl_hours") or 24),
+            default_port=port,
+        )
+        if not res.get("ok"):
+            return 400, res
+        return 200, {**res, "nodes": list_nodes(store, port), "invites": list_node_invites(store, default_port=port)}
+    if path == "/api/nodes/invite/revoke":
+        from .nodes import list_node_invites, revoke_node_invite
+        revoke_node_invite(store, int(body["id"]))
+        return 200, {"ok": True, "invites": list_node_invites(store)}
     if path == "/api/evolve/lesson":
         from .evolve import list_lessons, record_lesson
         lid = record_lesson(store, str(body.get("domain") or "general"),

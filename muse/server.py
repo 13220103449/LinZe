@@ -635,8 +635,37 @@ def make_handler(agent, cfg):
             return self._send(404, {"error": "not found"})
 
         # ------------------------------------------------------- POST
+        _join_hits: dict[str, list[float]] = {}
+
         def do_POST(self):
             path = urllib.parse.urlparse(self.path).path
+            if path == "/api/nodes/join":
+                import time as _t
+                ip = self._client_ip()
+                now_ts = _t.monotonic()
+                hits = self.__class__._join_hits
+                recent = [t for t in hits.get(ip, []) if now_ts - t < 60.0]
+                if len(recent) >= 15:
+                    return self._send(429, {"ok": False, "error": "尝试过于频繁，请 1 分钟后再试"})
+                recent.append(now_ts)
+                hits[ip] = recent
+                try:
+                    body = self._body()
+                except json.JSONDecodeError:
+                    return self._send(400, {"ok": False, "error": "bad json"})
+                from .nodes import accept_node_invite
+                raw_caps = body.get("capabilities")
+                caps = [c.strip() for c in raw_caps.replace("，", ",").split(",") if c.strip()] if isinstance(raw_caps, str) else raw_caps
+                status_code, res = accept_node_invite(
+                    store,
+                    str(body.get("invite_token") or ""),
+                    str(body.get("url") or ""),
+                    region=str(body.get("region") or "").strip().lower(),
+                    capabilities=caps if isinstance(caps, list) else None,
+                    client_ip=ip,
+                    default_port=int(cfg["server"].get("port") or 8765),
+                )
+                return self._send(status_code, res)
             if path in ("/api/auth/login", "/api/auth/email/send", "/api/auth/logout"):
                 try:
                     body = self._body()

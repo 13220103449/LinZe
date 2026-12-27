@@ -1,12 +1,20 @@
 """Personal AI CDN / Smart Node Mesh (Plan A: single primary DB + optimal node routing)."""
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import secrets
+import socket
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
+
+REPO_URL = "https://github.com/13220103449/LinZe.git"
+REPO_BRANCH = "v2"
 
 REGION_RANK = {
     "local": 0,
@@ -31,6 +39,19 @@ CREATE TABLE IF NOT EXISTS nodes (
     last_checked TEXT DEFAULT '',
     last_error TEXT DEFAULT '',
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS node_invites (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    region TEXT DEFAULT 'auto',
+    capabilities TEXT DEFAULT '["chat"]',
+    hub_url TEXT NOT NULL,
+    status TEXT DEFAULT 'pending',   -- pending | used | revoked
+    node_id INTEGER,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT DEFAULT ''
 );
 """
 
@@ -184,4 +205,201 @@ def pick_best_node(store, required_cap: str | None = None, default_port: int = 8
         "failover": ordered[1:],
         "matched_capability": True,
         "required_cap": cap,
+    }
+
+
+def _hash_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def _normalize_http_url(raw: str) -> str:
+    u = (raw or "").strip().rstrip("/")
+    if not u:
+        return ""
+    if not u.startswith(("http://", "https://")):
+        u = "http://" + u
+    parsed = urllib.parse.urlparse(u)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return ""
+    if any(ch.isspace() for ch in u):
+        return ""
+    return u
+
+
+def detect_lan_ip() -> str:
+    """Best-effort LAN IP for default hub URL when opened on loopback."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+        finally:
+            s.close()
+        if ip and not ip.startswith("127."):
+            return ip
+    except OSError:
+        pass
+    return "127.0.0.1"
+
+
+def build_join_prompt(name: str, hub_url: str, raw_token: str, region: str = "auto",
+                      capabilities: list[str] | None = None, expires_at: str = "") -> str:
+    caps = [str(c).strip().lower() for c in (capabilities or ["chat"]) if str(c).strip()] or ["chat"]
+    caps_json = json.dumps(caps, ensure_ascii=False)
+    reg_hint = "按实测网络自动填 lan / tailscale / china / overseas" if region == "auto" else region
+    return (
+        f"请帮我在这台设备上自动下载、安装并启动「林泽（LinZe）」，然后把它作为节点「{name}」加入我的主节点。\n"
+        f"按顺序自动完成（不要让我手动敲命令）：\n"
+        f"1. 检测当前系统（macOS / Linux / Windows）和 python3（需 3.10+），无 git 时改用 ZIP 下载。\n"
+        f"2. 从 GitHub 拉取林泽到干净目录（如 ~/LinZe 或 %USERPROFILE%\\LinZe）：\n"
+        f"   git clone -b {REPO_BRANCH} {REPO_URL} ~/LinZe\n"
+        f"   （若目录已存在则执行 git -C ~/LinZe pull --ff-only）\n"
+        f"3. 选一个空闲端口（默认 8765）；若需被主节点访问请监听 0.0.0.0，并在 config.json 里自动生成随机 server.access_token（至少 24 位），仅保存在本机，不要打印或回传给主节点。然后以后台守护方式启动林泽（macOS/Linux 可用 nohup python3 run.py > linze.log 2>&1 &；Windows 可用 Start-Process），并验证 GET http://127.0.0.1:<端口>/api/ping 返回 200。\n"
+        f"4. 确定主节点能访问到本机的 URL（优先 Tailscale 100.x.y.z，其次局域网 IP，公网服务器用公网 IP/域名；不要填 127.0.0.1）。同时探测本机可用能力标签（基础为 {caps_json}；如检测到本机运行 Ollama 或有 NVIDIA/Apple GPU 或可用 TTS 再追加对应标签）。\n"
+        f"5. 用下面这条单次邀请码调用主节点登记接口（无需任何管理员密码）：\n"
+        f"   POST {hub_url}/api/nodes/join\n"
+        f"   Content-Type: application/json\n"
+        f"   JSON Body: {{\"invite_token\":\"{raw_token}\",\"url\":\"http://<本机可达IP>:<端口>\",\"region\":\"<{reg_hint}>\",\"capabilities\":{caps_json}}}\n"
+        f"6. 确认接口返回 ok=true，最后把「安装路径 / 本机访问地址 / 节点加入状态与测速延迟」汇总给我；若本机位于 NAT 后没有主节点可达地址，请说明原因并帮我提示用 Tailscale 或 Cloudflare Tunnel 暴露端口。\n"
+        f"说明：该邀请码单次有效、有效期至 {expires_at}，不包含主节点管理员密钥。"
+    )
+
+
+def create_node_invite(store, name: str, hub_url: str, *, region: str = "auto",
+                       capabilities: list[str] | None = None, ttl_hours: int = 24,
+                       default_port: int = 8765) -> dict:
+    init_schema(store, default_port)
+    clean_name = (name or "").strip()[:60]
+    if not clean_name:
+        return {"ok": False, "error": "节点名不能为空"}
+    clean_hub = _normalize_http_url(hub_url)
+    if not clean_hub:
+        return {"ok": False, "error": "主节点接入地址格式不正确（需 http:// 或 https://）"}
+    reg = region if (region == "auto" or region in REGION_RANK) else "auto"
+    caps = [str(c).strip().lower() for c in (capabilities or ["chat"]) if str(c).strip()] or ["chat"]
+    raw_token = "lz_join_" + secrets.token_urlsafe(24)
+    now_dt = datetime.now().replace(microsecond=0)
+    exp_dt = now_dt + timedelta(hours=max(1, min(168, int(ttl_hours or 24))))
+    now_s, exp_s = now_dt.isoformat(), exp_dt.isoformat()
+    cur = store._exec(
+        "INSERT INTO node_invites(name, token_hash, region, capabilities, hub_url, status, created_at, expires_at) "
+        "VALUES (?,?,?,?,?,'pending',?,?)",
+        (clean_name, _hash_token(raw_token), reg, json.dumps(caps, ensure_ascii=False), clean_hub, now_s, exp_s),
+    )
+    inv_id = cur.lastrowid
+    prompt = build_join_prompt(clean_name, clean_hub, raw_token, region=reg, capabilities=caps, expires_at=exp_s)
+    return {
+        "ok": True,
+        "invite": {
+            "id": inv_id,
+            "name": clean_name,
+            "region": reg,
+            "capabilities": caps,
+            "hub_url": clean_hub,
+            "status": "pending",
+            "created_at": now_s,
+            "expires_at": exp_s,
+        },
+        "agent_prompt": prompt,
+    }
+
+
+def list_node_invites(store, limit: int = 20, default_port: int = 8765) -> list[dict]:
+    init_schema(store, default_port)
+    rows = store._all(
+        "SELECT id, name, region, capabilities, hub_url, status, node_id, created_at, expires_at, used_at "
+        "FROM node_invites ORDER BY id DESC LIMIT ?",
+        (int(limit),),
+    )
+    now_s = _now()
+    for r in rows:
+        try:
+            r["capabilities"] = json.loads(r.get("capabilities") or "[]")
+        except (TypeError, json.JSONDecodeError):
+            r["capabilities"] = ["chat"]
+        if r["status"] == "pending" and r["expires_at"] < now_s:
+            r["status"] = "expired"
+    return rows
+
+
+def revoke_node_invite(store, invite_id: int, default_port: int = 8765) -> bool:
+    init_schema(store, default_port)
+    return store._exec(
+        "UPDATE node_invites SET status='revoked' WHERE id=? AND status='pending'",
+        (int(invite_id),),
+    ).rowcount > 0
+
+
+def accept_node_invite(store, raw_token: str, node_url: str, *, region: str = "",
+                       capabilities: list[str] | None = None, client_ip: str = "",
+                       default_port: int = 8765) -> tuple[int, dict]:
+    init_schema(store, default_port)
+    tok = (raw_token or "").strip()
+    if not tok.startswith("lz_join_") or len(tok) < 20:
+        return 401, {"ok": False, "error": "邀请码格式无效"}
+    clean_url = _normalize_http_url(node_url)
+    if not clean_url:
+        return 400, {"ok": False, "error": "节点地址格式无效（需 http:// 或 https://）"}
+    host = (urllib.parse.urlparse(clean_url).hostname or "").lower()
+    if host in ("127.0.0.1", "localhost", "::1") and client_ip not in ("", "127.0.0.1", "::1"):
+        return 400, {"ok": False, "error": "远程节点不能填写 127.0.0.1/localhost，请填写主节点可访问的局域网、Tailscale 或公网地址"}
+
+    want_hash = _hash_token(tok)
+    candidates = store._all("SELECT * FROM node_invites WHERE status='pending'")
+    matched = None
+    for row in candidates:
+        if hmac.compare_digest(str(row["token_hash"]), want_hash):
+            matched = row
+            break
+    if not matched:
+        return 403, {"ok": False, "error": "邀请码无效、已使用或已撤销"}
+    now_s = _now()
+    if matched["expires_at"] < now_s:
+        store._exec("UPDATE node_invites SET status='expired' WHERE id=? AND status='pending'", (matched["id"],))
+        return 403, {"ok": False, "error": "邀请码已过期，请在主节点重新生成"}
+
+    # Atomically claim single-use invite before mutating nodes
+    claimed = store._exec(
+        "UPDATE node_invites SET status='used', used_at=? WHERE id=? AND status='pending'",
+        (now_s, matched["id"]),
+    )
+    if claimed.rowcount != 1:
+        return 409, {"ok": False, "error": "邀请码已被使用"}
+
+    inv_region = matched.get("region") or "auto"
+    final_region = region if region in REGION_RANK else (inv_region if inv_region in REGION_RANK else "lan")
+    try:
+        inv_caps = json.loads(matched.get("capabilities") or "[]")
+    except (TypeError, json.JSONDecodeError):
+        inv_caps = ["chat"]
+    if isinstance(capabilities, list) and capabilities:
+        final_caps = [str(c).strip().lower() for c in capabilities if str(c).strip()]
+    else:
+        final_caps = inv_caps or ["chat"]
+    caps_json = json.dumps(final_caps, ensure_ascii=False)
+
+    existing = store._one("SELECT id FROM nodes WHERE url=?", (clean_url,))
+    if existing:
+        nid = int(existing["id"])
+        store._exec(
+            "UPDATE nodes SET name=?, region=?, capabilities=?, enabled=1 WHERE id=?",
+            (matched["name"], final_region, caps_json, nid),
+        )
+    else:
+        cur = store._exec(
+            "INSERT INTO nodes(name, url, region, capabilities, priority, is_primary, enabled, online, created_at) "
+            "VALUES (?,?,?,?,10,0,1,0,?)",
+            (matched["name"], clean_url, final_region, caps_json, now_s),
+        )
+        nid = cur.lastrowid
+    store._exec("UPDATE node_invites SET node_id=? WHERE id=?", (nid, matched["id"]))
+    probed = probe_node(store, nid, timeout=3.0)
+    return 200, {
+        "ok": True,
+        "node_id": nid,
+        "name": matched["name"],
+        "node": probed,
+        "online": bool(probed and probed.get("online")),
+        "latency_ms": probed.get("latency_ms") if probed else None,
+        "last_error": probed.get("last_error", "") if probed else "",
     }
