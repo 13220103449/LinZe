@@ -858,12 +858,15 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
     </section>
 
     <section class="view" id="view-bot">
-      <div class="page-scroll"><div class="page-inner" id="botViewInner"></div></div>
+      <div class="chat-head" id="botHead" style="padding:10px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--panel)"></div>
+      <div class="chat-scroll" id="botScroll" style="padding-top:16px">
+        <div class="chat-stream" id="botStream"></div>
+      </div>
       <div class="composer-wrap">
         <div class="composer">
           <button class="comp-btn" id="botBackBtn" title="回到林泽主聊天">←</button>
-          <textarea id="botInput" rows="1" placeholder="直接给这个 Bot 派单…"></textarea>
-          <button class="comp-btn send" id="botSendBtn" title="派单">
+          <textarea id="botInput" rows="1" placeholder="直接给这个 Bot 发消息 / 派单…"></textarea>
+          <button class="comp-btn send" id="botSendBtn" title="发送">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
           </button>
         </div>
@@ -3908,7 +3911,35 @@ document.addEventListener('keydown', e => {
 });
 
 /* ===== Worker Bot View & CRUD ===== */
+let _botPollTimer = null, _botSendingId = null;
+function scrollBotBottom(smooth=false){
+  const sc = $('#botScroll');
+  if (!sc) return;
+  const go = () => {
+    try { sc.scrollTo({ top: sc.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }); }
+    catch(e){ sc.scrollTop = sc.scrollHeight; }
+  };
+  go();
+  requestAnimationFrame(go);
+}
+function _clearBotPoll(){ if (_botPollTimer){ clearTimeout(_botPollTimer); _botPollTimer = null; } }
+function openBotInfoModal(bot){
+  const kws = (bot.keywords || '').split(/[,，\s]+/).filter(Boolean);
+  const modelLabel = (bot.provider || bot.model)
+    ? `${bot.provider || 'inherit'} · ${bot.model || '默认'}`
+    : `跟随主管（${state.model || '默认'}）`;
+  openModal(`${bot.name} · 职责与工作说明`, root => {
+    root.innerHTML = `<div class="set-card" style="margin-top:0">
+      <div class="bot-model-pill" style="margin-bottom:8px">大脑：${esc(modelLabel)}${bot.private_local ? ' · 🔒 仅本机私密' : ''}</div>
+      <div style="font-size:13.5px;margin-bottom:8px">${esc(bot.duty || '')}</div>
+      ${kws.length ? `<div class="bot-kw" style="margin-bottom:10px">${kws.map(k => `<span>#${esc(k)}</span>`).join('')}</div>` : ''}
+      <div class="hint" style="margin-bottom:4px">专属工作提示词 / SOP：</div>
+      <div style="font-size:12.5px;line-height:1.55;white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;max-height:50vh;overflow-y:auto">${esc(bot.system_prompt || '未设置额外说明')}</div>
+    </div>`;
+  }, true);
+}
 async function openBotView(botId){
+  _clearBotPoll();
   activeBotId = botId;
   switchView('bot');
   const bot = bots.find(b => b.id === botId);
@@ -3916,56 +3947,85 @@ async function openBotView(botId){
   if (bot.unread){
     try { const r = await api('/api/bots/read', { id: botId }); bots = r.bots || bots; renderBotRoster(); } catch(e){}
   }
-  await renderBotView(botId);
+  await renderBotView(botId, true);
 }
-async function renderBotView(botId){
+async function renderBotView(botId, stickBottom=true){
+  _clearBotPoll();
   const bot = bots.find(b => b.id === botId);
-  const root = $('#botViewInner');
-  if (!bot || !root) return;
-  const tr = await api('/api/bots/tasks?bot_id=' + botId);
-  const tasks = tr.tasks || [];
-  const kws = (bot.keywords || '').split(/[,，\s]+/).filter(Boolean);
+  const head = $('#botHead'), st = $('#botStream');
+  if (!bot || !head || !st) return;
   const modelLabel = (bot.provider || bot.model)
     ? `${bot.provider || 'inherit'} · ${bot.model || '默认'}`
-    : `跟随主管（${state.model || '默认'}）`;
-  root.innerHTML = `
-    <div class="bot-detail-head">
-      <div class="bd-icon">${mascotWorker(bot.color, 36)}</div>
-      <div style="flex:1;min-width:0">
-        <h1>${esc(bot.name)}</h1>
-        <p>${esc(bot.duty)}</p>
-        <div class="bot-model-pill">大脑：${esc(modelLabel)}${bot.private_local ? ' · 🔒 仅本机私密' : ''}</div>
-        ${kws.length ? `<div class="bot-kw">${kws.map(k => `<span>#${esc(k)}</span>`).join('')}</div>` : ''}
+    : `跟随主管`;
+  head.innerHTML = `<div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+    <div style="width:34px;height:34px;border-radius:12px;background:var(--surface);display:grid;place-items:center;flex:none">${mascotWorker(bot.color, 24)}</div>
+    <div style="min-width:0;flex:1">
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="font-weight:600;font-size:14.5px;white-space:nowrap">${esc(bot.name)}</span>
+        <span class="bot-model-pill" style="margin:0;font-size:10.5px;padding:1px 7px">${esc(modelLabel)}${bot.enabled?'':' · 已暂停'}</span>
       </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="btn" id="botToggleBtn">${bot.enabled ? '暂停' : '启用'}</button>
-        <button class="btn" id="botEditBtn">编辑</button>
-        <button class="btn" id="botDelBtn" style="color:var(--danger)">删除</button>
-      </div>
+      <div class="hint" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(bot.duty || '')}</div>
     </div>
-    <div class="set-card" style="margin-bottom:18px"><h4>工作模式说明</h4>
-      <p class="hint" style="margin:0;white-space:pre-wrap">${esc(bot.system_prompt || '未设置额外说明')}</p>
-      <p class="hint" style="margin:8px 0 0">平时直接跟「${esc(state.bot_name||'林泽')}」说话就会自动派单给它，也可以在下方输入框直接指派。</p>
-    </div>
-    <div class="dr-section-title" style="padding-left:0"><span>派单记录（${tasks.length}）</span></div>
-    ${tasks.length ? tasks.map(t => {
-      const lbl = { done:'已完成', running:'执行中', failed:'失败' }[t.status] || t.status;
-      return `<div class="bot-task-card">
-        <div class="bt-top"><span>${t.source==='linze'?'林泽派单':'直接派单'} · ${fmtTime(t.created_at)}</span><span class="bt-badge ${t.status}">${lbl}</span></div>
-        <div class="bt-task">${esc(t.task)}</div>
-        ${t.result ? `<div class="bt-res">${esc(t.result)}</div>` : ''}
-      </div>`;
-    }).join('') : '<p class="hint">还没有派单记录。在下面发一句任务，或跟林泽说相关的事就会自动派过来。</p>'}`;
+  </div>
+  <div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">
+    <button class="btn" id="botInfoBtn" style="padding:4px 9px;font-size:11.5px">说明</button>
+    <button class="btn" id="botToggleBtn" style="padding:4px 9px;font-size:11.5px">${bot.enabled ? '暂停' : '启用'}</button>
+    <button class="btn" id="botEditBtn" style="padding:4px 9px;font-size:11.5px">编辑</button>
+    <button class="btn" id="botDelBtn" style="padding:4px 9px;font-size:11.5px;color:var(--danger)">删除</button>
+  </div>`;
+  $('#botInfoBtn').onclick = () => openBotInfoModal(bot);
   $('#botToggleBtn').onclick = async () => {
     const r = await api('/api/bots/update', { id: bot.id, enabled: !bot.enabled });
-    bots = r.bots || bots; renderBotRoster(); renderBotView(bot.id);
+    bots = r.bots || bots; renderBotRoster(); renderBotView(bot.id, false);
   };
   $('#botEditBtn').onclick = () => openBotEditor(bot);
   $('#botDelBtn').onclick = async () => {
-    if (!confirm(`确定删除机器人「${bot.name}」吗？它的派单记录也会一起删掉。`)) return;
+    if (!confirm(`确定删除机器人「${bot.name}」吗？它的聊天记录也会一起删掉。`)) return;
     const r = await api('/api/bots/delete', { id: bot.id });
-    bots = r.bots || bots; activeBotId = null; switchView('chat');
+    bots = r.bots || bots; activeBotId = null; _clearBotPoll(); switchView('chat');
   };
+  const sc = $('#botScroll');
+  const wasNear = sc ? (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 140) : true;
+  const tr = await api('/api/bots/tasks?bot_id=' + botId);
+  if (activeBotId !== botId || currentView !== 'bot') return;
+  const rawTasks = tr.tasks || [];
+  // DB returns newest-first (DESC LIMIT 30); reverse so chat flows chronologically with latest message at bottom.
+  const tasks = rawTasks.slice().reverse();
+  if (!tasks.length){
+    st.innerHTML = `<div class="event-chip">还没有消息记录。直接在下方给「${esc(bot.name)}」发消息即可；点右上角「说明」可查看它的 SOP 与关键词。</div>`;
+  } else {
+    st.innerHTML = tasks.map(t => {
+      const lbl = { done:'已完成', running:'执行中…', failed:'失败' }[t.status] || t.status;
+      const src = t.source === 'linze' ? '林泽派单' : '直接发送';
+      const userTurn = `<div class="turn me">
+        <div class="bubble">${esc(t.task).replace(/\n/g,'<br>')}</div>
+        <div class="hint" style="font-size:10.5px;margin:3px 6px 0">${src} · ${fmtTime(t.created_at)}</div>
+      </div>`;
+      const botBody = t.result
+        ? md(t.result)
+        : (t.status === 'running'
+          ? `<span class="hint">已收到，正在处理中…</span>`
+          : `<span class="hint">（暂无回复内容）</span>`);
+      const botTurn = `<div class="turn bot">
+        <div style="font-size:11px;margin:0 0 3px 6px;display:flex;align-items:center;gap:6px">
+          <span style="width:8px;height:8px;border-radius:50%;background:${esc(bot.color||'#22c55e')}"></span>
+          <b>${esc(bot.name)}</b>
+          <span class="bt-badge ${esc(t.status)}" style="font-size:10px;padding:1px 6px">${lbl}</span>
+          ${t.finished_at ? `<span class="hint" style="font-size:10.5px">${fmtTime(t.finished_at)}</span>` : ''}
+        </div>
+        <div class="bubble">${botBody}</div>
+      </div>`;
+      return userTurn + botTurn;
+    }).join('');
+  }
+  const ta = $('#botInput');
+  if (ta) ta.placeholder = `直接给「${bot.name}」发消息…`;
+  if (stickBottom || wasNear) scrollBotBottom(false);
+  if (rawTasks.some(t => t.status === 'running') && _botSendingId !== botId){
+    _botPollTimer = setTimeout(() => {
+      if (activeBotId === botId && currentView === 'bot') renderBotView(botId, false);
+    }, 2500);
+  }
 }
 function openBotEditor(existing=null){
   const isEdit = !!existing;
@@ -4073,20 +4133,61 @@ async function openTeamPackModal(){
   }, true);
 }
 $('#btnTeamPack').onclick = openTeamPackModal;
-$('#botBackBtn').onclick = () => { activeBotId = null; switchView('chat'); };
+$('#botBackBtn').onclick = () => { _clearBotPoll(); activeBotId = null; switchView('chat'); };
 async function sendDirectBotTask(){
   const ta = $('#botInput'); const task = ta.value.trim();
-  if (!task || !activeBotId || busy) return;
-  busy = true; ta.value = ''; ta.style.height = 'auto';
+  const targetBotId = activeBotId;
+  if (!task || !targetBotId) return;
+  const st = $('#botStream');
+  if (_botSendingId === targetBotId || busy){
+    if (st){
+      const warn = document.createElement('div'); warn.className = 'event-chip';
+      warn.textContent = '当前还有任务在执行中，请等它返回后再发送。';
+      st.appendChild(warn); scrollBotBottom(true);
+      setTimeout(() => warn.remove(), 3500);
+    }
+    return;
+  }
+  const bot = bots.find(b => b.id === targetBotId);
+  const botLabel = bot ? bot.name : 'Bot';
+  _botSendingId = targetBotId;
+  _clearBotPoll();
+  ta.value = ''; ta.style.height = 'auto';
   $('#botSendBtn').disabled = true;
+  // Remove empty-state placeholder chip if present
+  if (st && st.children.length === 1 && st.firstElementChild.classList.contains('event-chip')) st.innerHTML = '';
+  const tmpUser = document.createElement('div'); tmpUser.className = 'turn me';
+  tmpUser.innerHTML = `<div class="bubble">${esc(task).replace(/\n/g,'<br>')}</div><div class="hint" style="font-size:10.5px;margin:3px 6px 0">已发送 · 刚刚</div>`;
+  const tmpWait = document.createElement('div'); tmpWait.className = 'turn bot';
+  const startMs = Date.now();
+  tmpWait.innerHTML = `<div style="font-size:11px;margin:0 0 3px 6px;display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:${esc(bot&&bot.color||'#22c55e')}"></span><b>${esc(botLabel)}</b><span class="bt-badge running" style="font-size:10px;padding:1px 6px">执行中…</span></div><div class="bubble"><span class="hint">${esc(botLabel)} 已收到，正在思考/查库中…（0s）</span></div>`;
+  if (st){ st.appendChild(tmpUser); st.appendChild(tmpWait); scrollBotBottom(true); }
+  const tick = setInterval(() => {
+    const s = Math.floor((Date.now() - startMs) / 1000);
+    const h = tmpWait.querySelector('.hint');
+    if (h) h.textContent = `${botLabel} 已收到，正在思考/查库中…（${s}s）`;
+  }, 1000);
   try {
-    const r = await api('/api/bots/dispatch', { id: activeBotId, task });
+    const r = await api('/api/bots/dispatch', { id: targetBotId, task });
     if (r.bots) bots = r.bots;
     renderBotRoster();
-    await renderBotView(activeBotId);
-    if (r.error) alert(r.error);
+    if (activeBotId === targetBotId && currentView === 'bot'){
+      await renderBotView(targetBotId, true);
+    }
+    if (r.error && st && activeBotId === targetBotId){
+      const err = document.createElement('div'); err.className = 'event-chip';
+      err.style.color = 'var(--danger)'; err.textContent = r.error;
+      st.appendChild(err); scrollBotBottom(true);
+    }
+  } catch(e){
+    if (st && activeBotId === targetBotId){
+      tmpWait.innerHTML = `<div style="font-size:11px;margin:0 0 3px 6px"><b>${esc(botLabel)}</b></div><div class="bubble" style="color:var(--danger)">发送失败：${esc((e && e.message) || '网络异常')}</div>`;
+      scrollBotBottom(true);
+    }
   } finally {
-    busy = false; $('#botSendBtn').disabled = false;
+    clearInterval(tick);
+    _botSendingId = null;
+    $('#botSendBtn').disabled = false;
   }
 }
 $('#botSendBtn').onclick = sendDirectBotTask;
