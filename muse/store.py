@@ -425,7 +425,28 @@ class Store:
             r["args"] = json.loads(r["args"])
         return r
 
-    def list_pending(self, status: str = "pending") -> list[dict]:
+    def expire_stale_pending(self, max_age_hours: int = 24) -> int:
+        """Auto-expire stale pending approval requests so days-old cards never haunt casual chats."""
+        from datetime import timedelta
+        cutoff = (datetime.now() - timedelta(hours=max(1, int(max_age_hours)))).replace(microsecond=0).isoformat()
+        cur = self._exec(
+            "UPDATE pending_actions SET status='expired', result='超过 24 小时未处理，已自动过期', resolved_at=? "
+            "WHERE status='pending' AND created_at < ?",
+            (now_iso(), cutoff),
+        )
+        return cur.rowcount
+
+    def dismiss_all_pending(self, status: str = "rejected", note: str = "用户一键全部忽略") -> int:
+        """Bulk-dismiss all currently pending approval requests."""
+        cur = self._exec(
+            "UPDATE pending_actions SET status=?, result=?, resolved_at=? WHERE status='pending'",
+            (status, note, now_iso()),
+        )
+        return cur.rowcount
+
+    def list_pending(self, status: str = "pending", *, auto_expire: bool = True) -> list[dict]:
+        if status == "pending" and auto_expire:
+            self.expire_stale_pending(24)
         rows = self._all("SELECT * FROM pending_actions WHERE status=? ORDER BY id", (status,))
         for r in rows:
             r["args"] = json.loads(r["args"])

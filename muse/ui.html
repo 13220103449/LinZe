@@ -1481,12 +1481,45 @@ async function playTTS(text, btn){
 }
 
 function renderPending(items){
-  for (const p of items){
+  const list = Array.isArray(items) ? items : [];
+  const alive = new Set(list.map(p => p.id));
+  for (const [id, el] of pendingCards.entries()){
+    if (!alive.has(id)){ el.remove(); pendingCards.delete(id); }
+  }
+  let bulkBar = $('#pendingBulkBar');
+  if (list.length >= 2){
+    if (!bulkBar){
+      bulkBar = document.createElement('div');
+      bulkBar.id = 'pendingBulkBar';
+      bulkBar.className = 'approval-card';
+      bulkBar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:8px 12px;margin-bottom:6px;';
+      bulkBar.innerHTML = `<span class="hint" id="pendingBulkTxt" style="margin:0"></span><button class="btn" id="pendingDismissAll" style="padding:4px 10px;font-size:12px">全部忽略</button>`;
+      bulkBar.querySelector('#pendingDismissAll').onclick = async () => {
+        if (!confirm(`确定忽略全部 ${pendingCards.size} 条待审批请求？`)) return;
+        await api('/api/pending/dismiss_all', {});
+        await poll(); await loadOverview();
+      };
+      $('#stream').appendChild(bulkBar);
+    }
+    bulkBar.querySelector('#pendingBulkTxt').textContent = `共 ${list.length} 条待审批（超 24 小时会自动过期）`;
+  } else if (bulkBar){
+    bulkBar.remove();
+  }
+  for (const p of list){
     if (pendingCards.has(p.id)) continue;
     const card = document.createElement('div'); card.className = 'approval-card';
-    card.innerHTML = `<div class="ah">🔐 需要你授权 #${p.id}</div><div class="as"></div>
+    const ts = p.created_at ? ` · ${fmtTime(p.created_at)}` : '';
+    const sum = String(p.summary || '');
+    const isLong = sum.length > 220 || sum.includes('\n');
+    card.innerHTML = `<div class="ah">🔐 需要你授权 #${p.id}${esc(ts)}</div><div class="as"></div>
       <div class="ab"><button class="btn primary">允许</button><button class="btn" title="仅非红线操作可记住，后续可在审批设置中撤销">始终允许</button><button class="btn">拒绝</button></div>`;
-    card.querySelector('.as').textContent = p.summary;
+    const asEl = card.querySelector('.as');
+    if (isLong){
+      const short = sum.replace(/\s+/g, ' ').slice(0, 180) + '…';
+      asEl.innerHTML = `<details><summary style="cursor:pointer">${esc(short)}</summary><pre style="white-space:pre-wrap;word-break:break-all;margin:6px 0 0;font-size:12px">${esc(sum)}</pre></details>`;
+    } else {
+      asEl.textContent = sum;
+    }
     const [ok, alwaysBtn, no] = card.querySelectorAll('button');
     const resolve = async (approve, alwaysAllow = false) => {
       ok.disabled = alwaysBtn.disabled = no.disabled = true;

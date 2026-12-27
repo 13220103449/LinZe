@@ -74,6 +74,23 @@ class TestV314Upstream(unittest.TestCase):
                 ag._summarizing_cids.add(1)
                 self.assertNotIn(2, ag._summarizing_cids)
 
+    def test_stale_pending_auto_expires_and_dismiss_all(self):
+        from datetime import datetime, timedelta
+        with tempfile.TemporaryDirectory() as tmp:
+            with Store(tmp) as store:
+                old_id = store.add_pending("run_shell", {"command": "ls"}, "old cmd")
+                old_ts = (datetime.now() - timedelta(days=4)).replace(microsecond=0).isoformat()
+                store._exec("UPDATE pending_actions SET created_at=? WHERE id=?", (old_ts, old_id))
+                fresh_id = store.add_pending("run_shell", {"command": "pwd"}, "fresh cmd")
+
+                active = store.list_pending()
+                self.assertEqual([p["id"] for p in active], [fresh_id])
+                self.assertEqual(store.get_pending(old_id)["status"], "expired")
+
+                store.add_pending("run_shell", {"command": "whoami"}, "fresh cmd 2")
+                self.assertEqual(store.dismiss_all_pending(), 2)
+                self.assertEqual(store.list_pending(), [])
+
 
 if __name__ == "__main__":
     unittest.main()
