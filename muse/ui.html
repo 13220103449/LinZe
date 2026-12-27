@@ -1684,7 +1684,12 @@ async function sendMessage(overrideText){
     const r = await api('/api/chat', { text, conversation_id: currentCid, client_msg_id: genMsgId() });
     tmp.remove(); showTyping(false);
     await poll();
-    if (r.preempted){
+    if (r.oldchat && r.reply){
+      const ev = document.createElement('div'); ev.className = 'event-chip oldchat-quote';
+      ev.style.cssText = 'white-space:pre-wrap;text-align:left;border-radius:12px;max-width:100%;overflow-wrap:anywhere';
+      ev.textContent = text + '\n\n' + r.reply;
+      $('#stream').appendChild(ev);
+    } else if (r.preempted){
       const ev = document.createElement('div'); ev.className = 'event-chip';
       ev.textContent = '⏹ 已打断上一条尚未输出的生成。';
       $('#stream').appendChild(ev);
