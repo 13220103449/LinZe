@@ -250,17 +250,17 @@ def build_join_prompt(name: str, hub_url: str, raw_token: str, region: str = "au
     return (
         f"请帮我在这台设备上自动下载、安装并启动「林泽（LinZe）」，然后把它作为节点「{name}」加入我的主节点。\n"
         f"按顺序自动完成（不要让我手动敲命令）：\n"
-        f"1. 检测当前系统（macOS / Linux / Windows）和 python3（需 3.10+），无 git 时改用 ZIP 下载。\n"
-        f"2. 从 GitHub 拉取林泽到干净目录（如 ~/LinZe 或 %USERPROFILE%\\LinZe）：\n"
+        f"1. 检测当前系统（macOS / Linux / Windows）和 **Python 3.12+**（v2 使用了 PEP 701 f-string，3.10/3.11 会报语法错误；缺 Python 3.12 或 git 时先安装）。\n"
+        f"2. **必须**从 GitHub 的 **`{REPO_BRANCH}` 分支**拉取林泽到干净目录（如 ~/LinZe 或 %USERPROFILE%\\LinZe；`main` 是旧线，没有 /api/ping 协议）：\n"
         f"   git clone -b {REPO_BRANCH} {REPO_URL} ~/LinZe\n"
-        f"   （若目录已存在则执行 git -C ~/LinZe pull --ff-only）\n"
-        f"3. 选一个空闲端口（默认 8765）；若需被主节点访问请监听 0.0.0.0，并在 config.json 里自动生成随机 server.access_token（至少 24 位），仅保存在本机，不要打印或回传给主节点。然后以后台守护方式启动林泽（macOS/Linux 可用 nohup python3 run.py > linze.log 2>&1 &；Windows 可用 Start-Process），并验证 GET http://127.0.0.1:<端口>/api/ping 返回 200。\n"
-        f"4. 确定主节点能访问到本机的 URL（优先 Tailscale 100.x.y.z，其次局域网 IP，公网服务器用公网 IP/域名；不要填 127.0.0.1）。同时探测本机可用能力标签（基础为 {caps_json}；如检测到本机运行 Ollama 或有 NVIDIA/Apple GPU 或可用 TTS 再追加对应标签）。\n"
-        f"5. 用下面这条单次邀请码调用主节点登记接口（无需任何管理员密码）：\n"
+        f"   （若目录已存在则执行 git -C ~/LinZe fetch && git -C ~/LinZe checkout {REPO_BRANCH} && git -C ~/LinZe pull --ff-only）\n"
+        f"3. 选一个空闲端口（默认 8765）；在 `config.json` 中设置 `server.host=\"0.0.0.0\"`、`server.port=<端口>`，并自动生成随机 `server.access_token`（至少 24 位，仅保存本机，绝不打印或回传给主节点）。然后用 **`python3.12 -m muse serve --port <端口>`** 以后台守护方式启动（仓库根目录没有 `run.py`！macOS/Linux 用 nohup/supervisord/launchd；Windows 用 Start-Process），并验证 `GET http://127.0.0.1:<端口>/api/ping` 返回 200。\n"
+        f"4. 确定主节点能访问到本机的 URL（优先 Tailscale 100.x.y.z，其次局域网 IP，公网服务器用公网 IP/域名；不要填 127.0.0.1 或 169.254.x.x 链路本地地址）。同时探测本机可用能力标签（基础为 {caps_json}；如检测到 Ollama/NVIDIA或Apple GPU/TTS 再追加对应标签）。\n"
+        f"5. **仅当第 4 步已获得主节点可达地址时**，再用下面这条单次邀请码调用主节点登记接口（若当前位于无公网/无 Tailscale 的 NAT 或云容器内，请先停下不要消耗邀请码，告诉我选 Tailscale 还是 Cloudflare Tunnel）：\n"
         f"   POST {hub_url}/api/nodes/join\n"
         f"   Content-Type: application/json\n"
         f"   JSON Body: {{\"invite_token\":\"{raw_token}\",\"url\":\"http://<本机可达IP>:<端口>\",\"region\":\"<{reg_hint}>\",\"capabilities\":{caps_json}}}\n"
-        f"6. 确认接口返回 ok=true，最后把「安装路径 / 本机访问地址 / 节点加入状态与测速延迟」汇总给我；若本机位于 NAT 后没有主节点可达地址，请说明原因并帮我提示用 Tailscale 或 Cloudflare Tunnel 暴露端口。\n"
+        f"6. 确认接口返回 ok=true，最后把「安装路径 / 本机访问地址 / 节点加入状态与测速延迟」汇总给我。\n"
         f"说明：该邀请码单次有效、有效期至 {expires_at}，不包含主节点管理员密钥。"
     )
 
@@ -343,6 +343,8 @@ def accept_node_invite(store, raw_token: str, node_url: str, *, region: str = ""
     host = (urllib.parse.urlparse(clean_url).hostname or "").lower()
     if host in ("127.0.0.1", "localhost", "::1") and client_ip not in ("", "127.0.0.1", "::1"):
         return 400, {"ok": False, "error": "远程节点不能填写 127.0.0.1/localhost，请填写主节点可访问的局域网、Tailscale 或公网地址"}
+    if host.startswith("169.254."):
+        return 400, {"ok": False, "error": "169.254.x.x 是链路本地地址，主节点无法路由访问，请先配置 Tailscale 或 Cloudflare Tunnel"}
 
     want_hash = _hash_token(tok)
     candidates = store._all("SELECT * FROM node_invites WHERE status='pending'")

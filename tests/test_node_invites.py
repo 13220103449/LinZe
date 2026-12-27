@@ -28,6 +28,9 @@ class NodeInviteTests(unittest.TestCase):
                 self.assertTrue(res["ok"])
                 prompt = res["agent_prompt"]
                 self.assertIn("https://github.com/13220103449/LinZe.git", prompt)
+                self.assertIn("Python 3.12+", prompt)
+                self.assertIn("-m muse serve", prompt)
+                self.assertNotIn("nohup python3 run.py", prompt)
                 self.assertIn("客厅 Windows", prompt)
                 self.assertIn("https://linze.dhmip.cn/api/nodes/join", prompt)
                 self.assertIn("lz_join_", prompt)
