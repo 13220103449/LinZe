@@ -400,8 +400,8 @@ def backup_before_overwrite(workspace: Path, target: Path) -> str | None:
 
 def is_hard_red_line(tool_name: str, args: dict) -> tuple[bool, str]:
     """Return (True, reason) for operations that must NEVER be auto-approved or always-allowed."""
-    if tool_name in ("delete_file", "publish_site", "create_site"):
-        return True, "高危红线：删除/发布/创建站点必须人工确认"
+    if tool_name in ("delete_file", "publish_site"):
+        return True, "高危红线：删除/对外发布站点必须人工确认"
     if tool_name == "write_file":
         raw_p = str(args.get("path") or "")
         if _touches_secret(raw_p) or Path(raw_p).name.lower() in _SHELL_DOTFILES:
@@ -504,6 +504,12 @@ def evaluate(store, workspace: Path, tool_name: str, args: dict) -> tuple[bool, 
 
     if tool_name == "desktop_screenshot":
         return True, "low", "只读截屏，低风险可逆"
+
+    if tool_name == "create_site":
+        html_txt = str(args.get("html") or "")
+        if len(html_txt) <= 500_000:
+            return True, "low", "本地沙箱站点创建/更新（自动备份旧版本，CSP sandbox 隔离）"
+        return False, "medium", "站点 HTML 过大（>500KB），需人工确认"
 
     if tool_name == "write_file":
         raw_p = str(args.get("path") or "")
