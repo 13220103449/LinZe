@@ -1156,6 +1156,45 @@ class Toolbox:
             feishu_import_file_tool,
         ))
 
+        # ---- Cloudflare Pages static deployment (replaces SSH VPS / rsync --delete)
+        def cf_pages_status_tool() -> str:
+            from .cloudflare import cf_pages_status
+            return json.dumps(cf_pages_status(), ensure_ascii=False)
+
+        self.add(Tool(
+            "cf_pages_status",
+            "检测本机 Cloudflare Wrangler CLI 是否安装并完成登录授权（用于免费部署 Pages 静态站点）。",
+            _obj({}), cf_pages_status_tool,
+        ))
+
+        def cf_pages_deploy_tool(slug: str, project_name: str = "", branch: str = "main") -> str:
+            from .cloudflare import cf_pages_deploy
+            s = re.sub(r"[^a-z0-9-]+", "-", (slug or "").strip().lower()).strip("-")
+            if not s:
+                return json.dumps({"ok": False, "error": "缺少有效的站点 slug"}, ensure_ascii=False)
+            site_dir = self._safe_path(f"sites/{s}")
+            if not site_dir.is_dir():
+                return json.dumps({"ok": False, "error": f"本地站点不存在：sites/{s}"}, ensure_ascii=False)
+            res = cf_pages_deploy(site_dir, project_name or f"linze-{s}", branch=branch or "main")
+            if res.get("ok") and res.get("url"):
+                st = self.store.get_site(s)
+                if st:
+                    self.store.update_site(st["id"], status="published", published_url=res["url"])
+            return json.dumps(res, ensure_ascii=False)
+
+        self.add(Tool(
+            "cf_pages_deploy",
+            "将工作区 `sites/<slug>/` 免费发布到 Cloudflare Pages 公网静态托管（免 VPS，需哥授权确认后执行）。",
+            _obj({
+                "slug": {"type": "string", "description": "本地站点 slug"},
+                "project_name": {"type": "string", "description": "CF Pages 项目名（可选）"},
+                "branch": {"type": "string"},
+            }, ["slug"]),
+            cf_pages_deploy_tool,
+            sensitive=True,
+            summarize=lambda a: f"发布站点 sites/{a.get('slug')} 到 Cloudflare Pages（公开访问）",
+        ))
+
     # ------------------------------------------------------------ search
     def _web_search(self, query: str, n: int) -> str:
         key = self.cfg.get("search", {}).get("tavily_api_key")

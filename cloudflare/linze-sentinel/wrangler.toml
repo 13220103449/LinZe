@@ -1,0 +1,18 @@
+name = "linze-sentinel"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ORIGIN_URL = "https://linze.dhmip.cn"
+PING_PATH = "/api/ping"
+MAX_KEEP_ROWS = "2000"
+
+[triggers]
+# Probe every 5 minutes (288 checks/day, far inside Free tier limits)
+crons = ["*/5 * * * *"]
+
+# Fill database_id after running: wrangler d1 create linze-sentinel-db
+[[d1_databases]]
+binding = "DB"
+database_name = "linze-sentinel-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
