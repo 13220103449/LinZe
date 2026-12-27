@@ -1611,10 +1611,10 @@ function showTyping(on){
     $('#stream').appendChild(typingEl); scrollBottom();
     $('#drStatus').textContent = '🛠 思考中…';
     $('#fcStatus').textContent = '思考中…';
-    $('#sendIcon').innerHTML = '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>';
+    if ($('#sendIcon')) $('#sendIcon').innerHTML = '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>';
   } else if (!on && typingEl){
     typingEl.remove(); typingEl = null; updateStatus();
-    $('#sendIcon').innerHTML = '<path d="M12 19V5M5 12l7-7 7 7"/>';
+    if ($('#sendIcon')) $('#sendIcon').innerHTML = '<path d="M12 19V5M5 12l7-7 7 7"/>';
   }
 }
 function showErr(msg){
@@ -1663,22 +1663,24 @@ async function sendMessage(overrideText){
   if (currentView !== 'chat') switchView('chat');
   busy = true;
   const _sb = $('#btnSend');
-  const _sbHtml = _sb ? _sb.innerHTML : '';
-  if (_sb){ _sb.innerHTML = '⏹'; _sb.title = '打断/停止当前回复（若尚未吐字）'; }
+  if (_sb) _sb.title = '打断/停止当前回复（若尚未吐字）';
   if (overrideText === undefined){ ta.value = ''; autosize(); }
   if (text.startsWith('/')){
-    const r = await api('/api/chat', { text, conversation_id: currentCid });
-    const ev = document.createElement('div'); ev.className = 'event-chip';
-    ev.style.whiteSpace = 'pre-wrap'; ev.style.textAlign = 'left'; ev.style.borderRadius = '12px';
-    ev.textContent = r.reply || friendlyErr(r.error_code, r.error); $('#stream').appendChild(ev);
-    busy = false; if (_sb){ _sb.innerHTML = _sbHtml; _sb.title = ''; }
-    scrollBottom(); await poll(); await loadOverview(); return;
+    try {
+      const r = await api('/api/chat', { text, conversation_id: currentCid });
+      const ev = document.createElement('div'); ev.className = 'event-chip';
+      ev.style.whiteSpace = 'pre-wrap'; ev.style.textAlign = 'left'; ev.style.borderRadius = '12px';
+      ev.textContent = r.reply || friendlyErr(r.error_code, r.error); $('#stream').appendChild(ev);
+      scrollBottom(); await poll(); await loadOverview();
+    } catch(e){ showErr(e.message); }
+    finally { busy = false; if (_sb) _sb.title = '发送'; }
+    return;
   }
   const tmp = document.createElement('div'); tmp.className = 'turn me';
   tmp.innerHTML = `<div class="bubble">${esc(text).replace(/\n/g,'<br>')}</div>`;
   $('#stream').appendChild(tmp); scrollBottom();
-  showTyping(true);
   try {
+    showTyping(true);
     const r = await api('/api/chat', { text, conversation_id: currentCid, client_msg_id: genMsgId() });
     tmp.remove(); showTyping(false);
     await poll();
@@ -1689,7 +1691,7 @@ async function sendMessage(overrideText){
     } else if (r.error) showErr(friendlyErr(r.error_code, r.error));
     loadOverview();
   } catch(e){ tmp.remove(); showTyping(false); showErr(e.message); }
-  busy = false; if (_sb){ _sb.innerHTML = _sbHtml; _sb.title = ''; }
+  finally { busy = false; if (_sb) _sb.title = '发送'; }
   scrollBottom();
 }
 function autosize(){ const ta = $('#input'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 132) + 'px'; }
