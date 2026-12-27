@@ -42,7 +42,7 @@ _READONLY_SUBCMDS = {
     "pip3": {"--version", "list", "show"},
     "brew": {"--version", "list", "info"},
 }
-_SAFE_OVERWRITE_EXTS = {".md", ".txt", ".csv", ".tsv", ".log", ".note"}
+_SAFE_OVERWRITE_EXTS = {".md", ".txt", ".csv", ".tsv", ".log", ".note", ".json", ".yaml", ".yml", ".html", ".css"}
 
 _SECRET_TOKENS = (
     ".ssh", ".gnupg", ".aws", ".kube", ".secret", ".secrets",
@@ -56,8 +56,9 @@ _SECRET_TOKENS = (
     "passwords.md", "openclaw.json", "keychain", "cookies",
 )
 _SHELL_DOTFILES = {".zshrc", ".bashrc", ".profile", ".bash_profile", ".zprofile", ".zshenv", ".bash_login"}
-_SHELL_BYPASS_CHARS = ("$", "`", "&", ";", "\n", "\r", ">", "<")
+_SHELL_HARD_BYPASS_CHARS = ("$", "`", ";", "\n", "\r", ">", "<")
 _GLOB_CHARS = ("*", "?", "[", "]")
+_FIND_PATTERN_FLAGS = frozenset({"-name", "-iname", "-path", "-ipath"})
 
 # Hard red-line patterns that must NEVER be auto-approved in any mode
 _HARD_RED_PATTERNS = [
@@ -95,85 +96,260 @@ def _touches_secret(text: str) -> bool:
     return False
 
 
-def _is_home_root_arg(arg: str) -> bool:
+def _split_and_chains(cmd: str) -> tuple[list[str] | None, str]:
+    """Split on `&&` outside quotes; reject single `&` (background exec) and `||`."""
+    parts: list[str] = []
+    buf: list[str] = []
+    quote: str | None = None
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if quote is not None:
+            buf.append(ch)
+            if ch == "\\" and quote == '"' and i + 1 < n:
+                buf.append(cmd[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "\\":
+            if i + 1 < n:
+                buf.append(ch)
+                buf.append(cmd[i + 1])
+                i += 2
+                continue
+            return None, "尾随转义符"
+        if ch == "&":
+            if i + 1 < n and cmd[i + 1] == "&":
+                seg = "".join(buf).strip()
+                if not seg:
+                    return None, "空 && 子命令"
+                parts.append(seg)
+                buf = []
+                i += 2
+                continue
+            return None, "含单个 & 后台执行符"
+        if ch == "|" and i + 1 < n and cmd[i + 1] == "|":
+            return None, "含 || 条件执行符"
+        buf.append(ch)
+        i += 1
+    if quote is not None:
+        return None, "引号未闭合"
+    tail = "".join(buf).strip()
+    if not tail:
+        return None, "空子命令"
+    parts.append(tail)
+    return parts, ""
+
+
+def _split_pipes(seg: str) -> list[str] | None:
+    """Split one && segment on single `|` outside quotes."""
+    parts: list[str] = []
+    buf: list[str] = []
+    quote: str | None = None
+    i = 0
+    n = len(seg)
+    while i < n:
+        ch = seg[i]
+        if quote is not None:
+            buf.append(ch)
+            if ch == "\\" and quote == '"' and i + 1 < n:
+                buf.append(seg[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "\\":
+            if i + 1 < n:
+                buf.append(ch)
+                buf.append(seg[i + 1])
+                i += 2
+                continue
+            return None
+        if ch == "|":
+            p = "".join(buf).strip()
+            if not p:
+                return None
+            parts.append(p)
+            buf = []
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    if quote is not None:
+        return None
+    tail = "".join(buf).strip()
+    if not tail:
+        return None
+    parts.append(tail)
+    return parts
+
+
+def _has_unquoted_glob(stage: str) -> bool:
+    quote: str | None = None
+    i = 0
+    n = len(stage)
+    while i < n:
+        ch = stage[i]
+        if quote is not None:
+            if ch == "\\" and quote == '"' and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            i += 1
+            continue
+        if ch == "\\":
+            i += 2
+            continue
+        if ch in _GLOB_CHARS:
+            return True
+        i += 1
+    return False
+
+
+def _is_home_root_arg(arg: str, base_cwd: Path | None = None) -> bool:
     s = (arg or "").strip()
     if s in ("~", "~/", "/"):
         return True
     try:
         home = Path.home().resolve()
-        p = Path(s).expanduser().resolve()
+        raw = Path(s).expanduser()
+        p = raw.resolve() if raw.is_absolute() else ((base_cwd or Path.cwd()) / raw).resolve()
         return p == home or p == Path("/")
     except Exception:
         return True
 
 
 def is_readonly_shell(cmd: str) -> tuple[bool, str]:
-    """Return (True, reason) only if every pipeline stage is strictly read-only, non-glob, non-secret."""
+    """Return (True, reason) only if every `&&` / `|` stage is strictly read-only, non-secret.
+
+    Allows benign secretary chains like:
+      `cd ~/.openclaw/workspace/agents/starbucks && ls -la && find . -iname "*ADT*"`
+    while strictly blocking single `&`, `;`, `||`, `$`, `` ` ``, `>`, `<`, newlines,
+    unquoted globs (`cat ~/.ss*/id_rsa`), recursive scans of `~` or `/`, secret paths,
+    and write/exec flags (`find -delete/-exec`, `sort -o`, `git -c`).
+    """
     s = (cmd or "").strip()
     if not s:
         return False, "空命令"
-    # Block &, ;, &&, ||, $, `, >, <, newlines (single '&' backgrounds arbitrary commands!)
-    if any(ch in s for ch in _SHELL_BYPASS_CHARS):
+    # Always reject variable/command substitution, semicolons, redirects, and multiline scripts
+    if any(ch in s for ch in _SHELL_HARD_BYPASS_CHARS):
         return False, "含复合控制符、变量展开或重定向"
-    # Block shell globs (* ? [ ]) which bypass secret-path checks like `cat ~/.ss*/id_rsa`
-    if any(ch in s for ch in _GLOB_CHARS):
-        return False, "含通配符，无法保证不触及敏感路径"
     if _touches_secret(s):
         return False, "涉及敏感凭据路径"
     if any(p.search(s) for p in _HARD_RED_PATTERNS):
         return False, "命中高危红线"
 
-    stages = [part.strip() for part in s.split("|")]
-    if not all(stages):
-        return False, "无效管道"
-    for st in stages:
-        try:
-            toks = shlex.split(st)
-        except ValueError:
-            return False, "无法安全解析参数"
-        if not toks:
-            return False, "空子命令"
-        prog = Path(toks[0]).name
-        args = toks[1:]
-        # Block recursive grep/rg/find/du/tree scanning home root or "/" (exposes dotfiles/secrets)
-        if prog in ("grep", "egrep", "fgrep", "rg", "find", "du", "tree", "ls"):
-            is_rec = (
-                prog == "find"
-                or any(a in ("-r", "-R", "--recursive") or (a.startswith("-") and not a.startswith("--") and ("r" in a[1:] or "R" in a[1:])) for a in args)
-                or prog in ("rg", "tree")
-            )
-            if is_rec and any(_is_home_root_arg(a) for a in args if not a.startswith("-")):
-                return False, f"禁止对主目录或根目录递归执行 {prog}"
-        # Block write/exec flags across read-only commands
-        if prog in ("sort", "git", "uniq", "grep", "egrep", "fgrep", "rg"):
-            for a in args:
-                if a in ("-o", "--output", "-T", "--temporary-directory", "--compress-program", "--files0-from", "--exec-path") \
-                        or a.startswith(("--output=", "--compress-program=", "--files0-from=", "--temporary-directory=", "--exec-path=")):
-                    return False, f"{prog} 含写入/输出/执行参数"
-                if prog == "git" and (a == "-c" or a.startswith("-c")):
-                    return False, "git -c 可能执行任意命令"
-                if prog == "sort" and a.startswith("-o"):
-                    return False, "sort 含 -o 输出参数"
-        if prog == "sort":
-            if any(a.startswith("-") and not a.startswith("--") and ("o" in a[1:] or "T" in a[1:]) for a in args):
-                return False, "sort 含 -o/-T 输出参数"
-        if prog == "uniq":
-            pos = [a for a in args if not a.startswith("-")]
-            if len(pos) >= 2:
-                return False, "uniq 含输出文件参数"
-        if prog == "find":
-            bad_find = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls", "-fprint0")
-            if any(t in bad_find for t in args):
-                return False, "find 含写/执行参数"
-            continue
-        if prog in _READONLY_SUBCMDS:
-            allowed_sub = _READONLY_SUBCMDS[prog]
-            if len(toks) >= 2 and toks[1] in allowed_sub:
+    chain, err = _split_and_chains(s)
+    if chain is None:
+        return False, err
+
+    tracked_cwd: Path | None = None
+    for chain_seg in chain:
+        stages = _split_pipes(chain_seg)
+        if not stages:
+            return False, "无效管道"
+        for st in stages:
+            if _has_unquoted_glob(st):
+                return False, "含未加引号的通配符，无法保证不触及敏感路径"
+            try:
+                toks = shlex.split(st)
+            except ValueError:
+                return False, "无法安全解析参数"
+            if not toks:
+                return False, "空子命令"
+            prog = Path(toks[0]).name
+            args = toks[1:]
+            # Pure directory change tracked across subsequent `&&` stages
+            if prog == "cd":
+                if len(stages) != 1 or len(args) > 1:
+                    return False, "cd 用法不支持自动放行"
+                target = args[0] if args else "~"
+                if _touches_secret(target):
+                    return False, "目标目录涉及敏感凭据路径"
+                if any(ch in target for ch in _GLOB_CHARS):
+                    return False, "cd 目标含通配符"
+                try:
+                    raw_t = Path(target).expanduser()
+                    tracked_cwd = raw_t.resolve() if raw_t.is_absolute() else ((tracked_cwd or Path.cwd()) / raw_t).resolve()
+                except Exception:
+                    return False, "cd 目标目录无效"
                 continue
-            return False, f"{prog} 子命令不属于只读范围"
-        if prog in _READONLY_CMDS:
-            continue
-        return False, f"命令 {prog} 不在只读白名单"
+            # Quoted globs are ONLY allowed as the literal pattern right after `find -name/-iname/-path/-ipath`
+            skip_glob_idxs: set[int] = set()
+            if prog == "find":
+                for idx, a in enumerate(args[:-1]):
+                    if a in _FIND_PATTERN_FLAGS:
+                        skip_glob_idxs.add(idx + 1)
+            for idx, a in enumerate(args):
+                if idx not in skip_glob_idxs and any(ch in a for ch in _GLOB_CHARS):
+                    if prog not in ("grep", "egrep", "fgrep", "rg"):
+                        return False, f"{prog} 含通配符参数"
+            # Block recursive grep/rg/find/du/tree/ls scanning home root or "/" (exposes dotfiles/secrets)
+            if prog in ("grep", "egrep", "fgrep", "rg", "find", "du", "tree", "ls"):
+                is_rec = (
+                    prog == "find"
+                    or any(a in ("-r", "-R", "--recursive") or (a.startswith("-") and not a.startswith("--") and ("r" in a[1:] or "R" in a[1:])) for a in args)
+                    or prog in ("rg", "tree")
+                )
+                pos_args = [a for idx, a in enumerate(args) if not a.startswith("-") and idx not in skip_glob_idxs]
+                if prog == "find" and not pos_args:
+                    pos_args = ["."]
+                if is_rec and any(_is_home_root_arg(a, tracked_cwd) for a in pos_args):
+                    return False, f"禁止对主目录或根目录递归执行 {prog}"
+                if prog in ("grep", "egrep", "fgrep", "rg") and is_rec and len(pos_args) <= 1 and tracked_cwd is not None:
+                    if _is_home_root_arg(".", tracked_cwd):
+                        return False, f"禁止对主目录或根目录递归执行 {prog}"
+            # Block write/exec flags across read-only commands
+            if prog in ("sort", "git", "uniq", "grep", "egrep", "fgrep", "rg"):
+                for a in args:
+                    if a in ("-o", "--output", "-T", "--temporary-directory", "--compress-program", "--files0-from", "--exec-path") \
+                            or a.startswith(("--output=", "--compress-program=", "--files0-from=", "--temporary-directory=", "--exec-path=")):
+                        return False, f"{prog} 含写入/输出/执行参数"
+                    if prog == "git" and (a == "-c" or a.startswith("-c")):
+                        return False, "git -c 可能执行任意命令"
+                    if prog == "sort" and a.startswith("-o"):
+                        return False, "sort 含 -o 输出参数"
+            if prog == "sort":
+                if any(a.startswith("-") and not a.startswith("--") and ("o" in a[1:] or "T" in a[1:]) for a in args):
+                    return False, "sort 含 -o/-T 输出参数"
+            if prog == "uniq":
+                pos = [a for a in args if not a.startswith("-")]
+                if len(pos) >= 2:
+                    return False, "uniq 含输出文件参数"
+            if prog == "find":
+                bad_find = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls", "-fprint0")
+                if any(t in bad_find for t in args):
+                    return False, "find 含写/执行参数"
+                continue
+            if prog in _READONLY_SUBCMDS:
+                allowed_sub = _READONLY_SUBCMDS[prog]
+                if len(toks) >= 2 and toks[1] in allowed_sub:
+                    continue
+                return False, f"{prog} 子命令不属于只读范围"
+            if prog in _READONLY_CMDS:
+                continue
+            return False, f"命令 {prog} 不在只读白名单"
     return True, "只读查询命令"
 
 
@@ -351,7 +527,7 @@ def evaluate(store, workspace: Path, tool_name: str, args: dict) -> tuple[bool, 
         if ro_ok:
             return True, "low", ro_reason
         if mode == "full_auto":
-            if any(ch in cmd for ch in _SHELL_BYPASS_CHARS) or any(ch in cmd for ch in _GLOB_CHARS):
+            if any(ch in cmd for ch in (*_SHELL_HARD_BYPASS_CHARS, "&")) or any(ch in cmd for ch in _GLOB_CHARS):
                 return False, "high", "含复合符/重定向/展开/通配符，需人工确认"
             if _MEDIUM_RISK_TOKENS.search(cmd):
                 return False, "high", "变更/系统/外部命令需人工确认"

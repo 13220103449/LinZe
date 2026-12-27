@@ -27,7 +27,14 @@ class TestApproval(unittest.TestCase):
         self.assertTrue(is_readonly_shell("ls ~/.openclaw | head -n 10")[0])
         self.assertTrue(is_readonly_shell("git status")[0])
         self.assertTrue(is_readonly_shell("find . -maxdepth 2")[0])
-        self.assertFalse(is_readonly_shell("find . -name '*.md'")[0])
+        self.assertTrue(is_readonly_shell("find . -name '*.md'")[0])
+        self.assertTrue(is_readonly_shell("cd ~/.openclaw/workspace/agents/starbucks && ls -la && find . -iname '*ADT*' | head -20")[0])
+        self.assertTrue(is_readonly_shell("cd ~/.openclaw/workspace/agents/starbucks && ls scripts/ | grep -i adt")[0])
+        self.assertFalse(is_readonly_shell("cd ~ && grep -ri secret .")[0])
+        self.assertFalse(is_readonly_shell("cd ~/.ssh && ls")[0])
+        self.assertFalse(is_readonly_shell("echo hi & id")[0])
+        self.assertFalse(is_readonly_shell("echo hi || id")[0])
+        self.assertFalse(is_readonly_shell("cat ~/.ss*/id_rsa")[0])
         self.assertFalse(is_readonly_shell("find . -delete")[0])
         self.assertFalse(is_readonly_shell("rm -rf /tmp/foo")[0])
         self.assertFalse(is_readonly_shell("ls; rm a")[0])
@@ -94,6 +101,41 @@ class TestApproval(unittest.TestCase):
             store = Store(td)
             self.assertEqual(get_policy(store), "strict")
             self.assertFalse(set_policy(store, "bogus")["ok"])
+
+    def test_smart_overwrite_json_backed_up_and_inspect_spreadsheet(self):
+        import zipfile
+        td, store, tb = self._make("smart")
+        try:
+            cfg_ok = tb.workspace / "report_meta.json"
+            cfg_ok.write_text('{"a": 1}', encoding="utf-8")
+            r = tb.execute("write_file", {"path": "report_meta.json", "content": '{"a": 2}'})
+            self.assertIsNone(r["pending_id"])
+            self.assertEqual(cfg_ok.read_text(encoding="utf-8"), '{"a": 2}')
+
+            sec = tb.workspace / "config.json"
+            sec.write_text('{}', encoding="utf-8")
+            self.assertIsNotNone(tb.execute("write_file", {"path": "config.json", "content": '{"x":1}'})["pending_id"])
+
+            xlsx = tb.workspace / "sales.xlsx"
+            with zipfile.ZipFile(xlsx, "w") as zf:
+                zf.writestr(
+                    "xl/sharedStrings.xml",
+                    '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>门店</t></si><si><t>销售额</t></si></sst>',
+                )
+                zf.writestr(
+                    "xl/worksheets/sheet1.xml",
+                    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                    '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>'
+                    '<row r="2"><c r="A2" t="inlineStr"><is><t>798</t></is></c><c r="B2"><v>3339.25</v></c></row>'
+                    '</sheetData></worksheet>',
+                )
+            res = tb.execute("inspect_spreadsheet", {"path": "sales.xlsx", "max_rows": 10})
+            self.assertTrue(res["ok"])
+            self.assertIsNone(res["pending_id"])
+            self.assertIn("门店 | 销售额", res["result"])
+            self.assertIn("798 | 3339.25", res["result"])
+        finally:
+            td.cleanup()
 
 
 if __name__ == "__main__":

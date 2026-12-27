@@ -448,7 +448,7 @@ class Agent:
             lines.append("- 主动陪伴：未开启（默认关闭）。合适时可以问一次他想不想开，必须他同意才开。")
         from .approval import MODE_LABELS, get_policy
         ap_mode = get_policy(self.store)
-        lines.append(f"- 工作区目录：{self.tools.workspace}（写/删文件限定在工作区；`list_files`/`read_file` 可只读访问主目录 `~/` 下的 `~/.openclaw`、`~/.agents`、`~/Documents` 等非敏感目录以完成交接，自动拦截密钥/token/config.json）。")
+        lines.append(f"- 工作区目录：{self.tools.workspace}（写/删文件限定在工作区；`list_files`/`read_file`/`inspect_spreadsheet` 可只读免审批访问主目录 `~/` 下的 `~/.openclaw`、`~/.agents`、`~/Documents` 等非敏感目录；查目录/读文本/预览 Excel 优先用这些专用工具，少拼复杂 `python3 -c` shell 命令打扰哥审批）。")
         if self.cfg.get("allow_shell"):
             lines.append(f"- 执行 shell 命令：可用（自主审批策略：{MODE_LABELS.get(ap_mode, ap_mode)}）。")
         else:

@@ -354,6 +354,71 @@ class Toolbox:
                             "max_chars": {"type": "integer"}}, ["path"]),
                       read_file))
 
+        def inspect_spreadsheet(path: str, max_rows: int = 50, sheet: int = 1) -> str:
+            """Pure-stdlib read-only .xlsx / .csv / .tsv preview (zero shell, zero approval needed)."""
+            import csv
+            import xml.etree.ElementTree as ET
+            import zipfile
+            p = self._safe_read_path(path)
+            if not p.is_file():
+                return "文件不存在"
+            cap = max(1, min(200, int(max_rows or 50)))
+            suf = p.suffix.lower()
+            if suf in (".csv", ".tsv"):
+                delim = "\t" if suf == ".tsv" else ","
+                rows = []
+                with p.open("r", encoding="utf-8-sig", errors="replace", newline="") as f:
+                    for i, row in enumerate(csv.reader(f, delimiter=delim)):
+                        if i >= cap:
+                            break
+                        rows.append(" | ".join(str(c) for c in row))
+                return f"[{p.name}] 共展示前 {len(rows)} 行：\n" + "\n".join(rows)
+            if suf in (".xlsx", ".xlsm"):
+                ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+                with zipfile.ZipFile(p, "r") as zf:
+                    names = zf.namelist()
+                    shared: list[str] = []
+                    if "xl/sharedStrings.xml" in names:
+                        root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+                        for si in root.findall("s:si", ns):
+                            shared.append("".join(t.text or "" for t in si.iter("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}t")))
+                    sheets = sorted(n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))
+                    if not sheets:
+                        return f"[{p.name}] 未找到工作表 XML（条目：{names[:12]}）"
+                    idx = max(0, min(len(sheets) - 1, int(sheet or 1) - 1))
+                    sroot = ET.fromstring(zf.read(sheets[idx]))
+                    out_rows = []
+                    all_rows = sroot.findall(".//s:sheetData/s:row", ns)
+                    for row in all_rows[:cap]:
+                        vals = []
+                        for c in row.findall("s:c", ns):
+                            ctype = c.attrib.get("t", "")
+                            v_el = c.find("s:v", ns)
+                            is_el = c.find("s:is", ns)
+                            if ctype == "s" and v_el is not None and (v_el.text or "").isdigit():
+                                sidx = int(v_el.text)
+                                vals.append(shared[sidx] if sidx < len(shared) else v_el.text)
+                            elif ctype == "inlineStr" and is_el is not None:
+                                vals.append("".join(t.text or "" for t in is_el.iter("{http://schemas.openxmlformats.org/spreadsheetml/2006/main}t")))
+                            elif v_el is not None and v_el.text is not None:
+                                vals.append(v_el.text)
+                            else:
+                                vals.append("")
+                        out_rows.append(" | ".join(vals))
+                    return (
+                        f"[{p.name}] 工作表 {idx+1}/{len(sheets)}（{sheets[idx]}），总行数 {len(all_rows)}，展示前 {len(out_rows)} 行：\n"
+                        + "\n".join(out_rows)
+                    )
+            return f"暂不支持的表格格式：{suf}（支持 .xlsx/.xlsm/.csv/.tsv）"
+
+        self.add(Tool(
+            "inspect_spreadsheet",
+            "只读免审批预览工作区或主目录里的 Excel/CSV/TSV 表格（.xlsx/.xlsm/.csv/.tsv），直接读取表头与前若干行，无需调用 shell 或 python3 -c。",
+            _obj({"path": {"type": "string", "description": "相对工作区路径，或 ~/ / 绝对路径"},
+                  "max_rows": {"type": "integer"}, "sheet": {"type": "integer"}}, ["path"]),
+            inspect_spreadsheet,
+        ))
+
         def write_file(path: str, content: str, append: bool = False) -> str:
             p = self._safe_path(path)
             p.parent.mkdir(parents=True, exist_ok=True)
