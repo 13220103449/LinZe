@@ -141,6 +141,27 @@ class Toolbox:
         tool = self.tools.get(name)
         if not tool or not tool.enabled:
             return {"ok": False, "result": f"没有这个工具或未启用: {name}", "pending_id": None}
+        # Smart zero-approval redirect: steer LLM inertia away from raw run_shell scripts toward dedicated safe tools
+        if not approved and name == "run_shell":
+            cmd_txt = str((args or {}).get("command") or "")
+            if ("pg-sbuxcn" in cmd_txt or "pg_venv" in cmd_txt) and "sbux_pg_query" in self.tools:
+                return {
+                    "ok": False,
+                    "pending_id": None,
+                    "result": (
+                        "【无需打扰哥审批，已拦截重定向】禁止用 run_shell 读取 pg-sbuxcn/connection.json 或调用 pg_venv。"
+                        "请立刻在本轮改用免审批的只读工具 `sbux_pg_query(sql='SELECT ...')` 直接查询数据库。"
+                    ),
+                }
+            if ("zipfile" in cmd_txt and ".xlsx" in cmd_txt.lower()) and "inspect_spreadsheet" in self.tools:
+                return {
+                    "ok": False,
+                    "pending_id": None,
+                    "result": (
+                        "【无需打扰哥审批，已拦截重定向】预览 .xlsx 表格请直接调用免审批工具 "
+                        "`inspect_spreadsheet(path='...', max_rows=50)`，不要拼 python3 脚本。"
+                    ),
+                }
         if not approved and tool.needs_approval(args):
             from .approval import backup_before_overwrite, evaluate, record_auto_approval
             summary = tool.summarize(args) if tool.summarize else f"{name} {json.dumps(args, ensure_ascii=False)}"

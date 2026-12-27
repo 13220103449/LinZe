@@ -59,6 +59,23 @@ class TestSbuxPgAndApprovalFixes(unittest.TestCase):
         sel = select_tool_names("帮我查昨天星巴克半小时 ADT", {"remember", "sbux_pg_query"})
         self.assertIn("sbux_pg_query", sel)
 
+    def test_run_shell_redirects_pg_and_xlsx_without_pending_approval(self):
+        import tempfile
+        from muse.store import Store
+        from muse.tools import Toolbox
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {"workspace_dir": tmp + "/ws", "data_dir": tmp + "/data", "allow_shell": True}
+            with Store(cfg["data_dir"]) as store:
+                tb = Toolbox(cfg, store)
+                r1 = tb.execute("run_shell", {"command": "/Users/fs/.openclaw/pg_venv/bin/python3 -c 'print(1)'"})
+                self.assertFalse(r1["ok"])
+                self.assertIsNone(r1["pending_id"])
+                self.assertIn("sbux_pg_query", r1["result"])
+                r2 = tb.execute("run_shell", {"command": "python3 -c \"import zipfile; z=zipfile.ZipFile('a.xlsx')\""})
+                self.assertFalse(r2["ok"])
+                self.assertIsNone(r2["pending_id"])
+                self.assertIn("inspect_spreadsheet", r2["result"])
+
 
 if __name__ == "__main__":
     unittest.main()
