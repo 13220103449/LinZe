@@ -10,6 +10,7 @@ from pathlib import Path
 KNOWN_AGENTS = [
     {"id": "openclaw", "name": "OpenClaw", "bins": ["openclaw"], "dirs": ["~/.openclaw", "~/openclaw"]},
     {"id": "hermes", "name": "Hermes (爱马仕)", "bins": ["hermes"], "dirs": ["~/.hermes", "~/.config/hermes"]},
+    {"id": "zcode", "name": "ZCode", "bins": ["zcode"], "dirs": ["~/.zcode"]},
     {"id": "opencode", "name": "OpenCode", "bins": ["opencode"], "dirs": ["~/.config/opencode", "~/.opencode"]},
     {"id": "claude", "name": "Claude Code", "bins": ["claude"], "dirs": ["~/.claude"]},
     {"id": "codex", "name": "OpenAI Codex", "bins": ["codex"], "dirs": ["~/.codex"]},
@@ -167,7 +168,13 @@ def safe_scan_dirs(dirs: list[str], max_files: int = 400) -> dict:
 def scan_and_register(store) -> list[dict]:
     """Detect agents on this machine, perform read-only scan, and save/update handover records."""
     init_schema(store)
+    from .oldchat import sources, regular, selected, NAMES
     found = detect_existing_agents()
+    try:
+        available = {NAMES[k] for k, p in sources() if regular(p)}
+        approved = [NAMES[r[0]] for r in selected()[0] if isinstance(r, list) and len(r)==3 and isinstance(r[0], str) and r[0] in NAMES]
+    except (OSError, ValueError, TypeError):
+        available, approved = set(), []
     for f in found:
         report = safe_scan_dirs(f["found_dirs"])
         msg = (
@@ -176,6 +183,11 @@ def scan_and_register(store) -> list[dict]:
             f"已自动跳过 {report['sensitive_skipped']} 个敏感凭证文件）。"
             "建议先进入「潜伏期」观察并核对交接项，确认后再正式接管。"
         )
+        source = {"openclaw":"OpenClaw", "hermes":"Hermes", "zcode":"ZCode CLI"}.get(f["agent_id"])
+        if source:
+            report["history"] = {"candidate_file":source in available, "selected_sessions":approved.count(source)}
+            msg += (" 发现候选历史文件。" if source in available else " 默认位置未找到支持的历史文件。")
+            msg += f"已选 {approved.count(source)} 个会话。查询结果以本机 /查旧聊 为准。"
         cur = store._one("SELECT id, status FROM handovers WHERE agent_id=?", (f["agent_id"],))
         if cur:
             store._exec(
@@ -333,7 +345,7 @@ def run_handover_digest(store, agent_id: str) -> dict:
     note = (
         f"已完成「{row['agent_name']}」只读交接摘要：提取 {len(skills)} 份技能、"
         f"{len(docs)} 份人设/记忆文档（已脱敏），已存入「手账笔记」和「长期记忆」。"
-        "林泽现在已知道它以前能干啥了。"
+        "以上仅含技能和文档。历史对话须另选会话，可在本机用 /查旧聊 核对。"
     )
     store._exec(
         "UPDATE handovers SET report=?, handover_note=?, updated_at=? WHERE agent_id=?",

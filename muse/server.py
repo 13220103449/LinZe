@@ -696,6 +696,11 @@ def make_handler(agent, cfg):
                     cmid = str(body.get("client_msg_id") or "").strip()[:120]
                     req_mode = body.get("mode")
                     req_preempt = bool(body.get("preempt", False))
+                    from .oldchat import web_reply
+                    previous = web_reply(self, agent, text, token)
+                    if previous is not None:
+                        return self._send(200, {"command": True, "oldchat": True, "reply": previous},
+                                          extra_headers=[("Cache-Control", "no-store")])
                     cmd = agent.handle_command(text, conversation_id=cid_req)
                     if cmd is not None:
                         return self._send(200, {"command": True, "reply": cmd})
