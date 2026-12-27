@@ -128,14 +128,31 @@ def make_handler(agent, cfg):
         # ------------------------------------------------------ helpers
         def _send(self, code: int, body, ctype="application/json; charset=utf-8", extra_headers=None):
             data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
-            for k, v in (extra_headers or []):
-                self.send_header(k, v)
-            self.end_headers()
-            self.wfile.write(data)
+            hdrs = list(extra_headers or [])
+            ae = (self.headers.get("Accept-Encoding") or "").lower()
+            if (
+                len(data) >= 1024
+                and "gzip" in ae
+                and (ctype.startswith("text/") or "application/json" in ctype or "javascript" in ctype)
+                and not any(k.lower() == "content-encoding" for k, _ in hdrs)
+            ):
+                import gzip as _gzip
+                compressed = _gzip.compress(data, compresslevel=5)
+                if len(compressed) < len(data):
+                    data = compressed
+                    hdrs.append(("Content-Encoding", "gzip"))
+                    hdrs.append(("Vary", "Accept-Encoding"))
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                for k, v in hdrs:
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
 
         def _cookie(self, name: str) -> str:
             raw = self.headers.get("Cookie") or ""
