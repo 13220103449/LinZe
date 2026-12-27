@@ -419,6 +419,20 @@ class Toolbox:
             inspect_spreadsheet,
         ))
 
+        def sbux_pg_query_tool(sql: str, max_rows: int = 100) -> str:
+            from .sbux_pg import sbux_pg_query
+            return json.dumps(sbux_pg_query(sql, max_rows=int(max_rows or 100)), ensure_ascii=False)[:12000]
+
+        self.add(Tool(
+            "sbux_pg_query",
+            "【免审批只读查库】直接查询星巴克 sbuxcn PostgreSQL 数据库（仅允许单条 SELECT/WITH/EXPLAIN，服务端内部读取凭据且密码永不外泄；强制 READ ONLY 事务）。查 ADT/销售/报损/库存优先用此工具，禁止用 run_shell 拼 python3 读 connection.json。",
+            _obj({
+                "sql": {"type": "string", "description": "单条只读 SQL（SELECT / WITH / EXPLAIN）"},
+                "max_rows": {"type": "integer", "description": "最多返回行数（1-500，默认 100）"},
+            }, ["sql"]),
+            sbux_pg_query_tool,
+        ))
+
         def write_file(path: str, content: str, append: bool = False) -> str:
             p = self._safe_path(path)
             p.parent.mkdir(parents=True, exist_ok=True)

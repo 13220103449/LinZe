@@ -11,6 +11,7 @@ Modes (stored in Store setting "approval_policy"):
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import shlex
 import shutil
@@ -342,6 +343,17 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
                 if any(t in bad_find for t in args):
                     return False, "find 含写/执行参数"
                 continue
+            if prog == "sed":
+                # Only allow pure line-range prints like `sed -n '60,200p' file`
+                if len(args) < 2 or args[0] != "-n":
+                    return False, "sed 仅允许纯只读 `sed -n 'M,Np' 文件`"
+                script = args[1]
+                if not re.fullmatch(r"\d+(?:,\d+)?p", script):
+                    return False, "sed 脚本仅允许纯行号打印（如 60,200p）"
+                files = args[2:]
+                if not files or any(a.startswith("-") for a in files):
+                    return False, "sed 含不支持的选项参数"
+                continue
             if prog in _READONLY_SUBCMDS:
                 allowed_sub = _READONLY_SUBCMDS[prog]
                 if len(toks) >= 2 and toks[1] in allowed_sub:
@@ -429,10 +441,16 @@ def is_hard_red_line(tool_name: str, args: dict) -> tuple[bool, str]:
 
 
 def rule_key_for(tool_name: str, args: dict) -> str:
-    """Stable scoped permission key for persistent Always-Allow grants (OpenMausBot pattern)."""
+    """Stable collision-free permission key for persistent Always-Allow grants.
+
+    Uses a SHA-256 digest of the FULL normalized shell command so two different
+    scripts sharing the same prefix can never collide and bypass approval.
+    """
     if tool_name == "run_shell":
         cmd = " ".join(str(args.get("command") or "").strip().split())
-        return f"shell:{cmd[:180]}"
+        digest = hashlib.sha256(cmd.encode("utf-8")).hexdigest()[:16]
+        preview = cmd[:60]
+        return f"shell:{digest}:{preview}"
     if tool_name == "write_file":
         return f"write:{str(args.get('path') or '').strip()[:180]}"
     if tool_name in ("desktop_app_action", "desktop_smart_action"):
