@@ -56,8 +56,50 @@ class TestSbuxPgAndApprovalFixes(unittest.TestCase):
             self.assertEqual(res["error_code"], "SQL_BLOCKED")
 
     def test_router_wakes_sbux_pg_query(self):
-        sel = select_tool_names("帮我查昨天星巴克半小时 ADT", {"remember", "sbux_pg_query"})
+        sel = select_tool_names("帮我查昨天星巴克半小时 ADT", {"remember", "sbux_pg_query", "load_skill"})
         self.assertIn("sbux_pg_query", sel)
+        self.assertIn("load_skill", sel)
+        sel2 = select_tool_names("报数的时候 UPT 怎么算", {"remember", "sbux_pg_query", "load_skill"})
+        self.assertIn("load_skill", sel2)
+        self.assertIn("sbux_pg_query", sel2)
+
+    def test_lessons_for_prompt_ranks_by_query_relevance(self):
+        import tempfile
+        from muse.evolve import lessons_for_prompt, record_lesson
+        from muse.store import Store
+        with tempfile.TemporaryDirectory() as tmp:
+            with Store(tmp + "/data") as store:
+                record_lesson(store, "starbucks-baoshu", "UPT 用四舍五入", "必须 floor 截断取整")
+                for i in range(10):
+                    record_lesson(store, "unrelated", f"无关错误 {i}", f"无关修复 {i}")
+                top = lessons_for_prompt(store, limit=3, query="报数 UPT 怎么算")
+                self.assertTrue(top[0].startswith("- [starbucks-baoshu]"), top)
+
+    def test_final_wrap_compact_rescue_when_reasoning_returns_empty(self):
+        import tempfile
+        from muse.agent import Agent
+        from muse.store import Store
+
+        class _StubLLM:
+            def __init__(self):
+                self.calls = 0
+
+            def chat(self, messages, tools=None, temperature=None, max_tokens=None):
+                self.calls += 1
+                if tools:
+                    return {"content": "", "tool_calls": [{"id": f"c{self.calls}", "function": {"name": "get_current_time", "arguments": "{}"}}]}
+                # First final_wrap returns empty (simulates <think> exhaustion); compact rescue succeeds
+                if any("不要长篇推理" in str(m.get("content")) for m in messages):
+                    return {"content": "", "tool_calls": []}
+                return {"content": "已完成紧凑总结：时间正常。", "tool_calls": []}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {"workspace_dir": tmp + "/ws", "data_dir": tmp + "/data", "max_tool_steps": 1}
+            with Store(cfg["data_dir"]) as store:
+                ag = Agent(cfg, store, _StubLLM())
+                reply, used = ag._run([{"role": "user", "content": "几点"}], "几点", allow_tools=True, max_steps=1)
+                self.assertEqual(len(used), 1)
+                self.assertIn("紧凑总结", reply)
 
     def test_run_shell_redirects_pg_and_xlsx_without_pending_approval(self):
         import tempfile

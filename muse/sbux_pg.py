@@ -59,7 +59,20 @@ try:
     cur.execute("SET default_transaction_read_only = on")
     cur.execute("SET statement_timeout = '15000'")
     cur.execute("BEGIN READ ONLY")
-    cur.execute(sql)
+    try:
+        cur.execute(sql)
+    except Exception as exc:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        print(json.dumps({
+            "ok": False,
+            "error_code": "SQL_ERROR",
+            "error": f"{type(exc).__name__}: {str(exc)[:300]}",
+            "hint": "先用 load_skill('sbux-pg-schema') 核对准确表名与字段名（业务表 store_id='49962'；sbux_scrap.transaction_date 用斜杠 'YYYY/MM/DD'；sbux_daily_sales 列为 orders/net_revenue_tax_included_cents/discounts_cents）。",
+        }, ensure_ascii=False))
+        raise SystemExit(0)
     cols = [d[0] for d in (cur.description or [])]
     fetched = cur.fetchmany(max_rows + 1)
     truncated = len(fetched) > max_rows
@@ -187,7 +200,7 @@ def sbux_pg_query(
 
     raw = (proc.stdout or "").strip()
     if proc.returncode != 0 or not raw:
-        detail = redact_secrets((proc.stderr or raw or f"exit {proc.returncode}").strip())[:400]
+        detail = redact_secrets((proc.stderr or raw or f"exit {proc.returncode}").strip())[-400:]
         return {"ok": False, "error_code": "PG_ERROR", "error": detail}
     try:
         data = json.loads(raw[raw.find("{"):])

@@ -78,8 +78,25 @@ def delete_lesson(store, lesson_id: int) -> bool:
     return store._exec("DELETE FROM lessons WHERE id=?", (int(lesson_id),)).rowcount > 0
 
 
-def lessons_for_prompt(store, limit: int = 8) -> list[str]:
-    rows = list_lessons(store, limit=limit)
+def lessons_for_prompt(store, limit: int = 8, query: str = "") -> list[str]:
+    q = (query or "").strip().lower()
+    if not q:
+        rows = list_lessons(store, limit=limit)
+    else:
+        pool = list_lessons(store, limit=max(60, int(limit) * 6))
+        tokens: set[str] = set(re.findall(r"[a-z0-9_]{2,}", q))
+        for seg in re.findall(r"[\u4e00-\u9fff]{2,}", q):
+            for i in range(len(seg) - 1):
+                tokens.add(seg[i:i + 2])
+        # Boost domain-specific hits cleanly; preserve recency as tie-breaker
+        if tokens:
+            def _score(r: dict) -> tuple[int, int]:
+                hay = f"{r.get('domain','')} {r.get('mistake','')} {r.get('fix','')}".lower()
+                hits = sum(1 for tok in tokens if tok in hay)
+                return (hits, int(r.get("id") or 0))
+            rows = sorted(pool, key=_score, reverse=True)[:int(limit)]
+        else:
+            rows = pool[:int(limit)]
     return [f"- [{r['domain']}] 避免「{r['mistake']}」→ 应该「{r['fix']}」" for r in rows]
 
 

@@ -7,6 +7,7 @@ from datetime import datetime
 # Always exposed to Supervisor so it can manage memory & delegate effortlessly
 CORE_TOOLS = {
     "remember", "search_memory", "get_current_time", "clarify",
+    "load_skill",
     "list_bots", "create_bot", "delegate_to_bot", "dispatch_bot_async", "list_jobs",
     "scan_local_agents", "handover_agent",
 }
@@ -16,7 +17,7 @@ TOOL_GROUPS = {
     "handover": ({"scan_local_agents", "handover_agent", "list_files", "read_file", "inspect_spreadsheet", "run_shell"},
                  r"交接|接管|接手|openclaw|hermes|爱马仕|opencode|claude|codex|探测|本机.*agent|其他.*agent"),
     "files": ({"list_files", "read_file", "inspect_spreadsheet", "sbux_pg_query", "write_file", "delete_file", "run_shell"},
-              r"文件|目录|代码|读取|写入|保存|删除|工作区|报表|csv|xlsx|excel|表格|adt|星巴克|sbux|boh|门店|客单价|数据库|pg|sql|脚本|上传|uploads|memory|记忆|销售|报损|库存"),
+              r"文件|目录|代码|读取|写入|保存|删除|工作区|报表|csv|xlsx|excel|表格|adt|星巴克|sbux|boh|门店|49962|798|客单|折扣|报数|upt|usd|fsa|食安|存款|保险柜|挂账|李凉凉|西子|应收|sku|notional|定时任务|日盘|送货单|售罄率|跨年夜|数据库|pg|sql|脚本|上传|uploads|memory|记忆|销售|报损|库存"),
     "memory_adv": ({"update_memory", "forget_memory", "search_history"},
                    r"改一下记忆|更新记忆|忘掉|删掉记忆|之前说过|历史记录|搜记录"),
     "schedule": ({"set_reminder", "list_reminders", "cancel_reminder", "configure_companion"},

@@ -51,7 +51,7 @@ def clean_content(text: str | None) -> str:
 
 class OpenAICompatLLM:
     def __init__(self, base_url: str, api_key: str, model: str, temperature: float = 0.85,
-                 max_tokens: int = 1500, timeout: int = 120):
+                 max_tokens: int = 4096, timeout: int = 120):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
@@ -67,7 +67,7 @@ class OpenAICompatLLM:
             api_key=llm_cfg.get("api_key") or fb.get("api_key", ""),
             model=llm_cfg.get("model") or fb.get("model", ""),
             temperature=llm_cfg.get("temperature", fb.get("temperature", 0.85)),
-            max_tokens=llm_cfg.get("max_tokens", fb.get("max_tokens", 1500)),
+            max_tokens=llm_cfg.get("max_tokens", fb.get("max_tokens", 4096)),
             timeout=llm_cfg.get("timeout", fb.get("timeout", 120)),
         )
 
@@ -149,7 +149,7 @@ class MmxCLILLM:
     `mmx text chat --messages-file` accepts.
     """
 
-    def __init__(self, model: str = "MiniMax-M2.7", temperature: float = 0.85, max_tokens: int = 1500,
+    def __init__(self, model: str = "MiniMax-M2.7", temperature: float = 0.85, max_tokens: int = 4096,
                  timeout: int = 180, binary: str = "mmx"):
         self.model = model or "MiniMax-M2.7"
         self.temperature = temperature
@@ -237,7 +237,7 @@ def make_llm(llm_cfg: dict, fallback: dict | None = None):
         fb = fallback or {}
         return MmxCLILLM(model=llm_cfg.get("model") or fb.get("model") or "MiniMax-M2.7",
                          temperature=llm_cfg.get("temperature", fb.get("temperature", 0.85)),
-                         max_tokens=llm_cfg.get("max_tokens", fb.get("max_tokens", 1500)),
+                         max_tokens=llm_cfg.get("max_tokens", fb.get("max_tokens", 4096)),
                          timeout=llm_cfg.get("timeout", fb.get("timeout", 180)))
     return OpenAICompatLLM.from_cfg(llm_cfg, fallback)
 

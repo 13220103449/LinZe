@@ -315,7 +315,7 @@ class Agent:
                 "api_key": "",
                 "model": bmodel or PROVIDER_PRESETS["ollama"]["model"],
                 "temperature": self.cfg.get("llm", {}).get("temperature", 0.5),
-                "max_tokens": self.cfg.get("llm", {}).get("max_tokens", 1500),
+                "max_tokens": max(4096, int(self.cfg.get("llm", {}).get("max_tokens") or 4096)),
             })
         if not bprov and not bmodel:
             return self.llm
@@ -357,7 +357,7 @@ class Agent:
         try:
             worker_llm = self._llm_for_bot(bot)
             reply, used = self._run(messages, task, allow_tools=True, tool_whitelist=allowed,
-                                    max_steps=12, llm_override=worker_llm, caller=bot["name"])
+                                    max_steps=8, llm_override=worker_llm, caller=bot["name"])
         except LLMError as e:
             err_code = getattr(e, "code", "LLM_ERROR")
             if "私密模式" in str(e) or "非本机" in str(e):
@@ -463,12 +463,15 @@ class Agent:
             lines.append("- 站点功能：可用 `create_site` 直接生成可在本机访问的网页（/sites/<slug>/）。哥以后配好 Linux 服务器后可用 `publish_site` 发布上线。")
         skills = self._skill_catalog_lines()
         if skills:
-            lines += ["", "### 已沉淀的技能（SKILL.md，遇到同类任务先调用 load_skill 复用）"] + skills
+            lines += [
+                "",
+                f"### 已沉淀的技能（SKILL.md 固定在 `{self.tools.workspace / 'skills'}` 下；看到匹配技能时第一步先调 `load_skill`，禁止绕过技能盲翻 `~/.openclaw`、`~/.agents` 或 `information_schema`）",
+            ] + skills
         else:
             lines.append("- 技能沉淀：跑通一套可复用的流程后，可用 `save_skill` 写成 SKILL.md，以后越用越聪明。")
         lines.append("- 生活数据：哥随口提到运动、睡眠、开销、体重时，可用 `log_life` 记进本地数据库，随时用 `life_summary` 做近 7 天汇总。")
         from .evolve import lessons_for_prompt
-        lessons = lessons_for_prompt(self.store, limit=8)
+        lessons = lessons_for_prompt(self.store, limit=8, query=query)
         if lessons:
             lines += ["", "### 踩坑教训（必须遵守，不再重犯）"] + lessons
         pend = self.store.list_pending()
@@ -576,7 +579,7 @@ class Agent:
             if final_wrap and used:
                 messages.append({
                     "role": "user",
-                    "content": "工具调用次数已达上限，请不要再调用任何工具。请直接用中文完整总结上面已经实际查到的文件路径、内容和关键结论；没有查到的内容如实说明。",
+                    "content": "工具调用次数已达上限，请不要再调用任何工具，也不要长篇推理。请立刻用简洁中文直接总结上面已经实际查到的关键结论与准确数字；没有查到的内容如实说明。",
                 })
             try:
                 res = call_llm_preemptible(
@@ -629,6 +632,29 @@ class Agent:
                     handle.mark_delivered()
                 if txt:
                     return txt, used
+                if used and final_wrap:
+                    # Compact synthesis rescue when reasoning models exhaust tokens on bloated tool logs during final_wrap
+                    digest = "\n".join(
+                        f"- {u['tool']}({str(u['args'].get('path') or u['args'].get('sql') or u['args'].get('command') or '')[:120]}): {str(u['result'])[:500]}"
+                        for u in used[-8:]
+                    )
+                    try:
+                        rescue = call_llm_preemptible(
+                            active_llm,
+                            [
+                                {"role": "system", "content": "你是林泽的简洁总结器。严禁长篇推理，严禁编造数字，只依据下方工具结果用中文直接给出准确结论。"},
+                                {"role": "user", "content": f"原问题：{query}\n\n已获取的工具结果摘要：\n{digest}\n\n请直接用中文简洁回答原问题。"},
+                            ],
+                            tools=None,
+                            handle=handle,
+                        )
+                        rtxt = clean_content(rescue.get("content") or "")
+                        if rtxt:
+                            return rtxt, used
+                    except LLMPreemptedError:
+                        raise
+                    except Exception:
+                        pass
                 if used:
                     bullets = "\n".join(f"- {u['tool']}({u['args'].get('path', u['args'].get('command', ''))}): {u['result'][:160]}" for u in used[-6:])
                     return f"已实际执行 {len(used)} 步检查，但模型未生成总结，最近几步原始结果：\n{bullets}", used
