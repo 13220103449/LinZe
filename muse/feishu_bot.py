@@ -273,6 +273,7 @@ class FeishuBotBridge:
             try:
                 proc = subprocess.Popen(
                     [cli, "event", "consume", "im.message.receive_v1", "--as", "bot"],
+                    stdin=subprocess.PIPE,  # keep stdin open so launchd /dev/null EOF doesn't exit consumer
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     text=True,
