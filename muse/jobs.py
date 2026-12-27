@@ -185,26 +185,43 @@ def recover_interrupted(store) -> dict:
 
 
 def _claim_next(store) -> dict | None:
-    """Atomically claim the oldest queued job for execution."""
+    """Atomically claim the oldest runnable queued job.
+
+    OpenMausBot v0.1.219 pattern: if a `bot_task` targets a paused bot
+    (`enabled == 0`), keep it queued until the bot resumes instead of dropping it.
+    """
     with store._lock:
-        row = store._one("SELECT * FROM jobs WHERE status='queued' ORDER BY id ASC LIMIT 1")
-        if not row:
-            return None
-        ts = _now()
-        cur = store.db.execute(
-            "UPDATE jobs SET status='running', attempts=attempts+1, started_at=?, updated_at=? WHERE id=? AND status='queued'",
-            (ts, ts, row["id"]),
-        )
-        store.db.commit()
-        if cur.rowcount == 0:
-            return None
-        return get_job(store, row["id"])
+        rows = store._all("SELECT * FROM jobs WHERE status='queued' ORDER BY id ASC LIMIT 50")
+        for row in rows:
+            if row.get("kind") == "bot_task":
+                bid = row.get("bot_id")
+                b = store.get_bot(int(bid)) if bid is not None else None
+                if b is None:
+                    try:
+                        pl = json.loads(row.get("payload_json") or "{}")
+                        bname = str(pl.get("bot_name") or row.get("bot_name") or "")
+                        if bname:
+                            b = store.get_bot_by_name(bname)
+                    except Exception:  # noqa: BLE001
+                        b = None
+                if b is not None and not b.get("enabled", True):
+                    continue  # Wait quietly for bot to resume
+            ts = _now()
+            cur = store.db.execute(
+                "UPDATE jobs SET status='running', attempts=attempts+1, started_at=?, updated_at=? WHERE id=? AND status='queued'",
+                (ts, ts, row["id"]),
+            )
+            store.db.commit()
+            if cur.rowcount > 0:
+                return get_job(store, row["id"])
+        return None
 
 
 class JobWorker:
     """Background daemon executing queued jobs without blocking main chat lock."""
 
     def __init__(self, agent, poll_interval: float = 1.0, notify_chat: bool = True):
+        from .keepawake import KeepAwakeGuard
         self.agent = agent
         self.store = agent.store
         self.poll_interval = float(poll_interval)
@@ -212,6 +229,8 @@ class JobWorker:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
+        keep_cfg = bool(((getattr(agent, "cfg", None) or {}).get("server") or {}).get("keep_awake", True))
+        self._awake = KeepAwakeGuard(enabled=keep_cfg, linger_sec=60.0)
         init_schema(self.store)
 
     def start(self) -> dict:
@@ -228,6 +247,7 @@ class JobWorker:
         self._wake.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=timeout)
+        self._awake.stop()
 
     def wake(self) -> None:
         self._wake.set()
@@ -239,7 +259,11 @@ class JobWorker:
                 self._wake.wait(self.poll_interval)
                 self._wake.clear()
                 continue
-            self._execute(job)
+            self._awake.acquire()
+            try:
+                self._execute(job)
+            finally:
+                self._awake.release()
 
     def _execute(self, job: dict) -> None:
         jid = int(job["id"])

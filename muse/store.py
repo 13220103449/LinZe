@@ -552,6 +552,11 @@ class Store:
     def clear_bot_unread(self, bot_id: int) -> None:
         self._exec("UPDATE bots SET unread=0 WHERE id=?", (int(bot_id),))
 
+    def set_all_bots_enabled(self, enabled: bool) -> int:
+        """Pause or wake all worker bots at once (OpenMausBot v0.1.221 pattern)."""
+        cur = self._exec("UPDATE bots SET enabled=?, updated_at=?", (1 if enabled else 0, now_iso()))
+        return cur.rowcount
+
     # -------------------------------------------------------------- bot tasks
     def add_bot_task(self, bot_id: int, bot_name: str, task: str, context: str = "", source: str = "linze") -> int:
         cur = self._exec(

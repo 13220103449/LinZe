@@ -70,7 +70,8 @@ class Agent:
         self.aux_llm = aux_llm or llm
         self.tools = toolbox or Toolbox(cfg, store)
         self.lock = threading.RLock()
-        self._summarizing = False
+        self._compact_lock = threading.Lock()
+        self._summarizing_cids: set[int] = set()
         self._skill_cache_sig: tuple | None = None
         self._skill_cache_lines: list[str] = []
         self._compact_cooldown_sec = 180.0
@@ -1013,14 +1014,20 @@ class Agent:
                     return
             except ValueError:
                 pass
-        if self.store.count_messages_after(upto, conversation_id=cid) <= window + 20 or self._summarizing:
+        if self.store.count_messages_after(upto, conversation_id=cid) <= window + 20:
             return
-        self._summarizing = True
+        with self._compact_lock:
+            if cid in self._summarizing_cids:
+                return
+            self._summarizing_cids.add(cid)
 
         def work():
             try:
-                recent = self.store.recent_messages(window, after_id=upto, conversation_id=cid)
-                cut = recent[0]["id"] - 1 if recent else upto
+                recent = [r for r in self.store.recent_messages(window + 20, after_id=upto, conversation_id=cid)
+                          if r.get("role") != "hook_notice"][-window:]
+                if len(recent) < window:
+                    return
+                cut = recent[0]["id"] - 1
                 if cut <= upto:
                     return
                 old = [m for m in self.store.messages_between(upto, cut, conversation_id=cid)
@@ -1049,7 +1056,8 @@ class Agent:
             except Exception:  # noqa: BLE001 - best effort
                 pass
             finally:
-                self._summarizing = False
+                with self._compact_lock:
+                    self._summarizing_cids.discard(cid)
 
         if sync:
             work()

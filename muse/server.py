@@ -214,10 +214,12 @@ def make_handler(agent, cfg):
                 raise json.JSONDecodeError("invalid utf-8", "", 0) from e
 
         def _state(self, after: int = 0, cid: int | None = None) -> dict:
+            from . import __version__ as APP_VERSION
             from .clarify import list_pending_clarifications
             from .display_sanitize import sanitize_message_for_display
             raw_msgs = store.messages_after(after, cid) if after else store.recent_messages(120, conversation_id=cid)
             return {
+                "version": APP_VERSION,
                 "messages": [sanitize_message_for_display(m) for m in raw_msgs],
                 "pending": store.list_pending(),
                 "clarifications": list_pending_clarifications(store, cid),
@@ -279,11 +281,13 @@ def make_handler(agent, cfg):
                 except PermissionError:
                     return self._send(403, {"error": "forbidden"})
             if path == "/api/ping":
-                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": "3.13.0"})
+                from . import __version__ as APP_VERSION
+                return self._send(200, {"ok": True, "role": "linze", "name": cfg.get("bot_name", "林泽"), "version": APP_VERSION})
             if path == "/api/version":
                 import time as _t
                 import urllib.request as _ur
-                cur = "3.13.0"
+                from . import __version__ as APP_VERSION
+                cur = APP_VERSION
                 now_ts = _t.time()
                 cache = getattr(make_handler, "_ver_cache", None)
                 force = "force" in q
@@ -995,7 +999,20 @@ def make_handler(agent, cfg):
                     if isinstance(fields.get("allowed_tools"), list):
                         fields["allowed_tools"] = [str(t) for t in fields["allowed_tools"] if str(t) not in SUPERVISOR_TOOLS]
                     ok = store.update_bot(int(body["id"]), **fields)
+                    if ok and fields.get("enabled"):
+                        jw = getattr(agent, "job_worker", None)
+                        if jw is not None:
+                            jw.wake()
                     return self._send(200, {"ok": ok, "bots": store.list_bots()})
+                if path == "/api/bots/pause_all":
+                    n = store.set_all_bots_enabled(False)
+                    return self._send(200, {"ok": True, "updated": n, "bots": store.list_bots()})
+                if path == "/api/bots/resume_all":
+                    n = store.set_all_bots_enabled(True)
+                    jw = getattr(agent, "job_worker", None)
+                    if jw is not None:
+                        jw.wake()
+                    return self._send(200, {"ok": True, "updated": n, "bots": store.list_bots()})
                 if path == "/api/bots/duplicate":
                     nid = store.duplicate_bot(int(body["id"]))
                     if not nid:
@@ -1248,7 +1265,8 @@ def make_handler(agent, cfg):
                         "ready": llm_ready(cfg),
                     })
             except (KeyError, ValueError, TypeError, AttributeError, json.JSONDecodeError) as e:
-                return self._send(400, {"error": f"参数错误: {e}"})
+                from .redact import redact_secrets
+                return self._send(400, {"error": f"参数错误: {redact_secrets(str(e))}"})
             except Exception as e:  # noqa: BLE001 - never drop socket on malformed input
                 return self._send(400, {"error": f"请求处理失败: {type(e).__name__}"})
             return self._send(404, {"error": "not found"})

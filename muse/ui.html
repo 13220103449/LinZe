@@ -1629,13 +1629,17 @@ async function sendMessage(overrideText){
   }
   if (currentView !== 'chat') switchView('chat');
   busy = true;
+  const _sb = $('#btnSend');
+  const _sbHtml = _sb ? _sb.innerHTML : '';
+  if (_sb){ _sb.innerHTML = '⏹'; _sb.title = '打断/停止当前回复（若尚未吐字）'; }
   if (overrideText === undefined){ ta.value = ''; autosize(); }
   if (text.startsWith('/')){
     const r = await api('/api/chat', { text, conversation_id: currentCid });
     const ev = document.createElement('div'); ev.className = 'event-chip';
     ev.style.whiteSpace = 'pre-wrap'; ev.style.textAlign = 'left'; ev.style.borderRadius = '12px';
     ev.textContent = r.reply || friendlyErr(r.error_code, r.error); $('#stream').appendChild(ev);
-    busy = false; scrollBottom(); await poll(); await loadOverview(); return;
+    busy = false; if (_sb){ _sb.innerHTML = _sbHtml; _sb.title = ''; }
+    scrollBottom(); await poll(); await loadOverview(); return;
   }
   const tmp = document.createElement('div'); tmp.className = 'turn me';
   tmp.innerHTML = `<div class="bubble">${esc(text).replace(/\n/g,'<br>')}</div>`;
@@ -1645,10 +1649,15 @@ async function sendMessage(overrideText){
     const r = await api('/api/chat', { text, conversation_id: currentCid, client_msg_id: genMsgId() });
     tmp.remove(); showTyping(false);
     await poll();
-    if (r.error) showErr(friendlyErr(r.error_code, r.error));
+    if (r.preempted){
+      const ev = document.createElement('div'); ev.className = 'event-chip';
+      ev.textContent = '⏹ 已打断上一条尚未输出的生成。';
+      $('#stream').appendChild(ev);
+    } else if (r.error) showErr(friendlyErr(r.error_code, r.error));
     loadOverview();
   } catch(e){ tmp.remove(); showTyping(false); showErr(e.message); }
-  busy = false; scrollBottom();
+  busy = false; if (_sb){ _sb.innerHTML = _sbHtml; _sb.title = ''; }
+  scrollBottom();
 }
 function autosize(){ const ta = $('#input'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 132) + 'px'; }
 $('#input').addEventListener('input', autosize);
@@ -1666,7 +1675,13 @@ $('#input').addEventListener('paste', e => {
   ta.setRangeText(link, s, end, 'end');
   autosize();
 });
-$('#btnSend').onclick = () => sendMessage();
+$('#btnSend').onclick = async () => {
+  if (busy){
+    try { await api('/api/chat/preempt', { conversation_id: currentCid }); } catch(e){}
+    return;
+  }
+  sendMessage();
+};
 // Upload attachment (paperclip + drag-and-drop)
 async function uploadAttachment(file){
   if (!file) return;
@@ -3697,7 +3712,7 @@ function openSettingsModal(tab='general'){
         };
       } else {
         pane.innerHTML = `<div class="set-card"><h4>版本与检测更新</h4>
-          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v3.13.0</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
+          <p class="hint" style="margin-top:0">当前服务端版本：<b id="verCur">v${esc(state.version || '3.14.0')}</b> · <span id="verStatus">点击下方按钮检查 GitHub 最新版本</span></p>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button class="btn primary" id="verCheckBtn">检查更新</button>
             <a class="btn" id="verApk" style="display:none;text-decoration:none" target="_blank" rel="noopener">📱 下载安卓 APK</a>
@@ -3755,9 +3770,13 @@ function openJobsModal(){
       const r = await api('/api/jobs?limit=30');
       const st = r.stats || {};
       const jobs = r.jobs || [];
-      let html = `<div class="hint" style="margin-top:0;display:flex;justify-content:space-between;align-items:center">
+      let html = `<div class="hint" style="margin-top:0;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
         <span>排队 ${st.queued||0} · 执行中 ${st.running||0} · 完成 ${st.done||0} · 失败 ${st.failed||0}</span>
-        <button class="btn" id="jbRefresh" style="padding:4px 10px;font-size:12px">刷新</button>
+        <span style="display:flex;gap:5px">
+          <button class="btn" id="jbPauseAll" style="padding:4px 9px;font-size:12px">全部暂停Bot</button>
+          <button class="btn" id="jbResumeAll" style="padding:4px 9px;font-size:12px">全部唤醒Bot</button>
+          <button class="btn" id="jbRefresh" style="padding:4px 10px;font-size:12px">刷新</button>
+        </span>
       </div>`;
       if (!jobs.length){
         html += `<div class="set-card"><p class="hint" style="margin:0">暂无后台任务。耗时任务会异步入队执行，重启后可安全追踪。</p></div>`;
@@ -3783,6 +3802,16 @@ function openJobsModal(){
       }
       root.innerHTML = html;
       const rf = root.querySelector('#jbRefresh'); if (rf) rf.onclick = paint;
+      const pa = root.querySelector('#jbPauseAll'); if (pa) pa.onclick = async () => {
+        const pr = await api('/api/bots/pause_all', {});
+        if (Array.isArray(pr.bots)){ bots = pr.bots; renderBotRoster(); }
+        paint();
+      };
+      const ra = root.querySelector('#jbResumeAll'); if (ra) ra.onclick = async () => {
+        const rr = await api('/api/bots/resume_all', {});
+        if (Array.isArray(rr.bots)){ bots = rr.bots; renderBotRoster(); }
+        paint();
+      };
       root.querySelectorAll('[data-steer]').forEach(b => b.onclick = async () => {
         const note = prompt('给排队中的任务 #' + b.dataset.steer + ' 追加补充指令（Steer）：');
         if (!note || !note.trim()) return;
@@ -4312,11 +4341,25 @@ async function boot(){
   scrollBottom();
   loadOverview();
   loadGroups();
+  checkServerVersion(state.version);
   connectSSE();
   // Safety fallback poll only when SSE isn't active
   setInterval(() => { if (!busy && !sseOk) poll(); }, 15000);
 }
-let sse = null, sseOk = false;
+let sse = null, sseOk = false, loadedVersion = null, updateBannerShown = false;
+function checkServerVersion(ver){
+  if (!ver) return;
+  if (!loadedVersion){ loadedVersion = ver; return; }
+  if (ver !== loadedVersion && !updateBannerShown){
+    updateBannerShown = true;
+    const bn = document.createElement('div');
+    bn.className = 'banner';
+    bn.style.cursor = 'pointer';
+    bn.textContent = `林泽服务已更新至 v${ver}（当前页面 v${loadedVersion}），点击立即刷新页面`;
+    bn.onclick = () => location.reload();
+    document.body.prepend(bn);
+  }
+}
 function connectSSE(){
   if (!('EventSource' in window)) return;
   try {
@@ -4327,6 +4370,7 @@ function connectSSE(){
     sse.addEventListener('update', e => {
       try {
         const r = JSON.parse(e.data);
+        checkServerVersion(r.version);
         const stick = nearBottom();
         const fresh = (r.messages || []).filter(m => m.id > lastId);
         fresh.forEach(renderMessage);

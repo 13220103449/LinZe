@@ -1,2 +1,2 @@
-"""Muse — 年下体育生男友 & 私人 AI Agent."""
-__version__ = "1.0.0"
+"""林泽 (LinZe) — 私人 AI Agent 总指挥 & 年下体育生男友."""
+__version__ = "3.14.0"

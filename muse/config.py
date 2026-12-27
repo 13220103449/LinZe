@@ -72,7 +72,7 @@ DEFAULTS = {
         "remote_dir": "/var/www/sites",
         "public_base_url": "",
     },
-    "server": {"host": "127.0.0.1", "port": 8765, "access_token": ""},
+    "server": {"host": "127.0.0.1", "port": 8765, "access_token": "", "keep_awake": True},
 }
 
 
