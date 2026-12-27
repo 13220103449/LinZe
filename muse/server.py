@@ -1322,6 +1322,15 @@ def serve(agent, cfg, scheduler: bool = True):
     if scheduler:
         sched = Scheduler(agent)
         sched.start()
+    feishu_bridge = None
+    try:
+        from .feishu_bot import FeishuBotBridge
+        feishu_bridge = FeishuBotBridge(agent, cfg)
+        agent.feishu_bridge = feishu_bridge
+        if feishu_bridge.start():
+            print("💬 飞书 IM 自动回复桥已启动（仅响应授权主人消息）")
+    except Exception as exc:  # noqa: BLE001
+        print(f"⚠️  飞书 IM 桥启动跳过：{exc}")
     httpd = ThreadingHTTPServer((host, port), make_handler(agent, cfg))
     tok = cfg["server"].get("access_token")
     print(f"✅ {cfg['bot_name']} 已启动: http://{host}:{port}/" + ("（已启用 access_token 保护）" if tok else ""))
@@ -1332,6 +1341,8 @@ def serve(agent, cfg, scheduler: bool = True):
     except KeyboardInterrupt:
         pass
     finally:
+        if feishu_bridge:
+            feishu_bridge.stop()
         job_worker.stop()
         if sched:
             sched.stop()

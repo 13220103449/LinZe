@@ -72,6 +72,10 @@ def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, di
         cid = _qint(q, "cid", _qint(q, "conversation_id", 1))
         md = export_conversation_markdown(store, cid, bot_name=str(cfg.get("bot_name") or "林泽"))
         return 200, {"ok": True, "conversation_id": cid, "markdown": md}
+    if path == "/api/feishu/status":
+        from .feishu import feishu_status
+        br = getattr(agent, "feishu_bridge", None)
+        return 200, {"ok": True, "cli": feishu_status(), "bridge": br.status() if br else {"running": False}}
     return None
 
 

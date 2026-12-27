@@ -73,6 +73,12 @@ DEFAULTS = {
         "public_base_url": "",
     },
     "server": {"host": "127.0.0.1", "port": 8765, "access_token": "", "keep_awake": True},
+    "feishu": {
+        "bot_enabled": True,
+        "allow_groups": False,
+        "conversation_id": 1,
+        "allowed_open_ids": [],   # empty = auto-restrict to logged-in lark-cli owner user
+    },
 }
 
 
