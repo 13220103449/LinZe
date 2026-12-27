@@ -37,13 +37,17 @@ def find_lark_cli() -> str | None:
 
 
 def _cli_env(cli_path: str) -> dict[str, str]:
-    """Ensure node/lark-cli bin directory is on PATH without leaking LinZe host tokens."""
+    """Ensure node/lark-cli bin directories are on PATH without leaking LinZe host tokens."""
     from .shell_env import sanitize_subprocess_env
     env, _ = sanitize_subprocess_env(mode="scrub")
-    bin_dir = str(Path(cli_path).resolve().parent)
+    dirs = [str(Path(cli_path).parent), str(Path(cli_path).resolve().parent)]
     cur_path = env.get("PATH", "")
-    parts = [p for p in cur_path.split(":") if p and p != bin_dir]
-    env["PATH"] = ":".join([bin_dir, *parts])
+    parts = [p for p in cur_path.split(":") if p and p not in dirs]
+    unique_dirs = []
+    for d in dirs:
+        if d and d not in unique_dirs:
+            unique_dirs.append(d)
+    env["PATH"] = ":".join([*unique_dirs, *parts])
     return env
 
 
@@ -68,16 +72,20 @@ def _run_lark(args: list[str], *, stdin_text: str | None = None, timeout: int = 
         return False, {"ok": False, "error_code": "LARK_EXEC_ERROR", "error": redact_secrets(str(exc))[:300]}
 
     raw = (proc.stdout or "").strip()
+    err_raw = (proc.stderr or "").strip()
     parsed: dict[str, Any] = {}
-    if raw:
-        idx = raw.find("{")
+    for blob in (raw, err_raw):
+        if not blob:
+            continue
+        idx = blob.find("{")
         if idx >= 0:
             try:
-                val = json.loads(raw[idx:])
+                val = json.loads(blob[idx:])
                 if isinstance(val, dict):
                     parsed = val
+                    break
             except json.JSONDecodeError:
-                parsed = {}
+                continue
     if proc.returncode != 0 or parsed.get("ok") is False:
         err_obj = parsed.get("error") if isinstance(parsed.get("error"), dict) else {}
         msg = err_obj.get("message") or (proc.stderr or raw or f"exit {proc.returncode}")
