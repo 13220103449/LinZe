@@ -620,18 +620,45 @@ class Agent:
                     raw_content = cleaned_txt
             if not calls or final_wrap:
                 txt = clean_content(raw_content)
-                if not txt and not final_wrap and used and not empty_retried:
-                    # Reasoning models may exhaust tokens inside <think> and return empty content mid-turn; retry once.
+                if not txt and not final_wrap and not empty_retried:
+                    # Reasoning models may exhaust tokens inside <think> and return empty content (even on step 0); retry once.
                     empty_retried = True
-                    messages.append({
-                        "role": "user",
-                        "content": "你上一轮输出为空（可能思考过长被截断）。请直接精简思考，立即调用需要的工具（如 feishu_create_doc）或用中文完整总结上面已查到的数据。",
-                    })
+                    nudge = (
+                        "你上一轮输出为空（可能思考过长被截断）。请直接精简思考，立即调用需要的工具或用中文直接总结上面已查到的数据。"
+                        if used else
+                        "你上一轮输出为空（可能思考过长被截断）。请不要长篇推理，直接用简洁中文回答原问题；需要查工具就立即调用。"
+                    )
+                    messages.append({"role": "user", "content": nudge})
                     continue
                 if handle is not None:
                     handle.mark_delivered()
                 if txt:
                     return txt, used
+                # Fallback to base self.llm (e.g., MiniMax-M2.7) if pooled model still returned empty
+                if active_llm is not self.llm:
+                    fb_msgs = (
+                        [
+                            {"role": "system", "content": "你是林泽。严禁长篇推理，直接用简洁中文回答原问题，严禁编造数字。"},
+                            {"role": "user", "content": query},
+                        ]
+                        if not used else
+                        [
+                            {"role": "system", "content": "你是林泽的简洁总结器。严禁长篇推理，严禁编造数字，只依据下方工具结果用中文直接给出准确结论。"},
+                            {"role": "user", "content": f"原问题：{query}\n\n已获取的工具结果摘要：\n" + "\n".join(
+                                f"- {u['tool']}({str(u['args'].get('path') or u['args'].get('sql') or u['args'].get('command') or '')[:120]}): {str(u['result'])[:500]}"
+                                for u in used[-8:]
+                            ) + "\n\n请直接用中文简洁回答原问题。"},
+                        ]
+                    )
+                    try:
+                        fb_res = call_llm_preemptible(self.llm, fb_msgs, tools=None, handle=handle)
+                        fb_txt = clean_content(fb_res.get("content") or "")
+                        if fb_txt:
+                            return fb_txt, used
+                    except LLMPreemptedError:
+                        raise
+                    except Exception:
+                        pass
                 if used and final_wrap:
                     # Compact synthesis rescue when reasoning models exhaust tokens on bloated tool logs during final_wrap
                     digest = "\n".join(

@@ -101,6 +101,30 @@ class TestSbuxPgAndApprovalFixes(unittest.TestCase):
                 self.assertEqual(len(used), 1)
                 self.assertIn("紧凑总结", reply)
 
+    def test_step0_empty_reasoning_retries_instead_of_stalling(self):
+        import tempfile
+        from muse.agent import Agent
+        from muse.store import Store
+
+        class _Step0EmptyLLM:
+            def __init__(self):
+                self.calls = 0
+
+            def chat(self, messages, tools=None, temperature=None, max_tokens=None):
+                self.calls += 1
+                if self.calls == 1:
+                    return {"content": "", "tool_calls": []}
+                return {"content": "FY27 W13 是 2026-12-21 至 2026-12-27。", "tool_calls": []}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = {"workspace_dir": tmp + "/ws", "data_dir": tmp + "/data", "max_tool_steps": 3}
+            with Store(cfg["data_dir"]) as store:
+                ag = Agent(cfg, store, _Step0EmptyLLM())
+                reply, used = ag._run([{"role": "user", "content": "FY27 W13 是几号到几号"}], "FY27 W13 是几号到几号", allow_tools=True, max_steps=3)
+                self.assertEqual(used, [])
+                self.assertIn("2026-12-21", reply)
+                self.assertIn("2026-12-27", reply)
+
     def test_run_shell_redirects_pg_and_xlsx_without_pending_approval(self):
         import tempfile
         from muse.store import Store
