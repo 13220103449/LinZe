@@ -559,14 +559,17 @@ class Agent:
             from .llm_pool import pick_model_for_task
             picked = pick_model_for_task(self.store, query)
             if picked:
+                eff_max_tok = max(4096, int((self.cfg.get("llm") or {}).get("max_tokens") or 4096))
                 active_llm = OpenAICompatLLM(
                     base_url=picked["base_url"],
                     api_key=picked["api_key"],
                     model=picked["model"],
+                    max_tokens=eff_max_tok,
                 )
                 prov = f"{picked['provider_name']}:{picked['tier']}"
                 model = picked["model"]
         allowed_tool_names = set(tool_whitelist) if tool_whitelist is not None else set(self.tools.tools.keys())
+        empty_retried = False
         for step in range(max_steps + 1):
             t0 = _time.monotonic()
             final_wrap = (step == max_steps)
@@ -614,6 +617,14 @@ class Agent:
                     raw_content = cleaned_txt
             if not calls or final_wrap:
                 txt = clean_content(raw_content)
+                if not txt and not final_wrap and used and not empty_retried:
+                    # Reasoning models may exhaust tokens inside <think> and return empty content mid-turn; retry once.
+                    empty_retried = True
+                    messages.append({
+                        "role": "user",
+                        "content": "你上一轮输出为空（可能思考过长被截断）。请直接精简思考，立即调用需要的工具（如 feishu_create_doc）或用中文完整总结上面已查到的数据。",
+                    })
+                    continue
                 if handle is not None:
                     handle.mark_delivered()
                 if txt:

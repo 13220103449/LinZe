@@ -33,7 +33,7 @@ DEFAULTS = {
         "api_key": "",
         "model": "",
         "temperature": 0.85,
-        "max_tokens": 1500,
+        "max_tokens": 4096,
         "timeout": 120,
     },
     # Optional cheaper model for summaries / proactive messages. Empty = reuse main.
