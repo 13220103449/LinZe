@@ -453,6 +453,7 @@ class Agent:
             lines.append(f"- 执行 shell 命令：可用（自主审批策略：{MODE_LABELS.get(ap_mode, ap_mode)}）。")
         else:
             lines.append("- 执行 shell 命令：未开启")
+        lines.append("- **在线文档优先（省本地存储）**：哥明确要求文档、周报、方案、纪要、清单、表格类产出**优先走飞书云端（`feishu_create_doc` / `feishu_import_file`）直接回传在线链接**，不要动辄在本地 `write_file` 生成一堆文件占磁盘；若 `feishu_status` 提示尚未完成登录授权，如实提示哥在终端运行一次 `lark-cli config init --new` 和 `lark-cli auth login` 即可。")
         lines.append("- 你没有付款、发邮件、发微信等对外发送能力；他要求时如实说明做不到，可以帮他起草。")
         scfg = self.cfg.get("sites", {}) or {}
         if scfg.get("mode") == "ssh" and scfg.get("ssh_host"):

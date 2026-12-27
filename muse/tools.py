@@ -1064,6 +1064,98 @@ class Toolbox:
         self.add(Tool("desktop_screenshot", "截取当前 Mac 屏幕保存到工作数据目录（需哥点允许后才执行）。",
                       _obj({}), desktop_screenshot, sensitive=True))
 
+        # ---- official Feishu/Lark CLI online-first document tools (saves local storage!)
+        def feishu_status_tool() -> str:
+            from .feishu import feishu_status
+            return json.dumps(feishu_status(), ensure_ascii=False)
+
+        self.add(Tool(
+            "feishu_status",
+            "检测本机飞书 CLI（lark-cli）是否已安装并完成登录授权。",
+            _obj({}), feishu_status_tool,
+        ))
+
+        def feishu_create_doc_tool(title: str, content: str, doc_format: str = "markdown",
+                                   parent_token: str = "") -> str:
+            from .feishu import feishu_create_doc
+            return json.dumps(
+                feishu_create_doc(title, content, doc_format=doc_format, parent_token=parent_token),
+                ensure_ascii=False,
+            )
+
+        self.add(Tool(
+            "feishu_create_doc",
+            "【写文档首选】直接通过飞书 CLI 在云端创建在线文档并返回链接（不落盘、不占本地存储）。适用于周报、方案、纪要、清单、SOP 等。",
+            _obj({
+                "title": {"type": "string", "description": "文档标题"},
+                "content": {"type": "string", "description": "正文内容（默认 Markdown 格式）"},
+                "doc_format": {"type": "string", "enum": ["markdown", "xml"]},
+                "parent_token": {"type": "string", "description": "可选：目标文件夹或知识库节点 token"},
+            }, ["title", "content"]),
+            feishu_create_doc_tool,
+        ))
+
+        def feishu_fetch_doc_tool(doc: str, doc_format: str = "markdown") -> str:
+            from .feishu import feishu_fetch_doc
+            return json.dumps(feishu_fetch_doc(doc, doc_format=doc_format), ensure_ascii=False)[:12000]
+
+        self.add(Tool(
+            "feishu_fetch_doc",
+            "读取飞书在线文档内容（支持文档 URL 或 token），返回 Markdown 正文。",
+            _obj({
+                "doc": {"type": "string", "description": "飞书文档 URL 或 token"},
+                "doc_format": {"type": "string", "enum": ["markdown", "xml", "im-markdown"]},
+            }, ["doc"]),
+            feishu_fetch_doc_tool,
+        ))
+
+        def feishu_search_docs_tool(query: str, page_size: int = 10) -> str:
+            from .feishu import feishu_search_docs
+            return json.dumps(feishu_search_docs(query, page_size=int(page_size or 10)), ensure_ascii=False)[:10000]
+
+        self.add(Tool(
+            "feishu_search_docs",
+            "按关键词搜索飞书云文档、知识库和表格。",
+            _obj({
+                "query": {"type": "string"},
+                "page_size": {"type": "integer"},
+            }, ["query"]),
+            feishu_search_docs_tool,
+        ))
+
+        def feishu_import_file_tool(path: str, doc_type: str = "docx", name: str = "",
+                                    folder_token: str = "", delete_local: bool = False) -> str:
+            from .feishu import feishu_import_file
+            p = self._safe_read_path(path)
+            if not p.is_file():
+                return json.dumps({"ok": False, "error": f"文件不存在：{path}"}, ensure_ascii=False)
+            res = feishu_import_file(p, doc_type=doc_type, name=name, folder_token=folder_token)
+            if res.get("ok") is not False and not res.get("error") and delete_local:
+                # Only remove local copy if inside workspace and after verified import success
+                if p == self.workspace or self.workspace in p.parents:
+                    try:
+                        trash = self.workspace / ".linze_trash"
+                        trash.mkdir(parents=True, exist_ok=True)
+                        dest = trash / f"uploaded-{datetime.now():%Y%m%d-%H%M%S}-{p.name}"
+                        shutil.move(str(p), str(dest))
+                        res["local_moved_to_trash"] = str(dest.relative_to(self.workspace))
+                    except OSError:
+                        pass
+            return json.dumps(res, ensure_ascii=False)
+
+        self.add(Tool(
+            "feishu_import_file",
+            "将本地文件（.xlsx/.csv/.docx/.pptx/.md）导入飞书云端转为在线表格/多维表格/文档/幻灯片（自动拦截敏感凭据文件）。",
+            _obj({
+                "path": {"type": "string", "description": "工作区或主目录下的文件路径"},
+                "doc_type": {"type": "string", "enum": ["docx", "sheet", "bitable", "slides"]},
+                "name": {"type": "string", "description": "云端文件名（可选）"},
+                "folder_token": {"type": "string", "description": "目标文件夹 token（可选）"},
+                "delete_local": {"type": "boolean", "description": "导入成功后将工作区原文件移入回收站以省空间"},
+            }, ["path"]),
+            feishu_import_file_tool,
+        ))
+
     # ------------------------------------------------------------ search
     def _web_search(self, query: str, n: int) -> str:
         key = self.cfg.get("search", {}).get("tavily_api_key")
