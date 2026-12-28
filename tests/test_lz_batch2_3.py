@@ -372,7 +372,7 @@ class TestLZBatch2And3(unittest.TestCase):
         self.assertNotIn('pkill -f "muse worker --hub"', sh_txt)
         self.assertIn("LASTEXITCODE", ps_txt)
         readme = Path("README.md").read_text(encoding="utf-8")
-        self.assertIn("Release-v3.21.0", readme)
+        self.assertIn("Release-v3.2", readme)
         self.assertIn("linze-native-v3.17.0.apk", readme)
 
 

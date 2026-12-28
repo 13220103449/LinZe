@@ -44,6 +44,22 @@ def handle_content_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int
     if path == "/api/opportunities":
         from .proactive import goal_opportunity_hints
         return 200, {"ok": True, "hints": goal_opportunity_hints(store, _qint(q, "limit", 5))}
+    if path == "/api/welcome":
+        from .upstream_ports import load_welcome_config
+        return 200, load_welcome_config(cfg["data_dir"], str(cfg.get("bot_name") or "林泽"))
+    if path == "/api/cron/suggestions":
+        from .upstream_ports import suggest_cron_opportunities
+        return 200, {"ok": True, "suggestions": suggest_cron_opportunities(store, _qint(q, "min_hits", 2))}
+    if path == "/api/files/versions":
+        from .upstream_ports import list_file_versions
+        rp = (q.get("path") or [""])[0]
+        return 200, {"ok": True, "versions": list_file_versions(agent.tools.workspace, rp, _qint(q, "limit", 50))}
+    if path == "/api/files/diff":
+        from .upstream_ports import diff_file_version
+        rp = (q.get("path") or [""])[0]
+        br = (q.get("backup") or [""])[0]
+        res = diff_file_version(agent.tools.workspace, rp, br)
+        return (200 if res.get("ok") else 400), res
     if path == "/api/nodes":
         from .node_mesh import list_distributed_tasks, list_mesh_nodes, mesh_overview, schedule_node
         from .nodes import detect_lan_ip, list_node_invites
@@ -442,4 +458,12 @@ def handle_content_post(path: str, body: dict, cfg: dict, store, agent) -> tuple
         r = delete_library_entry(store, str(body.get("domain") or "general"), str(body.get("entry_id") or ""))
         r["library"] = list_library_entries(store.data_dir)
         return 200, r
+    if path == "/api/files/restore":
+        from .upstream_ports import restore_file_version
+        r = restore_file_version(agent.tools.workspace, str(body.get("path") or ""), str(body.get("backup") or ""))
+        return (200 if r.get("ok") else 400), r
+    if path == "/api/chat/side":
+        from .upstream_ports import side_question
+        r = side_question(agent, str(body.get("question") or body.get("text") or ""), int(body.get("conversation_id") or 1))
+        return (200 if r.get("ok") else 400), r
     return None

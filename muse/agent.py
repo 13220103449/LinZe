@@ -1223,11 +1223,17 @@ class Agent:
         cmd, args = parts[0].lower(), parts[1:]
         cid = int(conversation_id if conversation_id is not None else (getattr(self, "_active_cid", 1) or 1))
         if cmd == "/help":
-            return ("/compact [保留条数]  压缩归档当前会话省 Token\n/context  查看上下文占用与工具消耗明细\n"
+            return ("/btw <问题> 或 /side <问题>  旁路快问（不写入主对话记录）\n"
+                    "/compact [保留条数]  压缩归档当前会话省 Token\n/context  查看上下文占用与工具消耗明细\n"
                     "/light  切换轻量问答模式（零记忆/零工具）\n/normal  切回完整 Agent 模式\n"
                     "/preempt  打断当前尚未吐字的在途生成\n/jobs  后台任务队列\n"
                     "/memories [类别]  查看记忆\n/forget <id>  删除记忆\n/pending  待授权操作\n"
                     "/approve <id>  允许   /reject <id>  拒绝\n/reminders  提醒列表\n/companion  主动陪伴设置\n/quit 退出(CLI)")
+        if cmd in ("/btw", "/side"):
+            from .upstream_ports import side_question
+            sq = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ""
+            r = side_question(self, sq, conversation_id=cid)
+            return f"💬 [旁路快问·未写入主对话]\n{r['reply']}" if r.get("ok") else r.get("error", "旁路提问失败")
         if cmd == "/context":
             b = self.context_budget(cid)
             tu = b.get("tool_usage") or {}

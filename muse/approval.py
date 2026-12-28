@@ -804,7 +804,7 @@ def is_hard_red_line(tool_name: str, args: dict) -> tuple[bool, str]:
         return True, "L3 高危红线：删除用户原始文件必须人工确认"
     if tool_name == "publish_site":
         return True, "L3 高危红线：对外发布站点必须人工确认"
-    if tool_name == "write_file":
+    if tool_name in ("write_file", "edit_file"):
         raw_p = str(args.get("path") or "")
         if _touches_secret(raw_p) or Path(raw_p).name.lower() in _SHELL_DOTFILES or any(p in raw_p for p in _APPROVAL_SELF_PATHS):
             return True, "L3 涉及敏感凭据、Shell 启动配置或审批边界文件"
@@ -911,6 +911,12 @@ def _classify_tool_call(tool_name: str, args: dict, workspace: Path | None = Non
         if ext in _SAFE_OVERWRITE_EXTS and len(content) <= 100_000:
             return "L1", "code_edit", raw_p, "工作区文档/代码修改（自动备份原文件）"
         return "L2", "write_file", raw_p, "非文本或超大文件覆盖"
+    if tool_name == "edit_file":
+        raw_p = str(args.get("path") or "")
+        ext = Path(raw_p).suffix.lower()
+        if ext in _SAFE_OVERWRITE_EXTS:
+            return "L1", "code_edit", raw_p, "局部精确修改（自动备份原件 + 原子写入）"
+        return "L2", "edit_file", raw_p, "非文本文件局部修改"
     if tool_name == "run_shell":
         beh = analyze_shell_behavior(str(args.get("command") or ""), workspace=workspace)
         return beh["risk"], beh["action"], str(args.get("command") or "")[:120], beh["reason"]

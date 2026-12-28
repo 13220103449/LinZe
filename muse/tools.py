@@ -617,6 +617,39 @@ class Toolbox:
                       write_file, sensitive=write_sensitive,
                       summarize=lambda a: f"覆盖文件 {a.get('path')}（{len(a.get('content', ''))} 字）"))
 
+        def read_file_lines_tool(path: str, start_line: int = 1, end_line: int = 200) -> str:
+            from .upstream_ports import read_file_lines_impl
+            p = self._safe_read_path(path)
+            return json.dumps(read_file_lines_impl(p, int(start_line or 1), int(end_line or 200)), ensure_ascii=False)
+
+        self.add(Tool(
+            "read_file_lines",
+            "【L0免审批·OpenMausBot】按精确行号区间只读读取文件（自动带行号并拦截敏感密钥），省 Token 替代整文件读取。",
+            _obj({"path": {"type": "string"}, "start_line": {"type": "integer"}, "end_line": {"type": "integer"}}, ["path"]),
+            read_file_lines_tool,
+        ))
+
+        def edit_file_tool(path: str, old_text: str, new_text: str, replace_all: bool = False) -> str:
+            from .upstream_ports import edit_file_impl
+            p = self._safe_path(path)
+            res = edit_file_impl(self.workspace, p, old_text, new_text, replace_all=bool(replace_all))
+            return ToolOutcome(json.dumps(res, ensure_ascii=False), ok=bool(res.get("ok")),
+                               error_type=str(res.get("error_type") or ""))
+
+        self.add(Tool(
+            "edit_file",
+            "【L1可逆·OpenMausBot】对工作区文件做精确局部替换（自动备份原件 + 原子写入；old_text 必须唯一匹配，不重写整文件）。",
+            _obj({
+                "path": {"type": "string"},
+                "old_text": {"type": "string"},
+                "new_text": {"type": "string"},
+                "replace_all": {"type": "boolean"},
+            }, ["path", "old_text", "new_text"]),
+            edit_file_tool,
+            sensitive=True,
+            summarize=lambda a: f"局部修改 {a.get('path')}",
+        ))
+
         def delete_file(path: str) -> str:
             p = self._safe_path(path)
             if p == self.workspace:
