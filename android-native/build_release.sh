@@ -28,9 +28,13 @@ javac -encoding UTF-8 -source 11 -target 11 -classpath "$PLATFORM" -d build/clas
 cp build/base.apk build/unsigned.apk
 (cd build/dex && zip -q -r ../unsigned.apk classes.dex)
 
+VER="$(grep -oE 'android:versionName="[^"]+"' AndroidManifest.xml | head -n1 | cut -d'"' -f2)"
+[ -n "$VER" ] || { echo "❌ Cannot parse android:versionName from AndroidManifest.xml"; exit 1; }
+OUT_APK="dist/linze-native-v${VER}.apk"
+
 "$BT/zipalign" -f 4 build/unsigned.apk build/aligned.apk
 "$BT/apksigner" sign --ks "$KEYSTORE" --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
-  --out dist/linze-native-v3.17.0.apk build/aligned.apk
-"$BT/apksigner" verify --print-certs dist/linze-native-v3.17.0.apk
-ls -lh dist/linze-native-v3.17.0.apk
-echo "✅ PURE NATIVE APK built: $(pwd)/dist/linze-native-v3.17.0.apk"
+  --out "$OUT_APK" build/aligned.apk
+"$BT/apksigner" verify --print-certs "$OUT_APK"
+ls -lh "$OUT_APK"
+echo "✅ PURE NATIVE APK built: $(pwd)/$OUT_APK"
