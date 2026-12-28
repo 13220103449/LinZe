@@ -413,6 +413,36 @@ def make_handler(agent, cfg):
                     return self._send(200, {"path": rel, "content": p.read_text(encoding="utf-8", errors="replace")[:40000]})
                 except PermissionError as e:
                     return self._send(403, {"error": str(e)})
+            if path == "/api/files/raw":
+                import mimetypes
+                rel = (q.get("path") or [""])[0].strip().lstrip("/")
+                if not rel or ".." in Path(rel).parts:
+                    return self._send(400, {"error": "无效路径"})
+                # Restrict binary preview strictly to workspace `uploads/` folder (safe, no secret leakage)
+                norm_parts = Path(rel).parts
+                if not norm_parts or norm_parts[0] != "uploads":
+                    return self._send(403, {"error": "仅允许预览 uploads 目录下的附件"})
+                try:
+                    p = agent.tools._safe_path(rel)
+                    if not p.is_file():
+                        return self._send(404, {"error": "附件不存在"})
+                    if p.stat().st_size > 20 * 1024 * 1024:
+                        return self._send(413, {"error": "附件过大"})
+                    ext = p.suffix.lower()
+                    ctype = mimetypes.guess_type(str(p))[0] or "application/octet-stream"
+                    safe_inline_imgs = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".ico"}
+                    hdrs = [
+                        ("X-Content-Type-Options", "nosniff"),
+                        ("Cache-Control", "private, max-age=3600"),
+                    ]
+                    if ext not in safe_inline_imgs:
+                        from urllib.parse import quote as _quote
+                        hdrs.append(("Content-Disposition", f"attachment; filename*=UTF-8''{_quote(p.name)}"))
+                        if ext in (".html", ".htm", ".svg", ".xml", ".xhtml", ".js"):
+                            ctype = "application/octet-stream"
+                    return self._send(200, p.read_bytes(), ctype, extra_headers=hdrs)
+                except PermissionError as e:
+                    return self._send(403, {"error": str(e)})
             if path == "/api/goals":
                 return self._send(200, {"goals": store.list_memories("goal")})
             if path == "/api/skills":

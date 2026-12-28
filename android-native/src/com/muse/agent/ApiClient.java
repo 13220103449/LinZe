@@ -150,6 +150,19 @@ public class ApiClient {
         }
     }
 
+    public Resp getBytes(String path, int timeoutMs) throws Exception {
+        HttpURLConnection conn = open(path, "GET", timeoutMs);
+        conn.setRequestProperty("Accept", "*/*");
+        try {
+            int code = conn.getResponseCode();
+            captureCookie(conn);
+            byte[] raw = readAll(code >= 400 ? conn.getErrorStream() : conn.getInputStream());
+            return new Resp(code, null, raw, conn.getContentType());
+        } finally {
+            conn.disconnect();
+        }
+    }
+
     public Resp postBytes(String path, JSONObject body, int timeoutMs) throws Exception {
         HttpURLConnection conn = open(path, "POST", timeoutMs);
         conn.setDoOutput(true);

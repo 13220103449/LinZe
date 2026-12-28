@@ -1,6 +1,7 @@
 package com.muse.agent;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
@@ -26,6 +27,7 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
 import android.util.Base64;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -47,6 +49,8 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Pure Native Android Client for 林泽 v3.2.0 (ZERO WebView, ZERO 1998 AlertDialogs).
@@ -709,20 +713,68 @@ public class MainActivity extends Activity {
 
         int screenW = getResources().getDisplayMetrics().widthPixels;
         if (isMe) {
-            // Crisp compact right-aligned royal-blue user pill!
-            TextView b = new TextView(this);
-            b.setText(content.trim());
-            b.setTextSize(15.5f);
-            b.setTextColor(Color.WHITE);
-            b.setLineSpacing(UiKit.dp(this, 2.5f), 1f);
-            b.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 10), UiKit.dp(this, 16), UiKit.dp(this, 10));
-            b.setMaxWidth((int) (screenW * 0.78f));
-            b.setTextIsSelectable(true);
-            b.setBackground(UiKit.roundCorners(this, UiKit.ACCENT, 20, 20, 6, 20, 0, 0));
-            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            bp.gravity = Gravity.END;
-            turn.addView(b, bp);
+            // Render [已上传附件：uploads/...] as real rounded image thumbnails or file chips (matching ChatGPT/Web!)
+            Pattern attPat = Pattern.compile("\\[已上传附件[：:]\\s*([^\\]\\s]+)\\s*\\]\\s*");
+            Matcher mat = attPat.matcher(content == null ? "" : content);
+            List<String> attPaths = new ArrayList<>();
+            StringBuffer cleanSb = new StringBuffer();
+            while (mat.find()) {
+                attPaths.add(mat.group(1));
+                mat.appendReplacement(cleanSb, "");
+            }
+            mat.appendTail(cleanSb);
+            String cleanText = cleanSb.toString().trim();
+
+            if (!attPaths.isEmpty()) {
+                LinearLayout mediaCol = new LinearLayout(this);
+                mediaCol.setOrientation(LinearLayout.VERTICAL);
+                mediaCol.setGravity(Gravity.END);
+                for (String ap : attPaths) {
+                    if (isImageAttachmentPath(ap)) {
+                        ImageView iv = new ImageView(this);
+                        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        iv.setClipToOutline(true);
+                        iv.setBackground(UiKit.round(this, UiKit.SUBTLE, 14, UiKit.LINE, 1));
+                        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(
+                                UiKit.dp(this, 210), UiKit.dp(this, 165));
+                        ip.gravity = Gravity.END;
+                        ip.bottomMargin = UiKit.dp(this, 6);
+                        mediaCol.addView(iv, ip);
+                        loadRemoteThumbnail(ap, iv);
+                    } else {
+                        String fname = ap.contains("/") ? ap.substring(ap.lastIndexOf('/') + 1) : ap;
+                        TextView chip = new TextView(this);
+                        chip.setText("📎 " + fname);
+                        chip.setTextSize(12.5f);
+                        chip.setTextColor(UiKit.TEXT);
+                        chip.setPadding(UiKit.dp(this, 12), UiKit.dp(this, 7), UiKit.dp(this, 12), UiKit.dp(this, 7));
+                        chip.setBackground(UiKit.round(this, UiKit.PANEL, 12, UiKit.LINE, 1));
+                        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        cp.gravity = Gravity.END;
+                        cp.bottomMargin = UiKit.dp(this, 6);
+                        mediaCol.addView(chip, cp);
+                    }
+                }
+                turn.addView(mediaCol);
+            }
+
+            if (!cleanText.isEmpty()) {
+                // Crisp compact right-aligned royal-blue user pill!
+                TextView b = new TextView(this);
+                b.setText(cleanText);
+                b.setTextSize(15.5f);
+                b.setTextColor(Color.WHITE);
+                b.setLineSpacing(UiKit.dp(this, 2.5f), 1f);
+                b.setPadding(UiKit.dp(this, 16), UiKit.dp(this, 10), UiKit.dp(this, 16), UiKit.dp(this, 10));
+                b.setMaxWidth((int) (screenW * 0.78f));
+                b.setTextIsSelectable(true);
+                b.setBackground(UiKit.roundCorners(this, UiKit.ACCENT, 20, 20, 6, 20, 0, 0));
+                LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bp.gravity = Gravity.END;
+                turn.addView(b, bp);
+            }
         } else {
             // Clean ChatGPT-style borderless AI prose + sleek dark code blocks
             String clean = content == null ? "" : content.trim().replaceAll("\n{3,}", "\n\n");
@@ -1860,6 +1912,60 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {}
             }).start());
         }));
+    }
+
+    private final LruCache<String, Bitmap> imgCache = new LruCache<>(24);
+
+    private static boolean isImageAttachmentPath(String path) {
+        if (path == null) return false;
+        String low = path.toLowerCase();
+        return low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg")
+                || low.endsWith(".webp") || low.endsWith(".gif") || low.endsWith(".bmp");
+    }
+
+    private void showImageLightbox(Bitmap bmp) {
+        if (bmp == null || isFinishing()) return;
+        Dialog d = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        FrameLayout fl = new FrameLayout(this);
+        fl.setBackgroundColor(Color.parseColor("#E6000000"));
+        ImageView full = new ImageView(this);
+        full.setImageBitmap(bmp);
+        full.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        fl.addView(full, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        fl.setOnClickListener(v -> d.dismiss());
+        d.setContentView(fl);
+        d.show();
+    }
+
+    private void loadRemoteThumbnail(String relPath, ImageView iv) {
+        Bitmap cached = imgCache.get(relPath);
+        if (cached != null) {
+            iv.setImageBitmap(cached);
+            iv.setOnClickListener(v -> showImageLightbox(cached));
+            return;
+        }
+        new Thread(() -> {
+            try {
+                ApiClient.Resp r = api.getBytes("/api/files/raw?path=" + Uri.encode(relPath), 20000);
+                if (r.ok() && r.bytes != null && r.bytes.length > 0) {
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    BitmapFactory.decodeByteArray(r.bytes, 0, r.bytes.length, bounds);
+                    int sample = 1;
+                    while (bounds.outWidth / sample > 1280 || bounds.outHeight / sample > 1280) sample *= 2;
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inSampleSize = sample;
+                    Bitmap bmp = BitmapFactory.decodeByteArray(r.bytes, 0, r.bytes.length, opts);
+                    if (bmp != null) {
+                        imgCache.put(relPath, bmp);
+                        runOnUiThread(() -> {
+                            iv.setImageBitmap(bmp);
+                            iv.setOnClickListener(v -> showImageLightbox(bmp));
+                        });
+                    }
+                }
+            } catch (Exception ignored) {}
+        }).start();
     }
 
     private String getAppVersion() {

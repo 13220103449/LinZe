@@ -302,6 +302,49 @@ button{cursor:pointer}
   resize:none;padding:6px 4px;font-size:15px;line-height:1.4;
 }
 .composer textarea::placeholder{color:var(--muted)}
+/* Pending attachment thumbnail preview tray */
+.pending-attach-bar{
+  pointer-events:auto;max-width:740px;margin:0 auto 8px;display:flex;gap:8px;flex-wrap:wrap;
+  background:var(--glass);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
+  border:1px solid var(--glass-border);box-shadow:var(--shadow-float);
+  border-radius:18px;padding:8px 10px;
+}
+.att-item{position:relative;display:flex;align-items:center;gap:6px;flex:none;}
+.att-thumb{
+  width:64px;height:64px;border-radius:12px;object-fit:cover;display:block;
+  border:1px solid var(--line);background:var(--surface);cursor:zoom-in;
+}
+.att-item.uploading .att-thumb{opacity:.55}
+.att-badge{
+  position:absolute;left:4px;bottom:4px;font-size:10px;padding:1px 5px;border-radius:6px;
+  background:rgba(15,23,42,.72);color:#fff;pointer-events:none;
+}
+.att-file{
+  display:flex;align-items:center;gap:6px;padding:8px 26px 8px 10px;border-radius:12px;
+  background:var(--surface);border:1px solid var(--line);font-size:12px;max-width:210px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.att-rm{
+  position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;
+  border:0;background:rgba(15,23,42,.82);color:#fff;font-size:12px;line-height:1;
+  display:grid;place-items:center;cursor:pointer;
+}
+.msg-media{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;justify-content:flex-end}
+.msg-media.left{justify-content:flex-start}
+.msg-img-thumb{
+  max-width:240px;max-height:220px;width:auto;height:auto;border-radius:14px;display:block;
+  border:1px solid rgba(15,23,42,.08);object-fit:cover;cursor:zoom-in;background:var(--surface);
+}
+.msg-file-chip{
+  display:inline-flex;align-items:center;gap:5px;padding:6px 10px;border-radius:10px;
+  background:var(--surface);border:1px solid var(--line);color:var(--text);font-size:12.5px;
+  text-decoration:none;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.img-lightbox{
+  position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.86);display:flex;
+  align-items:center;justify-content:center;padding:20px;cursor:zoom-out;
+}
+.img-lightbox img{max-width:95vw;max-height:92vh;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
 .banner{
   align-self:center;margin:8px auto 12px;background:#fff7ed;color:#9a3412;border:1px solid #fed7aa;
   border-radius:12px;padding:8px 14px;font-size:13px;max-width:560px;
@@ -741,6 +784,7 @@ textarea.input-box{resize:vertical;min-height:110px;line-height:1.5}
       </div>
 
       <div class="composer-wrap">
+        <div class="pending-attach-bar" id="pendingAttachBar" style="display:none"></div>
         <div class="composer">
           <button class="comp-btn" id="btnPlus" title="上传附件（或直接拖文件进聊天窗）">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -1356,6 +1400,47 @@ $$('[data-quick]').forEach(btn => btn.onclick = () => {
 });
 
 /* ===== Chat Rendering ===== */
+function isImagePath(p){ return /\.(png|jpe?g|webp|gif|bmp|ico)$/i.test(String(p||'')); }
+function fileRawUrl(rel){
+  let u = '/api/files/raw?path=' + encodeURIComponent(String(rel||''));
+  if (typeof TOKEN !== 'undefined' && TOKEN) u += '&token=' + encodeURIComponent(TOKEN);
+  return u;
+}
+function parseAttachments(raw){
+  const atts = [];
+  const clean = String(raw||'').replace(/\[已上传附件[：:]\s*([^\]\s]+)\s*\]\s*/g, (_, p) => {
+    atts.push(p);
+    return '';
+  }).trim();
+  return { atts, text: clean };
+}
+function openImageLightbox(url, alt){
+  const ov = document.createElement('div');
+  ov.className = 'img-lightbox';
+  ov.innerHTML = `<img src="${esc(url)}" alt="${esc(alt||'图片预览')}">`;
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  ov.onclick = close;
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(ov);
+}
+function buildAttachmentsHtml(atts, alignLeft){
+  if (!atts || !atts.length) return '';
+  const items = atts.map(p => {
+    const url = /^blob:|^data:/i.test(p) ? p : fileRawUrl(p);
+    const name = String(p).split('/').pop() || '附件';
+    if (isImagePath(p) || /^blob:|^data:image\//i.test(p)){
+      return `<img class="msg-img-thumb" src="${esc(url)}" alt="${esc(name)}" loading="lazy" data-lightbox="${esc(url)}">`;
+    }
+    return `<a class="msg-file-chip" href="${esc(url)}" target="_blank" rel="noopener">📎 ${esc(name)}</a>`;
+  }).join('');
+  return `<div class="msg-media${alignLeft?' left':''}">${items}</div>`;
+}
+function bindLightbox(root){
+  root.querySelectorAll('[data-lightbox]').forEach(img => {
+    img.onclick = (e) => { e.stopPropagation(); openImageLightbox(img.dataset.lightbox, img.alt); };
+  });
+}
 function renderMessage(m){
   if (m.id <= lastId) return;
   lastId = m.id;
@@ -1380,9 +1465,24 @@ function renderMessage(m){
   const turn = document.createElement('div'); turn.className = 'turn ' + (m.role === 'user' ? 'me' : 'him');
   const parts = m.role === 'user' ? [m.content] : splitBubbles(m.content);
   for (const p of parts){
-    const b = document.createElement('div'); b.className = 'bubble';
-    b.innerHTML = m.role === 'user' ? esc(p).replace(/\n/g,'<br>') : md(p);
-    turn.appendChild(b);
+    if (m.role === 'user'){
+      const parsed = parseAttachments(p);
+      if (parsed.atts.length){
+        const mediaWrap = document.createElement('div');
+        mediaWrap.innerHTML = buildAttachmentsHtml(parsed.atts, false);
+        bindLightbox(mediaWrap);
+        while (mediaWrap.firstChild) turn.appendChild(mediaWrap.firstChild);
+      }
+      if (parsed.text){
+        const b = document.createElement('div'); b.className = 'bubble';
+        b.innerHTML = esc(parsed.text).replace(/\n/g,'<br>');
+        turn.appendChild(b);
+      }
+    } else {
+      const b = document.createElement('div'); b.className = 'bubble';
+      b.innerHTML = md(p);
+      turn.appendChild(b);
+    }
   }
   if (m.proactive){
     const tag = document.createElement('div'); tag.className = 'pro-tag';
@@ -1653,9 +1753,43 @@ function friendlyErr(code, fallback){
   };
   return (code && map[code]) ? map[code] : (fallback || '请求失败');
 }
+const pendingAttachments = [];
+function renderPendingAttachments(){
+  const bar = $('#pendingAttachBar');
+  if (!bar) return;
+  if (!pendingAttachments.length){ bar.style.display = 'none'; bar.innerHTML = ''; return; }
+  bar.style.display = 'flex';
+  bar.innerHTML = pendingAttachments.map((a, idx) => {
+    const rmBtn = `<button class="att-rm" type="button" data-attrm="${idx}" title="移除">×</button>`;
+    if (a.isImage){
+      const src = a.previewUrl || (a.serverPath ? fileRawUrl(a.serverPath) : '');
+      const badge = a.uploading ? '<span class="att-badge">上传中…</span>' : (a.error ? '<span class="att-badge" style="background:#dc2626">失败</span>' : '');
+      return `<div class="att-item${a.uploading?' uploading':''}"><img class="att-thumb" src="${esc(src)}" alt="${esc(a.name)}" data-lightbox="${esc(src)}">${badge}${rmBtn}</div>`;
+    }
+    return `<div class="att-item"><div class="att-file">📄 ${esc(a.name)}${a.uploading?' (上传中…)':''}${a.error?' (失败)':''}</div>${rmBtn}</div>`;
+  }).join('');
+  bindLightbox(bar);
+  bar.querySelectorAll('[data-attrm]').forEach(btn => {
+    btn.onclick = () => {
+      const i = +btn.dataset.attrm;
+      const item = pendingAttachments[i];
+      if (item && item.previewUrl && item.previewUrl.startsWith('blob:')) {
+        try { URL.revokeObjectURL(item.previewUrl); } catch(e){}
+      }
+      pendingAttachments.splice(i, 1);
+      renderPendingAttachments();
+    };
+  });
+}
 async function sendMessage(overrideText){
   const ta = $('#input');
-  const text = (overrideText !== undefined ? overrideText : ta.value).trim();
+  const rawText = (overrideText !== undefined ? overrideText : ta.value).trim();
+  const readyAtts = (overrideText === undefined) ? pendingAttachments.filter(a => a.serverPath && !a.uploading && !a.error) : [];
+  if (overrideText === undefined && pendingAttachments.some(a => a.uploading)){
+    showErr('附件仍在上传中，请稍候 1 秒再发送。'); return;
+  }
+  const attPrefix = readyAtts.map(a => `[已上传附件：${a.serverPath}] `).join('');
+  const text = (attPrefix + rawText).trim();
   if (!text || busy) return;
   if (!text.startsWith('/') && /(sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{16,}|BEGIN [A-Z ]*PRIVATE KEY)/.test(text)){
     if (confirm('检测到这段消息里像是密钥/Token！\n直接发在聊天里会被写入记录并发送给大模型。\n点击「确定」改用🔒安全输入框加密保存，点击「取消」仍按普通消息发送。')){
@@ -1667,7 +1801,15 @@ async function sendMessage(overrideText){
   busy = true;
   const _sb = $('#btnSend');
   if (_sb) _sb.title = '打断/停止当前回复（若尚未吐字）';
-  if (overrideText === undefined){ ta.value = ''; autosize(); }
+  const snapPreviewAtts = readyAtts.map(a => a.isImage ? (a.serverPath || a.previewUrl) : a.serverPath);
+  if (overrideText === undefined){
+    ta.value = ''; autosize();
+    for (const a of readyAtts){
+      if (a.previewUrl && a.previewUrl.startsWith('blob:')) { try { URL.revokeObjectURL(a.previewUrl); } catch(e){} }
+    }
+    pendingAttachments.splice(0, pendingAttachments.length);
+    renderPendingAttachments();
+  }
   if (text.startsWith('/')){
     try {
       const r = await api('/api/chat', { text, conversation_id: currentCid });
@@ -1680,7 +1822,12 @@ async function sendMessage(overrideText){
     return;
   }
   const tmp = document.createElement('div'); tmp.className = 'turn me';
-  tmp.innerHTML = `<div class="bubble">${esc(text).replace(/\n/g,'<br>')}</div>`;
+  if (snapPreviewAtts.length){
+    tmp.innerHTML = buildAttachmentsHtml(snapPreviewAtts, false) + (rawText ? `<div class="bubble">${esc(rawText).replace(/\n/g,'<br>')}</div>` : '');
+    bindLightbox(tmp);
+  } else {
+    tmp.innerHTML = `<div class="bubble">${esc(text).replace(/\n/g,'<br>')}</div>`;
+  }
   $('#stream').appendChild(tmp); scrollBottom();
   try {
     showTyping(true);
@@ -1705,11 +1852,33 @@ async function sendMessage(overrideText){
 function autosize(){ const ta = $('#input'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 132) + 'px'; }
 $('#input').addEventListener('input', autosize);
 $('#input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); sendMessage(); } });
-// Paste URL over selected text -> Markdown link [text](url)
+// Paste images/files directly (Ctrl+V / Cmd+V) OR paste URL over selected text -> Markdown link
 $('#input').addEventListener('paste', e => {
+  const cd = e.clipboardData || window.clipboardData;
+  if (cd && cd.items){
+    const imgs = [];
+    for (const item of cd.items){
+      if (item.kind === 'file' && item.type && item.type.startsWith('image/')){
+        const f = item.getAsFile();
+        if (f) imgs.push(f);
+      }
+    }
+    if (!imgs.length && cd.files && cd.files.length){
+      for (const f of cd.files){ if (f && f.type && f.type.startsWith('image/')) imgs.push(f); }
+    }
+    if (imgs.length){
+      e.preventDefault();
+      for (const f of imgs){
+        const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace(/[^a-z0-9]/gi, '') || 'png';
+        const named = (f.name && f.name !== 'image.png') ? f : new File([f], `paste-${Date.now()}.${ext}`, { type: f.type });
+        uploadAttachment(named);
+      }
+      return;
+    }
+  }
   const ta = e.target;
   if (!ta || ta.selectionStart === ta.selectionEnd) return;
-  const clip = (e.clipboardData || window.clipboardData)?.getData('text')?.trim() || '';
+  const clip = cd?.getData('text')?.trim() || '';
   if (!/^https?:\/\/\S+$/i.test(clip)) return;
   e.preventDefault();
   const s = ta.selectionStart, end = ta.selectionEnd;
@@ -1725,23 +1894,41 @@ $('#btnSend').onclick = async () => {
   }
   sendMessage();
 };
-// Upload attachment (paperclip + drag-and-drop)
+// Upload attachment (paperclip + drag-and-drop + Ctrl+V paste) with instant thumbnail preview
 async function uploadAttachment(file){
   if (!file) return;
-  const buf = await file.arrayBuffer();
-  const bytes = new Uint8Array(buf);
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  const b64 = btoa(bin);
-  const r = await api('/api/upload', { name: file.name, content_b64: b64 });
-  if (r.ok){
-    const ta = $('#input');
-    const tag = `[已上传附件：${r.path}] `;
-    ta.value = (ta.value ? ta.value + '\n' : '') + tag;
-    autosize(); ta.focus();
-  } else {
-    alert(r.error || '上传失败');
+  const isImg = (file.type && file.type.startsWith('image/')) || isImagePath(file.name);
+  const entry = {
+    name: file.name || 'image.png',
+    isImage: isImg,
+    previewUrl: isImg ? URL.createObjectURL(file) : '',
+    serverPath: '',
+    uploading: true,
+    error: false,
+  };
+  pendingAttachments.push(entry);
+  renderPendingAttachments();
+  try {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const b64 = btoa(bin);
+    const r = await api('/api/upload', { name: entry.name, content_b64: b64 });
+    if (r.ok && r.path){
+      entry.serverPath = r.path;
+      entry.name = r.name || entry.name;
+      entry.uploading = false;
+    } else {
+      entry.uploading = false; entry.error = true;
+      showErr(r.error || '上传失败');
+    }
+  } catch(e){
+    entry.uploading = false; entry.error = true;
+    showErr('上传失败：' + e.message);
   }
+  renderPendingAttachments();
+  const ta = $('#input'); if (ta) ta.focus();
 }
 $('#btnPlus').onclick = () => $('#chatFileInput').click();
 $('#btnVault').onclick = () => openVaultModal();
