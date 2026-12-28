@@ -178,6 +178,14 @@ class Scheduler:
             if res:
                 self._emit(res, comp.get("notify_mac", True))
                 fired.append(res)
+
+        # 3) persistent cron / interval recurring jobs (OpenClaw-compatible, v3.20.0)
+        try:
+            from .cron_sched import tick_cron_jobs
+            for cf in tick_cron_jobs(self.store, self.agent, now=now, async_exec=True):
+                fired.append(cf)
+        except Exception as e:  # noqa: BLE001
+            _log_once(f"cron:{type(e).__name__}", f"[scheduler] cron tick failed: {e}")
         return fired
 
     def _companion(self, now: datetime, comp: dict) -> dict | None:

@@ -39,6 +39,12 @@ def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, di
     if path == "/api/approval/audit":
         from .approval import approval_audit_summary
         return 200, approval_audit_summary(store)
+    if path == "/api/cron":
+        from .cron_sched import list_cron_jobs, list_cron_runs
+        return 200, {"ok": True, "jobs": list_cron_jobs(store), "runs": list_cron_runs(store, "", 30)}
+    if path == "/api/cron/runs":
+        from .cron_sched import list_cron_runs
+        return 200, {"ok": True, "runs": list_cron_runs(store, (q.get("job_id") or [""])[0], _qint(q, "limit", 40))}
     if path == "/api/approval/always_allow":
         from .approval import MAX_ALWAYS_ALLOW, list_always_allow
         return 200, {"ok": True, "limit": MAX_ALWAYS_ALLOW, "rules": list_always_allow(store)}
@@ -175,6 +181,38 @@ def handle_ops_post(path: str, body: dict, cfg: dict, store, agent) -> tuple[int
         from .task_auth import close_task_grant
         ok = close_task_grant(store, str(body.get("task_id") or ""), "cancelled")
         return 200, {"ok": ok}
+    if path == "/api/cron/add":
+        from .cron_sched import create_cron_job
+        res = create_cron_job(
+            store,
+            str(body.get("name") or ""),
+            str(body.get("payload_text") or body.get("task") or ""),
+            schedule_kind=str(body.get("schedule_kind") or "cron"),
+            expr=str(body.get("expr") or ""),
+            every_seconds=int(body.get("every_seconds") or 0),
+            at_iso=str(body.get("at_iso") or ""),
+            tz=str(body.get("tz") or "Asia/Shanghai"),
+            payload_kind=str(body.get("payload_kind") or "bot_task"),
+            target_bot=str(body.get("target_bot") or ""),
+            enabled=bool(body.get("enabled", True)),
+            misfire_policy=str(body.get("misfire_policy") or "skip"),
+        )
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/cron/toggle":
+        from .cron_sched import update_cron_job
+        res = update_cron_job(store, str(body.get("id") or ""), enabled=bool(body.get("enabled", True)))
+        return (200 if res.get("ok") else 404), res
+    if path == "/api/cron/delete":
+        from .cron_sched import delete_cron_job
+        return 200, {"ok": delete_cron_job(store, str(body.get("id") or ""))}
+    if path == "/api/cron/run":
+        from .cron_sched import run_cron_job_now
+        res = run_cron_job_now(store, agent, str(body.get("id") or ""), async_run=bool(body.get("async", True)))
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/cron/import_openclaw":
+        from .cron_sched import import_openclaw_cron_jobs
+        res = import_openclaw_cron_jobs(store, body.get("path") or None, enable_imported=bool(body.get("enable", False)))
+        return (200 if res.get("ok") else 400), res
     if path == "/api/storage/maintain":
         # Safe SQLite maintenance (adapted from Hermes session_retention.py): VACUUM only when freelist >= 25% or forced
         force = bool(body.get("force", False))

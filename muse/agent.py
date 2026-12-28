@@ -197,6 +197,17 @@ class Agent:
             clarify_user,
         ))
 
+        def run_cron_job_now_tool(id: str) -> str:
+            from .cron_sched import run_cron_job_now
+            return json.dumps(run_cron_job_now(self.store, self, id, async_run=True), ensure_ascii=False)
+
+        self.tools.add(Tool(
+            "run_cron_job_now",
+            "立即异步触发执行一条指定的 cron 定时任务。",
+            _obj({"id": {"type": "string"}}, ["id"]),
+            run_cron_job_now_tool,
+        ))
+
         def run_harness2_tool(task: str, domain: str = "general", mode: str = "parallel", k: int = 1) -> str:
             from .harness2 import run_recursion
             res = run_recursion(
@@ -467,6 +478,7 @@ class Agent:
         else:
             lines.append("- 执行 shell 命令：未开启")
         lines.append("- **星巴克只读查库（免审批）**：查 `sbuxcn` PostgreSQL（如半小时 ADT、销售、报损、库存）直接调用 `sbux_pg_query`（仅允许单条 SELECT/WITH/EXPLAIN，密码仅在服务端内部使用，**禁止**再用 `run_shell` 拼 `pg_venv/bin/python3` 读 `connection.json`）。")
+        lines.append("- **原生 Cron 定时调度（已内置，无需自己造轮子）**：支持标准 5 段 cron 表达式（如 `0 9 * * 1` / `0 */2 * * *` / `@daily`）、间隔 `every_seconds` 及单次 `at_iso`，直接用 `schedule_cron_job` / `list_cron_jobs` / `toggle_cron_job` / `delete_cron_job` / `import_openclaw_cron`（可只读导入 OpenClaw 的 `~/.openclaw/cron/jobs.json`）。")
         lines.append("- **在线文档优先（省本地存储）**：哥明确要求文档、周报、方案、纪要、清单、表格类产出**优先走飞书云端（`feishu_create_doc` / `feishu_import_file`）直接回传在线链接**，不要动辄在本地 `write_file` 生成一堆文件占磁盘；若 `feishu_status` 提示尚未完成登录授权，如实提示哥在终端运行一次 `lark-cli config init --new` 和 `lark-cli auth login` 即可。")
         lines.append("- 你没有付款、发邮件、发微信等对外发送能力；他要求时如实说明做不到，可以帮他起草。")
         scfg = self.cfg.get("sites", {}) or {}

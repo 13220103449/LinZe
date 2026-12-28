@@ -3104,6 +3104,7 @@ function openSettingsModal(tab='general'){
       <div class="set-nav">
         <button data-st="general" class="${tab==='general'?'active':''}">⚙️ 通用与外观</button>
         <button data-st="companion" class="${tab==='companion'?'active':''}">⏰ 主动陪伴</button>
+        <button data-st="cron" class="${tab==='cron'?'active':''}">⏱️ 定时任务</button>
         <button data-st="memory" class="${tab==='memory'?'active':''}">🧠 记忆与人设</button>
         <button data-st="data" class="${tab==='data'?'active':''}">💾 数据与快照</button>
         <button data-st="nodes" class="${tab==='nodes'?'active':''}">🌐 节点 CDN</button>
@@ -3406,6 +3407,77 @@ function openSettingsModal(tab='general'){
         pane.querySelectorAll('[data-pmdel]').forEach(b => b.onclick = async () => {
           await api('/api/llm/pool/model/delete', { provider_id: b.dataset.pmdel, model_id: b.dataset.mid });
           show('general');
+        });
+      } else if (t === 'cron'){
+        const cr = await api('/api/cron');
+        if (stale()) return;
+        const jobs = cr.jobs || [];
+        const runs = cr.runs || [];
+        const botOpts = (bots || []).map(b => `<option value="${esc(b.name)}">${esc(b.name)}</option>`).join('');
+        const rowsHtml = jobs.length ? jobs.map(j => `
+          <div class="mem-row" style="align-items:flex-start;gap:8px">
+            <div class="mc" style="flex:1;min-width:0">
+              <b>${esc(j.name)}</b> <span class="badge">${esc(j.schedule_kind==='every' ? `每 ${j.every_seconds}s` : (j.expr || j.at_iso))}</span>
+              ${j.target_bot ? `<span class="badge">${esc(j.target_bot)}</span>` : ''}
+              <span class="badge" style="color:${j.enabled?'#15803d':'var(--sub)'}">${j.enabled?'启用':'暂停'}</span>
+              <div class="hint" style="margin-top:3px">下次：${esc((j.next_run_at||'—').replace('T',' '))} · 上次：${esc((j.last_run_at||'未运行').replace('T',' '))} ${j.last_status?`(${esc(j.last_status)})`:''}</div>
+              <div class="hint" style="margin-top:2px;white-space:pre-wrap;word-break:break-word">${esc((j.payload_text||'').slice(0,160))}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0">
+              <button class="btn" data-cr-run="${esc(j.id)}" style="padding:3px 9px;font-size:12px">立即跑</button>
+              <button class="btn" data-cr-tog="${esc(j.id)}" data-en="${j.enabled?'0':'1'}" style="padding:3px 9px;font-size:12px">${j.enabled?'暂停':'启用'}</button>
+              <button class="btn" data-cr-del="${esc(j.id)}" style="padding:3px 9px;font-size:12px;color:#b91c1c">删除</button>
+            </div>
+          </div>`).join('') : '<div class="hint">暂无周期定时任务。可直接对林泽说「每周一 9 点让星巴克 Bot 生成周报」，或在下方创建 / 一键导入 OpenClaw 定时任务。</div>';
+        const runRows = runs.length ? runs.slice(0, 20).map(r => `
+          <div class="hint" style="padding:5px 0;border-bottom:1px solid var(--line)">
+            <b>${esc(r.job_id)}</b> · ${esc((r.started_at||'').replace('T',' '))} · <span class="badge">${esc(r.status)}</span> (${r.duration_ms||0}ms)
+            ${r.error ? `<div style="color:#b91c1c">${esc(r.error)}</div>` : ''}
+          </div>`).join('') : '<div class="hint">暂无执行记录。</div>';
+        pane.innerHTML = `<div class="set-card"><h4>定时任务（OpenClaw 兼容 Cron · ${jobs.length}）</h4>
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">
+            <button class="btn" id="crImportOc">从 OpenClaw 导入</button>
+            <span class="hint" id="crMsg"></span>
+          </div>
+          ${rowsHtml}
+        </div>
+        <div class="set-card"><h4>新建 Cron 定时任务</h4>
+          <div class="field"><span>名称</span><input type="text" id="crName" placeholder="如：星巴克 FSA 周报"></div>
+          <div class="field"><span>表达式</span><input type="text" id="crExpr" value="0 9 * * 1" placeholder="5段 cron / @daily / @hourly"></div>
+          <div class="field"><span>目标 Bot</span><select id="crBot"><option value="">林泽主控</option>${botOpts}</select></div>
+          <div class="field"><span>任务内容</span><textarea id="crText" rows="3" style="width:100%" placeholder="到点执行的指令..."></textarea></div>
+          <button class="btn primary" id="crAddBtn" style="margin-top:8px">添加定时任务</button>
+        </div>
+        <div class="set-card"><details><summary style="cursor:pointer;font-weight:600">最近执行记录（${runs.length}）</summary><div style="margin-top:6px">${runRows}</div></details></div>`;
+        $('#crImportOc').onclick = async () => {
+          const r = await api('/api/cron/import_openclaw', { enable: false });
+          $('#crMsg').textContent = r.ok ? `已导入 ${(r.imported||[]).length} 条（默认暂停，请确认后启用），跳过 ${(r.skipped||[]).length} 条` : (r.error || '导入失败');
+          if (r.ok) show('cron');
+        };
+        $('#crAddBtn').onclick = async () => {
+          const r = await api('/api/cron/add', {
+            name: $('#crName').value.trim(),
+            expr: $('#crExpr').value.trim(),
+            target_bot: $('#crBot').value,
+            payload_text: $('#crText').value.trim(),
+            schedule_kind: 'cron',
+            payload_kind: 'bot_task',
+          });
+          if (!r.ok) { $('#crMsg').textContent = r.error || '添加失败'; return; }
+          show('cron');
+        };
+        pane.querySelectorAll('[data-cr-run]').forEach(b => b.onclick = async () => {
+          await api('/api/cron/run', { id: b.dataset.crRun, async: true });
+          $('#crMsg').textContent = '已触发异步执行';
+        });
+        pane.querySelectorAll('[data-cr-tog]').forEach(b => b.onclick = async () => {
+          await api('/api/cron/toggle', { id: b.dataset.crTog, enabled: b.dataset.en === '1' });
+          show('cron');
+        });
+        pane.querySelectorAll('[data-cr-del]').forEach(b => b.onclick = async () => {
+          if (!confirm('确认删除此定时任务？')) return;
+          await api('/api/cron/delete', { id: b.dataset.crDel });
+          show('cron');
         });
       } else if (t === 'companion'){
         const [c, remRes] = await Promise.all([api('/api/companion'), api('/api/reminders')]);

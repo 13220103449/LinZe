@@ -61,7 +61,7 @@ class TestApprovalV319(unittest.TestCase):
         clear_active_grant()
 
     def test_version_and_default_mode(self):
-        self.assertEqual(__version__, "3.19.3")
+        self.assertGreaterEqual(tuple(int(x) for x in __version__.split(".")[:3]), (3, 19, 3))
         td, _, store, _ = self._env()
         try:
             self.assertEqual(DEFAULT_MODE, "autonomous")

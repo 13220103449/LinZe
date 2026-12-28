@@ -636,6 +636,72 @@ class Toolbox:
 
         self.add(Tool("cancel_reminder", "取消提醒。", _obj({"id": {"type": "integer"}}, ["id"]), cancel_reminder))
 
+        # ---- OpenClaw-compatible persistent cron & recurring job scheduler (v3.20.0)
+        def schedule_cron_job_tool(
+            name: str,
+            task: str,
+            expr: str = "",
+            schedule_kind: str = "cron",
+            every_seconds: int = 0,
+            at_iso: str = "",
+            target_bot: str = "",
+            payload_kind: str = "bot_task",
+            tz: str = "Asia/Shanghai",
+        ) -> str:
+            from .cron_sched import create_cron_job
+            res = create_cron_job(
+                self.store, name, task,
+                schedule_kind=schedule_kind, expr=expr, every_seconds=every_seconds,
+                at_iso=at_iso, tz=tz, payload_kind=payload_kind, target_bot=target_bot,
+            )
+            return json.dumps(res, ensure_ascii=False)
+
+        self.add(Tool(
+            "schedule_cron_job",
+            "创建持久化周期定时任务（支持标准 5 段 cron 表达式如 '0 9 * * 1' / '0 */2 * * *' / @daily / @weekly、间隔 every_seconds 或单次 at_iso；可派给指定 Bot、主控 Agent、提醒或受审批约束的 shell）。",
+            _obj({
+                "name": {"type": "string", "description": "任务名称"},
+                "task": {"type": "string", "description": "到点执行的任务说明 / 提醒文案 / shell 命令"},
+                "expr": {"type": "string", "description": "5 段 cron 表达式（如 '0 9 * * 1-5' / '0 */2 * * *' / @daily）"},
+                "schedule_kind": {"type": "string", "description": "cron（默认）/ every / at"},
+                "every_seconds": {"type": "integer", "description": "当 schedule_kind=every 时的间隔秒数（>=60）"},
+                "at_iso": {"type": "string", "description": "当 schedule_kind=at 时的 ISO 时间"},
+                "target_bot": {"type": "string", "description": "目标员工 Bot 名（留空由林泽主控执行）"},
+                "payload_kind": {"type": "string", "description": "bot_task（默认）/ agent_turn / reminder / shell"},
+                "tz": {"type": "string", "description": "时区，默认 Asia/Shanghai"},
+            }, ["name", "task"]),
+            schedule_cron_job_tool,
+        ))
+
+        def list_cron_jobs_tool() -> str:
+            from .cron_sched import list_cron_jobs
+            return json.dumps({"ok": True, "jobs": list_cron_jobs(self.store)}, ensure_ascii=False)
+
+        self.add(Tool("list_cron_jobs", "查看全部持久化 cron / 周期定时任务及下次执行时间、上次结果。", _obj({}), list_cron_jobs_tool))
+
+        def toggle_cron_job_tool(id: str, enabled: bool) -> str:
+            from .cron_sched import update_cron_job
+            return json.dumps(update_cron_job(self.store, id, enabled=enabled), ensure_ascii=False)
+
+        self.add(Tool("toggle_cron_job", "启用或暂停指定的 cron 定时任务。", _obj({"id": {"type": "string"}, "enabled": {"type": "boolean"}}, ["id", "enabled"]), toggle_cron_job_tool))
+
+        def delete_cron_job_tool(id: str) -> str:
+            from .cron_sched import delete_cron_job
+            return json.dumps({"ok": delete_cron_job(self.store, id)}, ensure_ascii=False)
+
+        self.add(Tool("delete_cron_job", "删除指定的 cron 定时任务。", _obj({"id": {"type": "string"}}, ["id"]), delete_cron_job_tool))
+
+        def import_openclaw_cron_tool(enable: bool = False) -> str:
+            from .cron_sched import import_openclaw_cron_jobs
+            return json.dumps(import_openclaw_cron_jobs(self.store, enable_imported=enable), ensure_ascii=False)
+
+        self.add(Tool(
+            "import_openclaw_cron",
+            "只读导入 OpenClaw 的定时任务（~/.openclaw/cron/jobs.json 或 .migrated）到林泽原生 cron 调度器（默认禁用供哥确认后启用）。",
+            _obj({"enable": {"type": "boolean"}}),
+            import_openclaw_cron_tool,
+        ))
+
         # ---- companion schedule (opt-in)
         def configure_companion(enabled: bool, times: list[str] | None = None, max_per_day: int | None = None,
                                 quiet_start: str | None = None, quiet_end: str | None = None,
