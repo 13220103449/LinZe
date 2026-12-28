@@ -24,6 +24,7 @@ WORKER_ACTIONS: frozenset[str] = frozenset({
     "fetch_url",
     "list_dir",
     "read_text",
+    "self_update",
 })
 
 # Explicit aliases so `chat` is NEVER falsely advertised unless a real LLM executor exists

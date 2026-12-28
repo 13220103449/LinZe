@@ -3624,7 +3624,7 @@ function openSettingsModal(tab='general'){
                   <span class="bt-badge">${esc(cmMap[n.conn_mode]||n.conn_mode||n.region)}</span>
                   ${n.paused?'<span class="bt-badge">已暂停</span>':''}
                 </div>
-                <div class="hint" style="margin-top:3px">物理：${esc(phys)} · 出口：${esc(eg)} · 并发：${n.running_tasks||0}/${n.max_concurrent||2}${n.latency_ms!=null?' · RTT '+n.latency_ms+'ms':''}${n.linze_version?' · v'+esc(n.linze_version):''}</div>
+                <div class="hint" style="margin-top:3px">物理：${esc(phys)} · 出口：${esc(eg)} · 并发：${n.running_tasks||0}/${n.max_concurrent||2}${n.latency_ms!=null?' · RTT '+n.latency_ms+'ms':''}${n.linze_version?' · v'+esc(n.linze_version):''}${(!n.is_primary && n.linze_version && state.version && n.linze_version!==state.version)?` <span style="color:#b45309;font-weight:600">（落后于主控 v${esc(state.version)}）</span>`:(n.linze_version && state.version && n.linze_version===state.version?' <span style="color:#15803d">（最新）</span>':'')}</div>
                 ${hw?`<div class="hint">${esc(hw)}</div>`:''}
                 <div class="hint">已验证能力：${esc(vcaps.join(', ')||'chat')} · 最近心跳：${esc(hb)}${!n.online && n.last_error?' · <span style="color:var(--danger)">'+esc(n.last_error)+'</span>':''}</div>
               </div>
@@ -3632,6 +3632,7 @@ function openSettingsModal(tab='general'){
                 <button class="btn" data-ntest="${n.id}" data-nact="health_check" style="padding:3px 7px;font-size:11px">体检</button>
                 <button class="btn" data-ntest="${n.id}" data-nact="ping" style="padding:3px 7px;font-size:11px">测通</button>
                 ${!n.is_primary?`<button class="btn" data-npause="${n.id}" data-npval="${n.paused?'0':'1'}" style="padding:3px 7px;font-size:11px">${n.paused?'恢复':'暂停'}</button>`:''}
+                ${!n.is_primary && n.conn_mode && n.conn_mode!=='local'?`<button class="btn" data-nupd="${n.id}" data-nname="${esc(n.name)}" style="padding:3px 7px;font-size:11px;color:#2563eb">更新</button>`:''}
                 ${!n.is_primary && n.conn_mode && n.conn_mode!=='local'?`<button class="btn" data-nrot="${n.id}" style="padding:3px 7px;font-size:11px">轮换</button>`:''}
                 ${!n.is_primary?`<button class="btn" data-npri="${n.id}" style="padding:3px 7px;font-size:11px">设主</button>`:''}
                 ${nodes.length>1 && !n.is_primary?`<button class="btn" data-ndel="${n.id}" style="padding:3px 7px;font-size:11px;color:var(--danger)">删</button>`:''}
@@ -3837,6 +3838,19 @@ function openSettingsModal(tab='general'){
         });
         pane.querySelectorAll('[data-npause]').forEach(b => b.onclick = async () => {
           await api('/api/nodes/pause', { id: +b.dataset.npause, paused: b.dataset.npval === '1' }); show('nodes');
+        });
+        pane.querySelectorAll('[data-nupd]').forEach(b => b.onclick = async () => {
+          const nid = +b.dataset.nupd, nname = b.dataset.nname || `#${nid}`;
+          const ver = state.version || '';
+          const ref = ver ? `v${ver}` : 'v2';
+          if (!confirm(`确认向节点「${nname}」下发受控更新至 ${ref}？\n\n要求：节点已开启 allow_self_update 且仓库工作区干净；更新后自动做语法与导入自检，失败自动回滚，绝不强杀其他实例。`)) return;
+          $('#ndMsg').textContent = `正在向「${nname}」下发受控更新至 ${ref}…`;
+          const r = await api('/api/nodes/self_update', { id: nid, target_ref: ref, expected_version: ver, confirm: true, timeout_s: 90 });
+          const rr = (r && r.result) || {};
+          $('#ndMsg').textContent = (r.ok && rr.ok)
+            ? `✅ ${nname} 已更新至 v${rr.new_version || ver}（${rr.new_sha || ''}），等待守护进程自动重启`
+            : `❌ 更新未完成：${rr.error || r.error || r.status}${rr.rolled_back ? '（已自动回滚）' : ''}`;
+          setTimeout(() => show('nodes'), 1200);
         });
         pane.querySelectorAll('[data-nrot]').forEach(b => b.onclick = async () => {
           if (!confirm('确认轮换该节点凭据？旧凭据会立即失效，需要重新在目标设备配置新凭据。')) return;

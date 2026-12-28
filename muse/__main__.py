@@ -127,6 +127,7 @@ def main(argv=None):
     w.add_argument("--physical", default="unknown", help="物理所在地区（如 cn/us/jp/sg/hk/eu/unknown）")
     w.add_argument("--egress", default="unknown", help="网络出口地区（如 cn/us/jp/sg/hk/eu/unknown）")
     w.add_argument("--allow-exec", action="store_true", help="显式允许执行受控命令动作（默认关闭）")
+    w.add_argument("--allow-self-update", action="store_true", help="显式允许主控下发受控更新（默认关闭）")
     w.add_argument("--max-concurrent", type=int, default=2, help="最大并发任务数")
     w.add_argument("--once", action="store_true", help="执行一次轮询后退出（用于自检或测试）")
     args = ap.parse_args(argv)
@@ -144,6 +145,7 @@ def main(argv=None):
             egress_region=args.egress,
             transport=args.transport,
             allow_exec=bool(args.allow_exec),
+            allow_self_update=bool(args.allow_self_update),
             max_concurrent=max(1, int(args.max_concurrent or 2)),
             stop_event=stopper,
             once=bool(args.once),

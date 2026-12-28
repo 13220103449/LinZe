@@ -75,12 +75,125 @@ def _safe_workspace_path(workspace: Path, rel: str) -> Path | None:
     return target
 
 
+_SAFE_UPDATE_REF_RE = re.compile(r"^(?:v2|v\d+\.\d+\.\d+|[0-9a-f]{7,40})$")
+
+
+def perform_controlled_self_update(
+    repo_dir: str | Path,
+    target_ref: str = "v2",
+    *,
+    allow_self_update: bool = False,
+    expected_version: str = "",
+) -> dict[str, Any]:
+    """Safely update a Worker's own Git clone with opt-in gate, clean-tree check, self-check & rollback."""
+    import subprocess as _sp
+    import sys as _sys
+
+    if not allow_self_update:
+        return {
+            "ok": False,
+            "error_code": "SELF_UPDATE_DISABLED",
+            "error": "节点未开启受控自更新（请在 ~/.linze/worker.json 设置 \"allow_self_update\": true 或启动时加 --allow-self-update）",
+        }
+    ref = (target_ref or "v2").strip()
+    if not _SAFE_UPDATE_REF_RE.match(ref):
+        return {
+            "ok": False,
+            "error_code": "INVALID_TARGET_REF",
+            "error": f"非法的更新目标引用：{ref}（仅允许 v2 / vX.Y.Z 标签或提交 SHA）",
+        }
+    root = Path(repo_dir).expanduser().resolve()
+    if not (root / ".git").exists():
+        return {"ok": False, "error_code": "NOT_GIT_REPO", "error": f"{root} 不是 Git 仓库，无法受控更新"}
+
+    def _git(*args: str, timeout: int = 45) -> _sp.CompletedProcess:
+        return _sp.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=timeout)
+
+    st = _git("status", "--porcelain", "--untracked-files=no")
+    if st.returncode != 0:
+        return {"ok": False, "error_code": "GIT_STATUS_FAILED", "error": (st.stderr or st.stdout)[:200]}
+    if st.stdout.strip():
+        return {
+            "ok": False,
+            "error_code": "DIRTY_WORKTREE",
+            "error": "节点仓库有未提交修改，已拒绝覆盖（请先清理或提交本地改动）",
+        }
+    old_sha_r = _git("rev-parse", "HEAD")
+    old_sha = old_sha_r.stdout.strip()
+    if old_sha_r.returncode != 0 or not old_sha:
+        return {"ok": False, "error_code": "NO_HEAD", "error": "无法读取当前 HEAD SHA"}
+    old_branch = _git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+
+    def _rollback(reason: str, err_code: str) -> dict[str, Any]:
+        rb_ok = False
+        try:
+            if old_branch and old_branch != "HEAD":
+                _git("checkout", "-f", old_branch)
+            r_rb = _git("reset", "--hard", old_sha)
+            rb_ok = (r_rb.returncode == 0)
+        except Exception:
+            rb_ok = False
+        return {
+            "ok": False,
+            "error_code": err_code,
+            "rolled_back": rb_ok,
+            "old_sha": old_sha[:12],
+            "error": reason[:300],
+        }
+
+    fetch_args = ("fetch", "--tags", "origin", "v2") if ref == "v2" else ("fetch", "--tags", "origin")
+    fr = _git(*fetch_args, timeout=60)
+    if fr.returncode != 0:
+        return {"ok": False, "error_code": "FETCH_FAILED", "old_sha": old_sha[:12], "error": (fr.stderr or fr.stdout)[:240]}
+
+    if ref == "v2":
+        mr = _git("merge", "--ff-only", "origin/v2")
+        if mr.returncode != 0:
+            return _rollback(f"快进合并 origin/v2 失败：{(mr.stderr or mr.stdout)[:200]}", "MERGE_FAILED")
+    else:
+        cr = _git("checkout", "--detach", ref)
+        if cr.returncode != 0:
+            return _rollback(f"切换目标引用 {ref} 失败：{(cr.stderr or cr.stdout)[:200]}", "CHECKOUT_FAILED")
+
+    chk = _sp.run(
+        [_sys.executable, "-m", "py_compile", "muse/__init__.py", "muse/worker.py", "muse/node_mesh.py"],
+        cwd=root, capture_output=True, text=True, timeout=20,
+    )
+    if chk.returncode != 0:
+        return _rollback(f"更新后语法自检失败：{(chk.stderr or chk.stdout)[:200]}", "SELF_CHECK_FAILED")
+
+    vr = _sp.run(
+        [_sys.executable, "-c", "import muse; print(muse.__version__)"],
+        cwd=root, capture_output=True, text=True, timeout=15,
+    )
+    new_ver = vr.stdout.strip().splitlines()[-1] if (vr.returncode == 0 and vr.stdout.strip()) else ""
+    if not new_ver:
+        return _rollback(f"更新后版本导入自检失败：{(vr.stderr or vr.stdout)[:200]}", "IMPORT_CHECK_FAILED")
+    if expected_version and new_ver != expected_version.strip():
+        return _rollback(f"更新后版本 {new_ver} 与期望版本 {expected_version} 不符", "VERSION_MISMATCH")
+
+    new_sha = _git("rev-parse", "HEAD").stdout.strip()
+    return {
+        "ok": True,
+        "action": "self_update",
+        "old_sha": old_sha[:12],
+        "new_sha": new_sha[:12],
+        "new_version": new_ver,
+        "target_ref": ref,
+        "changed": new_sha != old_sha,
+        "restart_required": new_sha != old_sha,
+        "executed_host": socket.gethostname(),
+    }
+
+
 def execute_worker_action(
     action: str,
     payload: dict[str, Any] | None = None,
     *,
     workspace: str | Path | None = None,
     allow_exec: bool = False,
+    allow_self_update: bool = False,
+    repo_dir: str | Path = "",
     egress_region: str = "unknown",
     node_name: str = "",
 ) -> dict[str, Any]:
@@ -129,6 +242,14 @@ def execute_worker_action(
             return {"ok": False, "error": "文件不存在或访问被拒绝"}
         text = target.read_text(encoding="utf-8", errors="replace")[:16000]
         return {"ok": True, "path": str(target), "executed_host": socket.gethostname(), "content": text}
+    if act == "self_update":
+        rdir = Path(repo_dir) if repo_dir else Path(__file__).resolve().parent.parent
+        return perform_controlled_self_update(
+            rdir,
+            str(p.get("target_ref") or "v2"),
+            allow_self_update=bool(allow_self_update),
+            expected_version=str(p.get("expected_version") or ""),
+        )
     return {"ok": False, "error_code": "CAPABILITY_NOT_SUPPORTED", "error": f"不支持的远程动作：{act}"}
 
 
@@ -224,6 +345,7 @@ def run_worker_loop(
     egress_region: str = "unknown",
     transport: str = "auto",  # auto | ws | poll
     allow_exec: bool = False,
+    allow_self_update: bool = False,
     max_concurrent: int = 2,
     stop_event: threading.Event | None = None,
     once: bool = False,
@@ -418,6 +540,7 @@ def run_worker_loop(
             try:
                 out = execute_worker_action(
                     act, pl, workspace=ws_dir, allow_exec=allow_exec,
+                    allow_self_update=bool(allow_self_update or cfg.get("allow_self_update")),
                     egress_region=eff_egress, node_name=node_name,
                 )
                 executed_count += 1
@@ -580,6 +703,7 @@ def run_worker_loop(
                     out = execute_worker_action(
                         task["action"], task.get("payload") or {},
                         workspace=ws_dir, allow_exec=allow_exec,
+                        allow_self_update=bool(allow_self_update or cfg.get("allow_self_update")),
                         egress_region=eff_egress, node_name=node_name,
                     )
                     dur = int((time.monotonic() - t0) * 1000)
@@ -606,6 +730,11 @@ def run_worker_loop(
                         last_error = str(out.get("error") or "")[:120]
                     elif ob_code in (401, 403):
                         auth_failed = True
+                        break
+                    # After ACK is confirmed for a successful self_update, exit cleanly so supervisor restarts THIS instance (LZ-14)
+                    if ok_ob and out.get("ok") and out.get("restart_required") and not once:
+                        print(f"[linze-worker] 已完成受控更新至 v{out.get('new_version')} ({out.get('new_sha')})，优雅退出等待守护进程重启…", flush=True)
+                        stopper.set()
                         break
                 finally:
                     with count_lock:

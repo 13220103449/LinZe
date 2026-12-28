@@ -260,6 +260,33 @@ def handle_content_post(path: str, body: dict, cfg: dict, store, agent) -> tuple
             refresh_local_controller_node(store, port)
         res = dispatch_and_wait(store, action, {}, require_node_id=nid, timeout_s=float(body.get("timeout_s") or 18.0))
         return 200, res
+    if path == "/api/nodes/self_update":
+        import re as _re
+        from . import __version__ as APP_VER
+        from .node_mesh import dispatch_and_wait
+        if not body.get("confirm"):
+            return 400, {"ok": False, "error": "受控节点更新属于变更操作，需传入 confirm=true 确认执行"}
+        nid = int(body.get("id") or 0)
+        target_ref = str(body.get("target_ref") or f"v{APP_VER}").strip()
+        if not _re.match(r"^(?:v2|v\d+\.\d+\.\d+|[0-9a-f]{7,40})$", target_ref):
+            return 400, {"ok": False, "error": f"非法的更新目标：{target_ref}"}
+        node = store._one("SELECT id, name, conn_mode FROM nodes WHERE id=?", (nid,))
+        if not node:
+            return 404, {"ok": False, "error": "节点不存在"}
+        if node.get("conn_mode") == "local":
+            return 400, {"ok": False, "error": "主控节点请直接在本机拉取重启，不走远程 self_update"}
+        res = dispatch_and_wait(
+            store,
+            "self_update",
+            {
+                "target_ref": target_ref,
+                "expected_version": str(body.get("expected_version") or "").strip(),
+            },
+            require_node_id=nid,
+            side_effect=True,
+            timeout_s=float(body.get("timeout_s") or 90.0),
+        )
+        return (200 if res.get("ok") else 400), res
     if path == "/api/nodes/task/cancel":
         from .node_mesh import cancel_distributed_task, list_distributed_tasks
         ok = cancel_distributed_task(store, str(body.get("task_id") or ""))
