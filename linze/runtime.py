@@ -680,17 +680,27 @@ class Runtime:
                 self.db.log("private","voice_error",{"type":type(exc).__name__})
                 self.stop.wait(1)
 
+    def wake_loop(self):
+        from .nodes import wake
+
+        while not self.stop.is_set():
+            try:
+                wake(self.db)
+            except Exception as exc:
+                self.db.log("private","scheduler_error",{"reason":type(exc).__name__,"stage":"wake"})
+            self.stop.wait(20)
+
     def loop(self):
         self.voice_worker=threading.Thread(target=self.voice_loop,daemon=True)
         self.voice_worker.start()
+        self.wake_worker=threading.Thread(target=self.wake_loop,daemon=True)
+        self.wake_worker.start()
         review_at = schedule_at = 0
         while not self.stop.is_set():
             if time.monotonic()>=schedule_at:
                 schedule_at=time.monotonic()+20
                 try:
                     planner.advance(self.db)
-                    from .nodes import wake
-                    wake(self.db)
                 except Exception as exc:
                     self.db.log("private","scheduler_error",{"reason":type(exc).__name__})
             if not self.tick(voice_only=False):

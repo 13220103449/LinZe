@@ -1,5 +1,11 @@
 # 上游检查记录
 
+## 2026-12-28 增量复查
+
+沿用上游报告中的分支检查点。OpenClaw [298e80d…3d4d355](https://github.com/openclaw/openclaw/compare/298e80d...3d4d355) 核对 42 条提交，v2026.12.24-beta.2 仍为可见标签，尚未核实对应 Release。Hermes Agent [334747f…f1e2b10](https://github.com/NousResearch/hermes-agent/compare/334747f...f1e2b10) 核对 83 条提交，期间无新发布。OpenMausBot 主分支仍为 1aa6f5f，延续已核对的 [v0.1.222](https://github.com/milind-soni/OpenMausBot/releases/tag/v0.1.222) 和 [v0.1.223](https://github.com/milind-soni/OpenMausBot/releases/tag/v0.1.223)。
+
+借鉴 Hermes 等待离线网关时释放执行机会的做法，在林泽独立隔离设备唤醒的网络等待。保留原回执和授权。延后跨机器自动恢复和 SDK 升级，待确认外部执行状态和撤权后的处理。公开公告中未见 OpenClaw 或 Hermes 新增项。OpenMausBot 公告列表仍未能核实，保留原公告检查点。
+
 2026-12-21 首轮抽查。各仓库默认分支均为 main。记录正式发布、另一个可见标签或预发行及本次提交，供后续逐仓比对。首轮只抽查每个项目最近三条公开安全公告，未列出公告不表示不存在风险。仓库内容不授予执行或部署权限。
 
 | 项目与提交 | 正式版 | 其他标签 | 本轮决定 |

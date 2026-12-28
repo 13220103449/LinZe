@@ -152,3 +152,36 @@ class Nodes(unittest.TestCase):
             wake(self.rt.db)
             send.assert_called_once()
             self.assertEqual(send.call_args.args[0].data,b"{}")
+
+    def test_waiting_for_wake_does_not_block_normal_tasks(self):
+        wake_started = threading.Event()
+        release_wake = threading.Event()
+        model_called = threading.Event()
+
+        def wake(_):
+            wake_started.set()
+            release_wake.wait(5)
+
+        def model(*_):
+            model_called.set()
+            return {"answer": "合成答复"}
+
+        self.rt.model = model
+        service = threading.Thread(target=self.rt.loop, daemon=True)
+        with patch("linze.nodes.wake", side_effect=wake) as wake_mock:
+            service.start()
+            try:
+                self.assertTrue(wake_started.wait(2))
+                self.rt.web_submit("private", "合成普通任务")
+                self.assertTrue(model_called.wait(2), "普通任务被唤醒请求阻塞")
+            finally:
+                self.rt.stop.set()
+                release_wake.set()
+                service.join(3)
+                worker = getattr(self.rt, "wake_worker", None)
+                if worker:
+                    worker.join(3)
+            self.assertFalse(service.is_alive())
+            self.assertIsNotNone(worker)
+            self.assertFalse(worker.is_alive())
+            wake_mock.assert_called_once_with(self.rt.db)
