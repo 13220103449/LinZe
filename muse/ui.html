@@ -339,6 +339,11 @@ button{cursor:pointer}
   background:var(--surface);border:1px solid var(--line);color:var(--text);font-size:12.5px;
   text-decoration:none;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
+.bubble a.msg-file-chip.inline-dl{
+  text-decoration:none;max-width:100%;padding:5px 10px;margin:2px 0;vertical-align:middle;
+  cursor:pointer;font-weight:500;box-shadow:0 1px 2px rgba(15,23,42,.05);
+}
+.bubble a.msg-file-chip.inline-dl:hover{border-color:var(--accent,#2563eb);color:var(--accent,#2563eb);}
 .img-lightbox{
   position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.86);display:flex;
   align-items:center;justify-content:center;padding:20px;cursor:zoom-out;
@@ -1267,13 +1272,51 @@ async function api(path, body){
   return r.json();
 }
 function esc(s){ return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function _isSafeDeliverableRel(rel){
+  const parts = String(rel||'').replace(/^\/+/, '').split('/');
+  if (parts.length < 2) return false;
+  if (!['uploads','outputs','reports','notes'].includes(parts[0])) return false;
+  return parts.every(p => p && p !== '..' && p !== '.' && !p.startsWith('.'));
+}
+function fileRawUrl(rel, forceDownload = false){
+  const ep = forceDownload ? '/api/files/download' : '/api/files/raw';
+  let u = ep + '?path=' + encodeURIComponent(String(rel||'').replace(/^\/+/, ''));
+  if (typeof TOKEN !== 'undefined' && TOKEN) u += '&token=' + encodeURIComponent(TOKEN);
+  return u;
+}
 function md(src){
   const blocks = [];
+  const links = [];
+  const stashLink = html => { links.push(html); return `\u0001${links.length-1}\u0001`; };
+  const wsRoot = (typeof state !== 'undefined' && state && state.workspace) ? String(state.workspace).replace(/\/+$/, '') : '';
   let s = String(src||'').replace(/```(\w*)\n?([\s\S]*?)```/g, (_, l, c) => { blocks.push(c); return `\u0000${blocks.length-1}\u0000`; });
   s = esc(s)
     .replace(/`([^`\n]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
-    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\[([^\]\n]+)\]\(([^\s)]+)\)/g, (full, label, target) => {
+      const rawT = target.replace(/&amp;/g, '&');
+      if (/^https?:\/\//i.test(rawT)){
+        return stashLink(`<a href="${target}" target="_blank" rel="noopener">${label}</a>`);
+      }
+      const fm = rawT.match(/^\/api\/files\/(raw|download)\?path=([^&#\s)]+)/i);
+      if (fm){
+        let rel = fm[2];
+        try { rel = decodeURIComponent(rel); } catch(e){}
+        if (_isSafeDeliverableRel(rel)){
+          const dl = fm[1].toLowerCase() === 'download' || !/^uploads\//i.test(rel);
+          return stashLink(`<a class="msg-file-chip inline-dl" href="${esc(fileRawUrl(rel, dl))}" download>📎 ${label}</a>`);
+        }
+        return full;
+      }
+      if (wsRoot && rawT.startsWith(wsRoot + '/')){
+        let rel = rawT.slice(wsRoot.length + 1);
+        try { rel = decodeURIComponent(rel); } catch(e){}
+        if (_isSafeDeliverableRel(rel)){
+          return stashLink(`<a class="msg-file-chip inline-dl" href="${esc(fileRawUrl(rel, true))}" download>📎 ${label}</a>`);
+        }
+      }
+      return full;
+    })
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>');
   const out = []; let list = null; let bq = [];
   const flushBq = () => {
@@ -1301,7 +1344,9 @@ function md(src){
   }
   flushBq();
   if (list) out.push(`</${list.t}>`);
-  return out.join('').replace(/\u0000(\d+)\u0000/g, (_, i) => `<pre><code>${esc(blocks[+i])}</code></pre>`);
+  return out.join('')
+    .replace(/\u0001(\d+)\u0001/g, (_, i) => links[+i])
+    .replace(/\u0000(\d+)\u0000/g, (_, i) => `<pre><code>${esc(blocks[+i])}</code></pre>`);
 }
 function splitBubbles(text){
   if (text.includes('```') || text.length > 260) return [text];
@@ -1460,11 +1505,6 @@ $$('[data-quick]').forEach(btn => btn.onclick = () => {
 
 /* ===== Chat Rendering ===== */
 function isImagePath(p){ return /\.(png|jpe?g|webp|gif|bmp|ico)$/i.test(String(p||'')); }
-function fileRawUrl(rel){
-  let u = '/api/files/raw?path=' + encodeURIComponent(String(rel||''));
-  if (typeof TOKEN !== 'undefined' && TOKEN) u += '&token=' + encodeURIComponent(TOKEN);
-  return u;
-}
 function parseAttachments(raw){
   const atts = [];
   const clean = String(raw||'').replace(/\[已上传附件[：:]\s*([^\]\s]+)\s*\]\s*/g, (_, p) => {
@@ -1486,12 +1526,12 @@ function openImageLightbox(url, alt){
 function buildAttachmentsHtml(atts, alignLeft){
   if (!atts || !atts.length) return '';
   const items = atts.map(p => {
-    const url = /^blob:|^data:/i.test(p) ? p : fileRawUrl(p);
+    const url = /^blob:|^data:/i.test(p) ? p : fileRawUrl(p, !isImagePath(p));
     const name = String(p).split('/').pop() || '附件';
     if (isImagePath(p) || /^blob:|^data:image\//i.test(p)){
       return `<img class="msg-img-thumb" src="${esc(url)}" alt="${esc(name)}" loading="lazy" data-lightbox="${esc(url)}">`;
     }
-    return `<a class="msg-file-chip" href="${esc(url)}" target="_blank" rel="noopener">📎 ${esc(name)}</a>`;
+    return `<a class="msg-file-chip" href="${esc(url)}" download>📎 ${esc(name)}</a>`;
   }).join('');
   return `<div class="msg-media${alignLeft?' left':''}">${items}</div>`;
 }

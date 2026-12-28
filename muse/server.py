@@ -472,19 +472,25 @@ def make_handler(agent, cfg):
                     return self._send(200, {"path": rel, "content": p.read_text(encoding="utf-8", errors="replace")[:40000]})
                 except PermissionError as e:
                     return self._send(403, {"error": str(e)})
-            if path == "/api/files/raw":
+            if path in ("/api/files/raw", "/api/files/download"):
                 import mimetypes
+                from urllib.parse import quote as _quote
                 rel = (q.get("path") or [""])[0].strip().lstrip("/")
                 if not rel or ".." in Path(rel).parts:
                     return self._send(400, {"error": "无效路径"})
-                # Restrict binary preview strictly to workspace `uploads/` folder (safe, no secret leakage)
+                # Restrict download/preview strictly to safe deliverable workspace folders & block hidden/secret files
                 norm_parts = Path(rel).parts
-                if not norm_parts or norm_parts[0] != "uploads":
-                    return self._send(403, {"error": "仅允许预览 uploads 目录下的附件"})
+                allowed_roots = {"uploads", "outputs", "reports", "notes"}
+                if not norm_parts or norm_parts[0] not in allowed_roots:
+                    return self._send(403, {"error": "仅允许访问 uploads / outputs / reports / notes 目录下的文件"})
+                if any(part.startswith(".") for part in norm_parts):
+                    return self._send(403, {"error": "禁止访问隐藏文件"})
                 try:
                     p = agent.tools._safe_path(rel)
+                    if agent.tools._is_secret_path(p) or p.name.lower().endswith((".key", ".pem", ".p12", ".pfx")):
+                        return self._send(403, {"error": "禁止下载敏感凭据文件"})
                     if not p.is_file():
-                        return self._send(404, {"error": "附件不存在"})
+                        return self._send(404, {"error": "文件不存在"})
                     if p.stat().st_size > 20 * 1024 * 1024:
                         return self._send(413, {"error": "附件过大"})
                     ext = p.suffix.lower()
@@ -494,8 +500,8 @@ def make_handler(agent, cfg):
                         ("X-Content-Type-Options", "nosniff"),
                         ("Cache-Control", "private, max-age=3600"),
                     ]
-                    if ext not in safe_inline_imgs:
-                        from urllib.parse import quote as _quote
+                    force_dl = (path == "/api/files/download") or ((q.get("download") or [""])[0] == "1") or (norm_parts[0] != "uploads")
+                    if force_dl or ext not in safe_inline_imgs:
                         hdrs.append(("Content-Disposition", f"attachment; filename*=UTF-8''{_quote(p.name)}"))
                         if ext in (".html", ".htm", ".svg", ".xml", ".xhtml", ".js"):
                             ctype = "application/octet-stream"

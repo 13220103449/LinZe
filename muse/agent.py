@@ -480,6 +480,7 @@ class Agent:
         lines.append("- **星巴克只读查库（免审批）**：查 `sbuxcn` PostgreSQL（如半小时 ADT、销售、报损、库存）直接调用 `sbux_pg_query`（仅允许单条 SELECT/WITH/EXPLAIN，密码仅在服务端内部使用，**禁止**再用 `run_shell` 拼 `pg_venv/bin/python3` 读 `connection.json`）。")
         lines.append("- **原生 Cron 定时调度（已内置，无需自己造轮子）**：支持标准 5 段 cron 表达式（如 `0 9 * * 1` / `0 */2 * * *` / `@daily`）、间隔 `every_seconds` 及单次 `at_iso`，直接用 `schedule_cron_job` / `list_cron_jobs` / `toggle_cron_job` / `delete_cron_job` / `import_openclaw_cron`（可只读导入 OpenClaw 的 `~/.openclaw/cron/jobs.json`）。")
         lines.append("- **在线文档优先（省本地存储）**：哥明确要求文档、周报、方案、纪要、清单、表格类产出**优先走飞书云端（`feishu_create_doc` / `feishu_import_file`）直接回传在线链接**，不要动辄在本地 `write_file` 生成一堆文件占磁盘；若 `feishu_status` 提示尚未完成登录授权，如实提示哥在终端运行一次 `lark-cli config init --new` 和 `lark-cli auth login` 即可。")
+        lines.append("- **可下载文件链接规范**：当你用 `write_file` 在工作区 `outputs/`、`reports/`、`notes/` 或 `uploads/` 下生成供哥下载的文件时，**必须原样回传工具返回的 Markdown 下载链接 `[文件名](/api/files/download?path=相对路径)`**，禁止把本机磁盘路径（如 `/Users/...`）直接放进链接括号里。")
         lines.append("- 你没有付款、发邮件、发微信等对外发送能力；他要求时如实说明做不到，可以帮他起草。")
         scfg = self.cfg.get("sites", {}) or {}
         if scfg.get("mode") == "ssh" and scfg.get("ssh_host"):

@@ -602,7 +602,16 @@ class Toolbox:
                     except OSError:
                         pass
                     raise
-            return f"已写入 {p}（{len(content)} 字）"
+            dl_note = ""
+            try:
+                from urllib.parse import quote as _quote
+                rel_p = p.relative_to(self.workspace.resolve())
+                if rel_p.parts and rel_p.parts[0] in ("uploads", "outputs", "reports", "notes") and not any(x.startswith(".") for x in rel_p.parts):
+                    dl_url = f"/api/files/download?path={_quote(rel_p.as_posix(), safe='/')}"
+                    dl_note = f"\n可下载链接：[{p.name}]({dl_url})"
+            except ValueError:
+                pass
+            return f"已写入 {p}（{len(content)} 字）{dl_note}"
 
         def write_sensitive(args: dict) -> bool:
             try:
