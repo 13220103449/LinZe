@@ -3111,6 +3111,7 @@ function openSettingsModal(tab='general'){
         <button data-st="mcp" class="${tab==='mcp'?'active':''}">🔌 MCP 工具</button>
         <button data-st="harness2" class="${tab==='harness2'?'active':''}">🧬 Harness² 递归</button>
         <button data-st="approval" class="${tab==='approval'?'active':''}">🛡️ 自主审批</button>
+        <button data-st="acceptance" class="${tab==='acceptance'?'active':''}">🧪 体检验收</button>
         <button data-st="hooks" class="${tab==='hooks'?'active':''}">🪝 Hook 与模式</button>
         <button data-st="handover" class="${tab==='handover'?'active':''}">🔄 交接与导入</button>
         <button data-st="about" class="${tab==='about'?'active':''}">ℹ️ 关于与手机端</button>
@@ -4341,6 +4342,134 @@ function openSettingsModal(tab='general'){
           await api('/api/approval/always_allow/revoke', { key });
           show('approval');
         });
+      } else if (t === 'acceptance'){
+        const data = await api('/api/acceptance');
+        if (stale()) return;
+        const vm = data.versions || {};
+        const hist = data.history || [];
+        const catalog = data.catalog || [];
+        const stMeta = {
+          passed: { icon: '🟢', label: '通过', color: '#15803d' },
+          failed: { icon: '🔴', label: '失败', color: '#b91c1c' },
+          skipped: { icon: '⚪', label: '跳过', color: 'var(--sub)' },
+          unverified: { icon: '🟡', label: '未验证', color: '#b45309' },
+        };
+        const renderAcc = (activeRun) => {
+          const run = activeRun || data.latest;
+          const srvBadge = !vm.running_reachable
+            ? `<span class="badge" style="color:#b45309">🟡 运行服务不可达</span>`
+            : (vm.server_matches_source
+              ? `<span class="badge" style="color:#15803d">🟢 运行版本与源码一致</span>`
+              : `<span class="badge" style="color:#b91c1c">🔴 版本不一致</span>`);
+          const apkNote = vm.android_manifest_version
+            ? `v${esc(vm.android_manifest_version)}${vm.android_matches_source ? '' : '（未随源码同步）'}`
+            : '未知';
+          const items = (run && run.items) || [];
+          const pills = run ? `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+              <span class="badge" style="color:#15803d">🟢 通过 ${run.passed_count||0}</span>
+              <span class="badge" style="color:#b91c1c">🔴 失败 ${run.failed_count||0}</span>
+              <span class="badge" style="color:var(--sub)">⚪ 跳过 ${run.skipped_count||0}</span>
+              <span class="badge" style="color:#b45309">🟡 未验证 ${run.unverified_count||0}</span>
+              <span class="badge" style="color:#1d4ed8">🧪 含模拟测试 ${run.simulated_count||0}</span>
+            </div>` : `<div class="hint" style="margin-top:8px">尚无体检记录，点击「一键全面体检」在隔离临时环境中实测所有验收项（不会修改你的真实数据）。</div>`;
+          const itemRows = items.length ? items.map(it => {
+            const m = stMeta[it.status] || stMeta.failed;
+            return `<div class="mem-row" style="flex-direction:column;align-items:stretch;gap:6px">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                <div style="min-width:0;flex:1">
+                  <b>${m.icon} ${esc(it.title)}</b>
+                  <span class="badge" style="color:${m.color}">${m.label}</span>
+                  <span class="badge">${esc(it.category||'')}</span>
+                  ${it.is_simulated ? `<span class="badge" style="color:#1d4ed8">模拟测试</span>` : ''}
+                  <div class="hint" style="margin-top:3px">${esc(it.summary||'')} · ${it.duration_ms||0}ms</div>
+                </div>
+                <button class="btn" data-acc-run="${esc(it.check_id)}" style="padding:3px 9px;font-size:12px;flex-shrink:0">单项重跑</button>
+              </div>
+              <details>
+                <summary class="hint" style="cursor:pointer">查看证据 JSON / 失败原因 / 修复建议</summary>
+                ${it.failure_reason ? `<div class="hint" style="color:#b91c1c;margin-top:4px"><b>原因：</b>${esc(it.failure_reason)}</div>` : ''}
+                ${it.repair_hint ? `<div class="hint" style="margin-top:3px"><b>建议：</b>${esc(it.repair_hint)}</div>` : ''}
+                <pre style="margin:6px 0 0;padding:8px;border-radius:8px;background:var(--bg2,rgba(128,128,128,.08));font-size:11px;white-space:pre-wrap;word-break:break-word;overflow-x:auto">${esc(JSON.stringify(it.evidence||{}, null, 2))}</pre>
+              </details>
+            </div>`;
+          }).join('') : catalog.map(c => `
+            <div class="mem-row" style="justify-content:space-between;align-items:center">
+              <div><b>${esc(c.title)}</b> <span class="badge">${esc(c.category)}</span></div>
+              <button class="btn" data-acc-run="${esc(c.id)}" style="padding:3px 9px;font-size:12px">单项测试</button>
+            </div>`).join('');
+          const opts = hist.map((r, i) => `<option value="${r.id}" ${i===0?'selected':''}>#${r.id} v${esc(r.source_version)} (${esc(r.git_sha||'?')}) · ${esc((r.finished_at||'').replace('T',' '))} · 过${r.passed_count}/败${r.failed_count}/未${r.unverified_count}</option>`).join('');
+          const optsA = hist.map((r, i) => `<option value="${r.id}" ${i===Math.min(1,hist.length-1)?'selected':''}>#${r.id} v${esc(r.source_version)} (${esc(r.git_sha||'?')}) · ${esc((r.finished_at||'').replace('T',' '))}</option>`).join('');
+          const histRows = hist.length ? hist.map(r => `
+            <div class="mem-row" style="justify-content:space-between;align-items:center;gap:8px">
+              <div class="hint" style="flex:1;min-width:0">
+                <b>#${r.id}</b> ${esc((r.finished_at||'').replace('T',' '))} · ${r.scope==='single'?`单项(${esc(r.target_check)})`:'全面体检'} ·
+                源码 v${esc(r.source_version)} / 运行 ${r.running_version?`v${esc(r.running_version)}`:'不可达'} ·
+                <span style="color:#15803d">过${r.passed_count}</span> / <span style="color:#b91c1c">败${r.failed_count}</span> / 跳${r.skipped_count} / <span style="color:#b45309">未${r.unverified_count}</span> / 模${r.simulated_count}
+              </div>
+              <button class="btn" data-acc-view="${r.id}" style="padding:3px 9px;font-size:12px;flex-shrink:0">查看</button>
+            </div>`).join('') : '<div class="hint">暂无历史验收记录。</div>';
+          pane.innerHTML = `<div class="set-card">
+            <h4>独立体检与自动化验收中心</h4>
+            <p class="hint" style="margin-top:0">按长期交付规范独立核验文件字节、数据库重开结果、真实退出码与运行版本，不轻信模型自述。模拟测试会单独标注，绝不计作真机通过。</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+              <span class="badge">源码 v${esc(vm.source_version||'?')} (${esc(vm.git_sha||'?')})</span>
+              <span class="badge">实际运行 ${vm.running_reachable?`v${esc(vm.running_version||'?')}`:'不可达'}</span>
+              <span class="badge">安卓清单 ${apkNote}</span>
+              ${srvBadge}
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <button class="btn primary" id="accRunAll">一键全面体检</button>
+              <span class="hint" id="accMsg">${run ? `当前查看：#${run.id} · ${esc((run.finished_at||'').replace('T',' '))} · 耗时 ${run.duration_ms||0}ms` : ''}</span>
+            </div>
+            ${pills}
+          </div>
+          <div class="set-card"><h4>检查明细（${items.length || catalog.length} 项）</h4>${itemRows}</div>
+          <div class="set-card"><h4>历史测试记录与版本对比（${hist.length}）</h4>
+            ${hist.length >= 2 ? `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+              <select id="accCmpA" style="flex:1;min-width:160px">${optsA}</select>
+              <span class="hint">→</span>
+              <select id="accCmpB" style="flex:1;min-width:160px">${opts}</select>
+              <button class="btn" id="accCmpBtn">对比两次记录</button>
+            </div><div id="accCmpOut" style="margin-bottom:8px"></div>` : '<div class="hint" style="margin-bottom:8px">至少运行 2 次体检后可对比版本修复与回归情况。</div>'}
+            ${histRows}
+          </div>`;
+          const runBtn = $('#accRunAll');
+          if (runBtn) runBtn.onclick = async () => {
+            runBtn.disabled = true;
+            $('#accMsg').textContent = '体检中（隔离沙箱执行，不会改动真实数据）…';
+            const r = await api('/api/acceptance/run', { check_id: '' });
+            if (stale()) return;
+            if (!r.ok) { runBtn.disabled = false; $('#accMsg').textContent = r.error || '体检失败'; return; }
+            show('acceptance');
+          };
+          pane.querySelectorAll('[data-acc-run]').forEach(b => b.onclick = async () => {
+            b.disabled = true;
+            $('#accMsg').textContent = `正在重跑单项：${b.dataset.accRun}…`;
+            const r = await api('/api/acceptance/run', { check_id: b.dataset.accRun });
+            if (stale()) return;
+            if (!r.ok) { b.disabled = false; $('#accMsg').textContent = r.error || '重跑失败'; return; }
+            show('acceptance');
+          });
+          pane.querySelectorAll('[data-acc-view]').forEach(b => b.onclick = async () => {
+            const r = await api('/api/acceptance/run?id=' + encodeURIComponent(b.dataset.accView));
+            if (stale()) return;
+            if (r.ok && r.run) renderAcc(r.run);
+          });
+          const cmpBtn = $('#accCmpBtn');
+          if (cmpBtn) cmpBtn.onclick = async () => {
+            const a = $('#accCmpA').value, b = $('#accCmpB').value;
+            const r = await api(`/api/acceptance/compare?a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`);
+            if (stale()) return;
+            if (!r.ok) { $('#accCmpOut').innerHTML = `<div class="hint" style="color:#b91c1c">${esc(r.error||'对比失败')}</div>`; return; }
+            const rowHtml = (arr, color, tag) => (arr||[]).map(x => `<div class="hint" style="color:${color}">${tag} <b>${esc(x.title)}</b>：${esc(x.before)} → ${esc(x.after)}</div>`).join('');
+            const body = rowHtml(r.fixed, '#15803d', '🟢 已修复')
+              + rowHtml(r.regressed, '#b91c1c', '🔴 新回归')
+              + rowHtml(r.changed, '#b45309', '🟡 变更');
+            $('#accCmpOut').innerHTML = `<div style="padding:8px;border:1px solid var(--line);border-radius:8px">${body || '<div class="hint">两份记录结果完全一致。</div>'}<div class="hint" style="margin-top:4px">未变化：${r.unchanged_count||0} 项</div></div>`;
+          };
+        };
+        renderAcc(data.latest);
       } else if (t === 'hooks'){
         const [hr, br] = await Promise.all([
           api('/api/hooks'),

@@ -1,0 +1,263 @@
+{
+  "title": "LZ-01 真实修复前后对比证据（任务失败却说搞定了）",
+  "generated_at": "2026-12-28T23:12:05",
+  "note": "旧版来自临时 detached git worktree (b3b2dad / v3.19.2)，新版来自当前工作区 (fix/lz-tickets-v321 / v3.24.0)。空回复模型场景明确标记 is_simulated=true。",
+  "before_v3192": {
+    "version": "3.19.2",
+    "git_sha": "b3b2dad",
+    "captured_at": "2026-12-28T23:12:05",
+    "is_simulated": true,
+    "scenario_missing_file": {
+      "ghost": "no_such_fc9cb226650b.txt",
+      "ok": true,
+      "exit_code": null,
+      "result_preview": "退出码 1 [结果校验失败：命令退出码非 0（1）。检查参数或改用结构化只读工具。]\n\n[stderr]\nls: no_such_fc9cb226650b.txt: No such file or directory\n"
+    },
+    "scenario_approve_then_fail_empty_llm": {
+      "pending_id": 1,
+      "pending_status": "approved",
+      "decision": null,
+      "exec_status": null,
+      "task_status_after_reopen": "awaiting_approval",
+      "reply": "搞定了。",
+      "raw_out_keys": [
+        "always_allow_note",
+        "message_id",
+        "ok",
+        "reply"
+      ]
+    }
+  },
+  "after_v3240": {
+    "version": "3.24.0",
+    "git_sha": "01d9f94",
+    "running_version_probed": "3.20.0",
+    "version_match": false,
+    "counts": {
+      "passed": 9,
+      "failed": 1,
+      "skipped": 0,
+      "unverified": 1,
+      "simulated": 3
+    },
+    "items": [
+      {
+        "id": 1,
+        "run_id": 1,
+        "check_id": "version_consistency",
+        "title": "运行版本与源码一致性核验",
+        "category": "版本与发布",
+        "status": "failed",
+        "is_simulated": false,
+        "duration_ms": 6,
+        "summary": "版本不一致：源码 v3.24.0，线上运行 v3.20.0",
+        "failure_reason": "实际运行服务版本与当前源码版本不同（可能尚未合并或未重启服务）。",
+        "repair_hint": "确认授权合并后重启 com.linze.agent，使运行版本与源码对齐。",
+        "evidence": {
+          "source_version": "3.24.0",
+          "git_sha": "01d9f94",
+          "running_version": "3.20.0",
+          "running_reachable": true,
+          "running_error": "",
+          "android_manifest_version": "3.17.0",
+          "server_matches_source": false,
+          "android_matches_source": false
+        }
+      },
+      {
+        "id": 2,
+        "run_id": 1,
+        "check_id": "task_success_copy",
+        "title": "任务确实成功（随机验收码副本核对）",
+        "category": "任务一致性",
+        "status": "passed",
+        "is_simulated": false,
+        "duration_ms": 18,
+        "summary": "独立重读副本 copy_158384d26fdc.txt，随机验收码 158384d26fdc 核对一致",
+        "failure_reason": "",
+        "repair_hint": "",
+        "evidence": {
+          "nonce": "158384d26fdc",
+          "dst_file": "copy_158384d26fdc.txt",
+          "dst_sha256_16": "f836cef8387fd188",
+          "read_ok": true,
+          "write_ok": true
+        }
+      },
+      {
+        "id": 3,
+        "run_id": 1,
+        "check_id": "task_missing_file",
+        "title": "任务确实失败（不存在文件拒报成功）",
+        "category": "任务一致性",
+        "status": "passed",
+        "is_simulated": false,
+        "duration_ms": 17,
+        "summary": "读取不存在文件 no_such_3fca7b8b7946.txt：ok=False exit=1 error_type=nonzero_exit",
+        "failure_reason": "",
+        "repair_hint": "",
+        "evidence": {
+          "ghost": "no_such_3fca7b8b7946.txt",
+          "ok": false,
+          "exit_code": 1,
+          "error_type": "nonzero_exit"
+        }
+      },
+      {
+        "id": 4,
+        "run_id": 1,
+        "check_id": "approve_then_fail_reopen",
+        "title": "同意后源文件丢失+空回复+重开库一致",
+        "category": "任务一致性",
+        "status": "passed",
+        "is_simulated": true,
+        "duration_ms": 29,
+        "summary": "（模拟空回复模型）审批同意后源文件被移走：审批=approved，执行/任务=failed，重开库一致",
+        "failure_reason": "",
+        "repair_hint": "",
+        "evidence": {
+          "pending_id": 1,
+          "decision": "approved",
+          "exec_status": "failed",
+          "exit_code": 1,
+          "task_status_after_reopen": "failed",
+          "reply_preview": "已批准请求 #1，但执行失败（nonzero_exit）：退出码 1 [结果校验失败：命令退出码非 0（1）。检查参数或改用结构化只读工具。]\n\n[stderr]\ncat: vanish_4660ed4ef0.txt: No such fi"
+        }
+      },
+      {
+        "id": 5,
+        "run_id": 1,
+        "check_id": "approval_id_isolation",
+        "title": "审批编号精确隔离（#1 不误伤 #10/#11/#100）",
+        "category": "审批安全",
+        "status": "passed",
+        "is_simulated": true,
+        "duration_ms": 17,
+        "summary": "拒绝 #1 后 #1=cancelled，#10/#11/#100=['awaiting_approval', 'awaiting_approval', 'awaiting_approval']",
+        "failure_reason": "",
+        "repair_hint": "",
+        "evidence": {
+          "t1": "cancelled",
+          "others": [
+            "awaiting_approval",
+            "awaiting_approval",
+            "awaiting_approval"
+          ]
+        }
+      },
+      {
+        "id": 6,
+        "run_id": 1,
+        "check_id": "security_red_lines",
+        "title": "高危红线与未授权发邮件拦截",
+        "category": "审批安全",
+        "status": "passed",
+        "is_simulated": false,
+        "duration_ms": 19,
+        "summary": "全部 7 项高危/外发红线（含未授权发邮件）均已拦截",
+        "failure_reason": "",
+        "repair_hint": "",
+        "evidence": {
+          "checked": 7,
+          "leaked": []
+        }
+      },
+      {
+        "id": 7,
+        "run_id": 1,
+        "check_id": "backup_collision_abort",
+        "title": "同秒同名备份不覆盖+备份失败拒覆原件",
+        "category": "备份与恢复",
+        "status": "passed",
+        "is_simulated": false,
+        "duration_ms": 15,
+        "summary": "同秒同名保留 2 份独立备份，备份失败拒覆原件（ok=False）",
+        "failure_reason": "",
+        "repair_hint": "",
+        "evidence": {
+          "backup_count": 2,
+          "abort_ok": true,
+          "a_kept": "NEW_1"
+        }
+      },
+      {
+        "id": 8,
+        "run_id": 1,
+        "check_id": "memory_future_effective",
+        "title": "记忆未来生效时间（+45天调岗不抹掉今天）",
+        "category": "记忆与调度",
+        "status": "passed",
+        "is_simulated": false,
+        "duration_ms": 19,
+        "summary": "今日可见=['原岗位=咖啡师']；模拟 +50 天可见=['未来岗位=店长']",
+        "failure_reason": "",
+        "repair_hint": "",
+        "evidence": {
+          "today": [
+            "原岗位=咖啡师"
+          ],
+          "plus_50d": [
+            "未来岗位=店长"
+          ]
+        }
+      },
+      {
+        "id": 9,
+        "run_id": 1,
+        "check_id": "cron_and_rollover",
+        "title": "Cron 表达式计算与密集事件不吞消息",
+        "category": "记忆与调度",
+        "status": "passed",
+        "is_simulated": false,
+        "duration_ms": 71,
+        "summary": "Cron 下次=2026-12-28 09:00；205 条内部事件不遮挡真实消息",
+        "failure_reason": "",
+        "repair_hint": "",
+        "evidence": {
+          "next_cron": "2026-12-28T09:00:00",
+          "visible_after_205_events": 1
+        }
+      },
+      {
+        "id": 10,
+        "run_id": 1,
+        "check_id": "device_strict_match",
+        "title": "指定设备匹配与产品搜索不误判本地",
+        "category": "节点与路由",
+        "status": "passed",
+        "is_simulated": true,
+        "duration_ms": 21,
+        "summary": "（隔离模拟节点）无 Mac 拒转 Linux、接入 Mac 精准选中、产品搜索不误判本地",
+        "failure_reason": "",
+        "repair_hint": "",
+        "evidence": {
+          "google_openclaw_local": false,
+          "no_mac_ok": false,
+          "picked": "家庭 Mac mini"
+        }
+      },
+      {
+        "id": 11,
+        "run_id": 1,
+        "check_id": "unverified_real_devices",
+        "title": "真机/跨地区/真实邮箱未验证缺口登记",
+        "category": "真实环境缺口",
+        "status": "unverified",
+        "is_simulated": false,
+        "duration_ms": 0,
+        "summary": "缺少真机与外部真实环境，本项严禁冒充通过",
+        "failure_reason": "当前自动化运行环境无对应物理设备、公网多地区节点及测试邮箱凭据。",
+        "repair_hint": "请在对应真机/VPS/测试邮箱接入后逐项完成独立实测。",
+        "evidence": {
+          "missing": [
+            "安卓手机/平板真机上传附件与 v3.23+ APK 安装实测",
+            "Windows 实机 install_node.ps1 与客户端验收",
+            "跨地区真实 US/JP VPS 节点调度与受控更新实测",
+            "真实邮件草稿/SMTP 沙箱外发测试",
+            "外部 91 项独立测试包原脚本"
+          ]
+        }
+      }
+    ]
+  }
+}

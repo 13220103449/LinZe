@@ -90,6 +90,32 @@ def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, di
         from .feishu import feishu_status
         br = getattr(agent, "feishu_bridge", None)
         return 200, {"ok": True, "cli": feishu_status(), "bridge": br.status() if br else {"running": False}}
+    if path == "/api/acceptance":
+        from .acceptance import collect_version_matrix, get_acceptance_run, list_acceptance_runs, list_check_catalog
+        port = int((cfg.get("server") or {}).get("port") or 8765)
+        if port <= 0:
+            port = 8765
+        hub_url = f"http://127.0.0.1:{port}"
+        hist = list_acceptance_runs(store, _qint(q, "limit", 20))
+        latest = get_acceptance_run(store, hist[0]["id"]) if hist else None
+        return 200, {
+            "ok": True,
+            "catalog": list_check_catalog(),
+            "versions": collect_version_matrix(hub_url),
+            "latest": latest,
+            "history": hist,
+        }
+    if path == "/api/acceptance/history":
+        from .acceptance import list_acceptance_runs
+        return 200, {"ok": True, "history": list_acceptance_runs(store, _qint(q, "limit", 20))}
+    if path == "/api/acceptance/run":
+        from .acceptance import get_acceptance_run
+        run = get_acceptance_run(store, _qint(q, "id", 0))
+        return (200, {"ok": True, "run": run}) if run else (404, {"ok": False, "error": "验收记录不存在"})
+    if path == "/api/acceptance/compare":
+        from .acceptance import compare_acceptance_runs
+        res = compare_acceptance_runs(store, _qint(q, "a", 0), _qint(q, "b", 0))
+        return (200 if res.get("ok") else 404), res
     return None
 
 
@@ -401,4 +427,12 @@ def handle_ops_post(path: str, body: dict, cfg: dict, store, agent) -> tuple[int
         res = run_hooks(store, ev, {"test": True}, conversation_id=cid,
                         workspace=agent.tools.workspace, persist_notices=bool(body.get("persist", False)))
         return 200, {"ok": True, **res}
+    if path == "/api/acceptance/run":
+        from .acceptance import run_acceptance
+        port = int((cfg.get("server") or {}).get("port") or 8765)
+        if port <= 0:
+            port = 8765
+        hub_url = f"http://127.0.0.1:{port}"
+        res = run_acceptance(store, check_id=str(body.get("check_id") or "").strip(), hub_url=hub_url)
+        return (200 if res.get("ok") else 400), res
     return None
