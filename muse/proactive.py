@@ -150,13 +150,13 @@ class Scheduler:
             _log_once(f"backup:{type(e).__name__}", f"[backup] {e}")
         comp = get_companion(self.store)
         # 1) reminders: explicit user requests, always delivered (even in quiet hours)
-        # Mark status='fired' ONLY AFTER successful delivery so transient exceptions retry on next tick!
+        # Mark status='fired' ONLY AFTER successful delivery; mark >12h late as 'missed' with ONE visible summary (LZ-19)!
+        missed_batch = []
         for r in self.store.due_reminders(now.strftime("%Y-%m-%dT%H:%M")):
             late = now - datetime.fromisoformat(r["due_at"])
             if late > timedelta(hours=12):
-                self.store.set_reminder_status(r["id"], "fired")
-                self.store.add_message("event", f"提醒 #{r['id']}「{r['text']}」原定 {r['due_at']}，"
-                                                "因为程序没运行而错过了。")
+                self.store.set_reminder_status(r["id"], "missed")
+                missed_batch.append(r)
                 continue
             try:
                 res = self.agent.proactive("reminder", REMINDER_INSTRUCTION.format(
@@ -171,6 +171,16 @@ class Scheduler:
             except Exception as e:  # noqa: BLE001 - keep reminder pending for retry on next tick!
                 _log_once(f"rem:{r['id']}:{type(e).__name__}",
                           f"[scheduler] reminder #{r['id']} failed (will retry): {e}")
+        if missed_batch:
+            lines = [f"- #{m['id']}（原定 {m['due_at'].replace('T', ' ')}）：{m['text']}" for m in missed_batch]
+            summary = "哥，之前程序未运行时错过了以下提醒（已标为 missed，不会再重复刷屏）：\n" + "\n".join(lines)
+            mid = self.store.add_message(
+                "assistant", summary, proactive=True,
+                meta={"kind": "missed_reminder", "ids": [int(m["id"]) for m in missed_batch]},
+            )
+            res = {"message_id": mid, "reply": summary}
+            self._emit(res, comp.get("notify_mac", True))
+            fired.append(res)
 
         # 2) companion messages: only if opted in
         if comp["enabled"]:

@@ -656,39 +656,60 @@ def get_logs(store, limit: int = 30) -> list[dict]:
     return list(reversed(logs[-limit:]))
 
 
+def _bump_daily_counter(store, field: str, day: str | None = None) -> None:
+    """Persistent daily approval counters independent of rolling log cap (LZ-17)."""
+    d = day or datetime.now().strftime("%Y-%m-%d")
+    counts = dict(store.get_setting("approval_daily_counts", {}) or {})
+    bucket = dict(counts.get(d) or {})
+    bucket[field] = int(bucket.get(field) or 0) + 1
+    counts[d] = bucket
+    # Keep last 90 days of daily rollups
+    if len(counts) > 90:
+        for old_d in sorted(counts.keys())[:-90]:
+            counts.pop(old_d, None)
+    store.set_setting("approval_daily_counts", counts)
+
+
 def record_auto_approval(store, tool: str, summary: str, risk: str, reason: str) -> None:
+    now_dt = datetime.now()
     logs = list(store.get_setting("auto_approval_log", []) or [])
     logs.append({
-        "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "at": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
         "tool": tool,
         "summary": (summary or "")[:200],
         "risk": risk,
         "reason": reason,
     })
     store.set_setting("auto_approval_log", logs[-300:])
+    _bump_daily_counter(store, "auto", now_dt.strftime("%Y-%m-%d"))
 
 
 def record_blocked_action(store, tool: str, summary: str, risk: str, reason: str) -> None:
+    now_dt = datetime.now()
     logs = list(store.get_setting("blocked_approval_log", []) or [])
     logs.append({
-        "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "at": now_dt.strftime("%Y-%m-%d %H:%M:%S"),
         "tool": tool,
         "summary": (summary or "")[:200],
         "risk": risk,
         "reason": reason,
     })
     store.set_setting("blocked_approval_log", logs[-200:])
+    _bump_daily_counter(store, "blocked", now_dt.strftime("%Y-%m-%d"))
 
 
 def approval_audit_summary(store) -> dict[str, Any]:
-    """Real DB-backed audit metrics for today (zero fabricated numbers)."""
+    """Real DB-backed audit metrics for today (zero fabricated numbers, exact >300 counts LZ-17)."""
     from .task_auth import list_active_grants, list_scoped_rules
 
     today = datetime.now().strftime("%Y-%m-%d")
     auto_logs = store.get_setting("auto_approval_log", []) or []
     blocked_logs = store.get_setting("blocked_approval_log", []) or []
-    today_auto = sum(1 for x in auto_logs if str(x.get("at") or "").startswith(today))
-    today_blocked = sum(1 for x in blocked_logs if str(x.get("at") or "").startswith(today))
+    counts = (store.get_setting("approval_daily_counts", {}) or {}).get(today) or {}
+    log_auto = sum(1 for x in auto_logs if str(x.get("at") or "").startswith(today))
+    log_blocked = sum(1 for x in blocked_logs if str(x.get("at") or "").startswith(today))
+    today_auto = max(int(counts.get("auto") or 0), log_auto)
+    today_blocked = max(int(counts.get("blocked") or 0), log_blocked)
     manual_rows = store._all(
         "SELECT status, COUNT(*) AS n FROM pending_actions WHERE created_at LIKE ? GROUP BY status",
         (today + "%",),

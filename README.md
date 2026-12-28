@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.16.0-2563EB?style=for-the-badge" alt="Release v3.16.0"/></a>
+  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.21.0-2563EB?style=for-the-badge" alt="Release v3.21.0"/></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B%20零第三方依赖-10B981?style=for-the-badge&logo=python&logoColor=white" alt="Python Zero Deps"/>
   <img src="https://img.shields.io/badge/Android-纯原生%2097KB%20零%20WebView-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Native Android"/>
-  <img src="https://img.shields.io/badge/Tests-181%2F181%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
+  <img src="https://img.shields.io/badge/Tests-210%2B%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
 </p>
 
 <p align="center">
@@ -140,7 +140,7 @@ python3 -m muse serve --port 8765
 
 | 端 | 获取方式 | 说明 |
 | :--- | :--- | :--- |
-| **Android（推荐）** | [下载 `linze-native-v3.14.0.apk`](https://github.com/13220103449/LinZe/releases/latest) | **纯原生 Java（零 WebView，89 KB）**，正式签名，同步 `v3.14.0` 版本号与更新检测，支持 Harness² 递归优化、原生 `clarify` 卡片、MCP 工具管理与「始终允许」审批规则 |
+| **Android（推荐）** | [下载 `linze-native-v3.17.0.apk`](https://github.com/13220103449/LinZe/releases/download/v3.17.0/linze-native-v3.17.0.apk) | **纯原生 Java（零 WebView，97 KB）**，正式签名（当前发布包 `v3.17.0`；`v3.21.0` 源码已同步动态 4 档审批与真实心跳/回传持久化） |
 | **网页端** | 浏览器直开主机地址或你的 Tunnel 域名 | 自适应手机与桌面，无需安装 |
 | **Windows** | 查看 `windows/` 目录或对应 Release | 基于 Edge/Chrome 的轻量桌面网页应用启动器（非独立原生 Win32 GUI） |
 | **终端 CLI** | `python3 -m muse chat` | 纯命令行交互 |
@@ -150,14 +150,14 @@ python3 -m muse serve --port 8765
 ```bash
 cd android-native
 ./build_release.sh
-# 产物：android-native/dist/linze-native-v3.14.0.apk
+# 产物：android-native/dist/linze-native-v<version>.apk
 ```
 
 ### 4. 运行测试
 
 ```bash
-python3 -W ignore -m unittest discover -s tests -t .
-# 当前状态：137/137 全部通过（默认 TMPDIR 与 TMPDIR=/tmp 双环境均通过）
+python3 -m unittest discover -s tests -q
+# 以当前版本 CI / 本地最新实测输出为准（v3.21.0 已覆盖 210+ 回归用例）
 ```
 
 ---

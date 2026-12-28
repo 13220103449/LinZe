@@ -284,17 +284,19 @@ def _stdio_session_call(srv: dict, calls: list[tuple[str, dict | None, int | Non
                 raise RuntimeError(f"MCP {method} 错误: {redact_secrets(str(matched['error'])[:300])}")
             results.append(matched)
     finally:
-        try:
-            if proc.stdin:
-                proc.stdin.close()
-        except Exception:  # noqa: BLE001
-            pass
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            try:
+                if pipe:
+                    pipe.close()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             proc.terminate()
             proc.wait(timeout=3)
         except Exception:  # noqa: BLE001
             try:
                 proc.kill()
+                proc.wait(timeout=2)
             except Exception:  # noqa: BLE001
                 pass
     return results

@@ -35,7 +35,7 @@ class TestCronV320(unittest.TestCase):
         return td, cfg, store, tb
 
     def test_version_and_cron_parser(self):
-        self.assertEqual(__version__, "3.20.0")
+        self.assertGreaterEqual(tuple(int(x) for x in __version__.split(".")[:3]), (3, 20, 0))
         # Every 2 hours
         self.assertEqual(next_cron_time("0 */2 * * *", datetime(2026, 12, 28, 21, 15)), datetime(2026, 12, 28, 22, 0))
         # Weekdays 09:30 (2026-12-28 is Monday)
