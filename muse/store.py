@@ -415,8 +415,15 @@ class Store:
 
     # ---------------------------------------------------------------- pending
     def add_pending(self, tool: str, args: dict, summary: str) -> int:
+        args_json = json.dumps(args, ensure_ascii=False)
+        existing = self._one(
+            "SELECT id FROM pending_actions WHERE status='pending' AND tool=? AND args=? ORDER BY id DESC LIMIT 1",
+            (tool, args_json),
+        )
+        if existing:
+            return int(existing["id"])
         cur = self._exec("INSERT INTO pending_actions(tool, args, summary, created_at) VALUES (?,?,?,?)",
-                         (tool, json.dumps(args, ensure_ascii=False), summary, now_iso()))
+                         (tool, args_json, summary, now_iso()))
         return cur.lastrowid
 
     def get_pending(self, pid: int) -> dict | None:

@@ -241,16 +241,61 @@ def _is_home_root_arg(arg: str, base_cwd: Path | None = None) -> bool:
         return True
 
 
+def _strip_benign_stderr_redirects(cmd: str) -> str:
+    """Remove unquoted standalone `2>&1` / `2>/dev/null` stderr silencers before strict safety checks.
+
+    Any other redirection (e.g. `>`, `>>`, `1>`, `>/tmp/x`, `<`, `2>file`) remains intact and blocked.
+    """
+    out: list[str] = []
+    quote: str | None = None
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if quote is not None:
+            out.append(ch)
+            if ch == "\\" and quote == '"' and i + 1 < n:
+                out.append(cmd[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        prev_ok = (i == 0 or cmd[i - 1].isspace())
+        if prev_ok:
+            for tok in ("2>/dev/null", "2>&1"):
+                end = i + len(tok)
+                if cmd.startswith(tok, i) and (end == n or cmd[end].isspace() or cmd[end] in ("|", "&")):
+                    i = end
+                    break
+            else:
+                out.append(ch)
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def is_readonly_shell(cmd: str) -> tuple[bool, str]:
     """Return (True, reason) only if every `&&` / `|` stage is strictly read-only, non-secret.
 
     Allows benign secretary chains like:
       `cd ~/.openclaw/workspace/agents/starbucks && ls -la && find . -iname "*ADT*"`
-    while strictly blocking single `&`, `;`, `||`, `$`, `` ` ``, `>`, `<`, newlines,
+      `ls -la /tmp/openclaw/downloads/ 2>/dev/null | grep "12-05"`
+      `mmx vision describe --image uploads/pic.jpg --prompt "..." 2>&1 | head -80`
+      `openclaw browser tabs 2>&1 | head -40`
+    while strictly blocking single `&`, `;`, `||`, `$`, `` ` ``, file redirects `>`/`<`, newlines,
     unquoted globs (`cat ~/.ss*/id_rsa`), recursive scans of `~` or `/`, secret paths,
     and write/exec flags (`find -delete/-exec`, `sort -o`, `git -c`).
     """
-    s = (cmd or "").strip()
+    s = _strip_benign_stderr_redirects((cmd or "").strip()).strip()
     if not s:
         return False, "空命令"
     # Always reject variable/command substitution, semicolons, redirects, and multiline scripts
@@ -354,6 +399,18 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
                 if not files or any(a.startswith("-") for a in files):
                     return False, "sed 含不支持的选项参数"
                 continue
+            if prog == "mmx":
+                if (len(args) == 1 and args[0] in ("--help", "-h", "--version")) or (
+                    len(args) >= 2 and args[0] == "vision" and args[1] == "describe"
+                ):
+                    continue
+                return False, "mmx 子命令不属于只读范围"
+            if prog == "openclaw":
+                if (len(args) == 1 and args[0] in ("--help", "-h", "--version")) or (
+                    len(args) >= 2 and args[0] == "browser" and args[1] in ("tabs", "status", "snapshot")
+                ):
+                    continue
+                return False, "openclaw 子命令不属于只读范围"
             if prog in _READONLY_SUBCMDS:
                 allowed_sub = _READONLY_SUBCMDS[prog]
                 if len(toks) >= 2 and toks[1] in allowed_sub:
