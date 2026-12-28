@@ -119,6 +119,8 @@ def main(argv=None):
     sub.add_parser("tick", help="手动跑一次调度（调试用）")
     w = sub.add_parser("worker", help="以反向长轮询 Worker 模式加入主节点（无需公网 IP/开放端口）")
     w.add_argument("--hub", default="", help="主节点地址（如 https://linze.dhmip.cn）")
+    w.add_argument("--hub-fallbacks", default="", help="备用 Gateway 地址，逗号分隔")
+    w.add_argument("--transport", default="auto", choices=["auto", "ws", "poll"], help="传输模式：优先 WSS 自动回退长轮询")
     w.add_argument("--invite", default="", help="单次邀请码（首次接入必填，支持同设备断线恢复）")
     w.add_argument("--worker-config", default="", help="Worker 凭据配置路径（默认 ~/.linze/worker.json）")
     w.add_argument("--workspace", default="", help="Worker 隔离工作目录（默认 ~/LinZeWorker）")
@@ -134,11 +136,13 @@ def main(argv=None):
         install_signal_handlers(stopper)
         res = run_worker_loop(
             hub_url=args.hub,
+            hub_fallbacks=[u.strip() for u in (args.hub_fallbacks or "").split(",") if u.strip()],
             invite_token=args.invite,
             config_path=args.worker_config,
             workspace=args.workspace,
             physical_region=args.physical,
             egress_region=args.egress,
+            transport=args.transport,
             allow_exec=bool(args.allow_exec),
             max_concurrent=max(1, int(args.max_concurrent or 2)),
             stop_event=stopper,

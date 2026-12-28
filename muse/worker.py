@@ -175,11 +175,13 @@ def save_worker_config(path: Path, cfg: dict[str, Any]) -> None:
 def run_worker_loop(
     *,
     hub_url: str = "",
+    hub_fallbacks: list[str] | None = None,
     invite_token: str = "",
     config_path: str | Path = "",
     workspace: str | Path = "",
     physical_region: str = "unknown",
     egress_region: str = "unknown",
+    transport: str = "auto",  # auto | ws | poll
     allow_exec: bool = False,
     max_concurrent: int = 2,
     stop_event: threading.Event | None = None,
@@ -201,6 +203,15 @@ def run_worker_loop(
     device_id = str(cfg.get("device_id") or f"dev_{uuid.uuid4().hex[:16]}")
     if not hub:
         raise ValueError("缺少主节点地址 (--hub)")
+    gw_pool: list[str] = [hub]
+    for u in (hub_fallbacks or cfg.get("gateway_urls") or []):
+        cu = str(u).strip().rstrip("/")
+        if cu and cu not in gw_pool:
+            gw_pool.append(cu)
+    gw_idx = 0
+    mode_pref = (transport or cfg.get("transport") or "auto").strip().lower()
+    if mode_pref not in ("auto", "ws", "poll"):
+        mode_pref = "auto"
 
     # Persist device_id early so interrupted pairing can recover using the same invite token
     if not cfg.get("device_id"):
@@ -246,19 +257,65 @@ def run_worker_loop(
         cred = res["node_credential"]
         hb_interval = int(res.get("heartbeat_interval_s") or 30)
         poll_wait = int(res.get("poll_wait_s") or 18)
+        if isinstance(res.get("gateway_urls"), list):
+            for u in res["gateway_urls"]:
+                cu = str(u).strip().rstrip("/")
+                if cu and cu not in gw_pool:
+                    gw_pool.append(cu)
         cfg.update({
             "hub_url": hub,
+            "gateway_urls": gw_pool,
             "device_id": device_id,
             "node_id": res["node_id"],
             "name": res["name"],
             "node_credential": cred,
             "heartbeat_interval_s": hb_interval,
             "poll_wait_s": poll_wait,
+            "transport": mode_pref,
             "physical_region": physical_region or cfg.get("physical_region") or "unknown",
             "egress_region": egress_region or cfg.get("egress_region") or "unknown",
         })
         save_worker_config(cfg_file, cfg)
         print(f"[linze-worker] 已配对节点「{res['name']}」(id={res['node_id']}, device={device_id}, 无需公网IP)", flush=True)
+
+    # Try WebSocket/WSS reverse transport first when enabled (auto-falls back to HTTPS long-poll on reject)
+    def _try_ws_once(active_hub: str) -> tuple[bool, int]:
+        from .ws_gateway import WSUpgradeRejected, run_ws_worker_session
+
+        def _exec_wrap(act: str, pl: dict[str, Any]) -> dict[str, Any]:
+            nonlocal running_count
+            with count_lock:
+                running_count += 1
+            try:
+                return execute_worker_action(act, pl, workspace=ws_dir, allow_exec=allow_exec)
+            finally:
+                with count_lock:
+                    running_count = max(0, running_count - 1)
+
+        def _on_done(ok: bool, err: str) -> None:
+            nonlocal last_success_at, last_error
+            if ok:
+                last_success_at = time.strftime("%Y-%m-%dT%H:%M:%S")
+                last_error = ""
+            else:
+                last_error = err[:120]
+
+        try:
+            res_ws = run_ws_worker_session(
+                active_hub, cred,
+                profile_fn=_profile,
+                exec_fn=_exec_wrap,
+                stop_event=stopper,
+                heartbeat_interval_s=hb_interval,
+                on_task_done=_on_done,
+            )
+            return True, int(res_ws.get("processed") or 0)
+        except WSUpgradeRejected as exc:
+            print(f"[linze-worker] WS 升级不可用，自动回退 HTTPS 长轮询：{exc}", flush=True)
+            return False, 0
+        except Exception as exc:  # noqa: BLE001
+            last_error = f"ws: {type(exc).__name__}: {str(exc)[:100]}"
+            return False, 0
 
     # Background heartbeat sender
     def _heartbeat_loop() -> None:
@@ -302,8 +359,23 @@ def run_worker_loop(
 
     backoff = 1.0
     processed = 0
+    ws_cooldown_until = 0.0
     try:
         while not stopper.is_set():
+            hub = gw_pool[gw_idx % len(gw_pool)]
+            if not once and mode_pref in ("auto", "ws") and time.monotonic() >= ws_cooldown_until:
+                ok_ws, n_ws = _try_ws_once(hub)
+                processed += n_ws
+                if ok_ws:
+                    backoff = 1.0
+                    continue
+                if mode_pref == "ws":
+                    gw_idx = (gw_idx + 1) % len(gw_pool)
+                    stopper.wait(timeout=min(backoff, 30.0))
+                    backoff = min(backoff * 2.0, 30.0)
+                    continue
+                # auto mode: fall back to HTTPS long-poll cleanly, retry WS upgrade after 60s
+                ws_cooldown_until = time.monotonic() + 60.0
             try:
                 code, res = _poll_interruptible(0 if once else poll_wait)
                 if stopper.is_set():
@@ -358,6 +430,8 @@ def run_worker_loop(
                 last_error = f"{type(exc).__name__}: {str(exc)[:120]}"
                 if once:
                     break
+                if len(gw_pool) > 1:
+                    gw_idx = (gw_idx + 1) % len(gw_pool)
                 stopper.wait(timeout=min(backoff, 60.0))
                 backoff = min(backoff * 2.0, 60.0)
     finally:

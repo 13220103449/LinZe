@@ -44,6 +44,10 @@ def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, di
     if path == "/api/handover":
         from .handover import list_handovers
         return 200, {"handovers": list_handovers(store)}
+    if path == "/api/handover/snapshots":
+        from .handover_sync import list_handover_snapshots
+        aid = (q.get("agent_id") or [""])[0].strip()
+        return 200, {"ok": True, "snapshots": list_handover_snapshots(store, aid, _qint(q, "limit", 20))}
     if path == "/api/a2a":
         from .a2a import list_tasks
         return 200, {"ok": True, "tasks": list_tasks(store, (q.get("status") or [""])[0])}
@@ -190,6 +194,21 @@ def handle_ops_post(path: str, body: dict, cfg: dict, store, agent) -> tuple[int
         else:
             bid = int(body["bot_id"]) if body.get("bot_id") else None
             res = assign_handover_to_bot(store, aid, bid, str(body.get("new_bot_name") or ""))
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/handover/diff":
+        from .handover_sync import preview_handover_diff
+        res = preview_handover_diff(store, str(body.get("agent_id") or ""))
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/handover/sync":
+        from .handover_sync import apply_handover_snapshot, list_handover_snapshots
+        aid = str(body.get("agent_id") or "")
+        res = apply_handover_snapshot(store, aid, dry_run=bool(body.get("dry_run", False)))
+        if res.get("ok") and not res.get("dry_run"):
+            res["snapshots"] = list_handover_snapshots(store, aid, 10)
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/handover/rollback":
+        from .handover_sync import rollback_handover_snapshot
+        res = rollback_handover_snapshot(store, int(body["snapshot_id"]))
         return (200 if res.get("ok") else 400), res
     if path == "/api/import/preview":
         from .importer import preview_import, preview_import_zip

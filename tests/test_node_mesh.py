@@ -334,7 +334,7 @@ class NodeMeshMultiProcessE2ETests(unittest.TestCase):
                     # Wait until all 3 independent Workers complete reverse registration
                     deadline = time.monotonic() + 15.0
                     while time.monotonic() < deadline:
-                        workers = [n for n in list_mesh_nodes(store, port) if n["conn_mode"] == "reverse_poll" and n["online"]]
+                        workers = [n for n in list_mesh_nodes(store, port) if n["conn_mode"] in ("reverse_poll", "reverse_ws") and n["online"]]
                         if len(workers) == 3:
                             node_ids = {n["egress_region"]: n["id"] for n in workers}
                             break
@@ -351,7 +351,7 @@ class NodeMeshMultiProcessE2ETests(unittest.TestCase):
                     hc = dispatch_and_wait(store, "health_check", {}, require_node_id=node_ids["us"], timeout_s=15.0)
                     self.assertTrue(hc["ok"], hc)
                     self.assertEqual(hc["node_name"], "Worker-US")
-                    self.assertEqual(hc["conn_mode"], "reverse_poll")
+                    self.assertIn(hc["conn_mode"], ("reverse_poll", "reverse_ws"))
                     self.assertTrue(hc["result"]["pong"])
                     self.assertIn("profile", hc["result"])
 

@@ -590,6 +590,11 @@ def register_gateway_worker(store, raw_invite: str, *, device_id: str,
         _apply_profile_to_node(store, nid, profile, conn_mode=cm)
 
     node = format_mesh_node(store._one("SELECT * FROM nodes WHERE id=?", (nid,)))
+    try:
+        from .mesh_ha import ordered_gateway_urls
+        gw_urls = ordered_gateway_urls(store)
+    except Exception:  # noqa: BLE001
+        gw_urls = []
     return 200, {
         "ok": True,
         "node_id": nid,
@@ -598,6 +603,8 @@ def register_gateway_worker(store, raw_invite: str, *, device_id: str,
         "node_credential": new_cred,
         "heartbeat_interval_s": 30,
         "poll_wait_s": DEFAULT_MAX_POLL_WAIT_S,
+        "ws_path": "/api/gateway/ws",
+        "gateway_urls": gw_urls,
         "recovered": recovering,
         "node": node,
     }

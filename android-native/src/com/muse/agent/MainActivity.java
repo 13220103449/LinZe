@@ -2339,7 +2339,12 @@ public class MainActivity extends Activity {
     }
 
     private void showSettingsSheet() {
-        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.14.0");
+        Sheet.Handle h = Sheet.create(this, "账号与设置", "林泽纯原生客户端 v3.16.0");
+        h.body.addView(Sheet.row(this, IconView.Kind.SERVER, UiKit.TEAL_SOFT, UiKit.TEAL,
+                "节点配对与保活", "接入分布式节点网络（含电量感知）", true, v -> {
+                    h.dismiss();
+                    startActivity(new Intent(this, NodePairActivity.class));
+                }));
         h.body.addView(Sheet.row(this, IconView.Kind.SHIELD, UiKit.OK_SOFT, UiKit.OK,
                 "自主审批策略", "控制低风险自动放行与高危人工确认", true, v -> { h.dismiss(); showApprovalSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.SERVER, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
@@ -2383,7 +2388,7 @@ public class MainActivity extends Activity {
                     }));
                 }));
         h.body.addView(Sheet.row(this, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前版本 v3.14.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
+                "检查更新", "当前版本 v3.16.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.LOGOUT, UiKit.DANGER_SOFT, UiKit.DANGER,
                 "退出登录", "清除本地会话并返回登录页", false, v -> {
                     h.dismiss();

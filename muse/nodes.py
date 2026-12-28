@@ -280,6 +280,13 @@ def create_node_invite(store, name: str, hub_url: str, *, region: str = "auto",
     )
     inv_id = cur.lastrowid
     prompt = build_join_prompt(clean_name, clean_hub, raw_token, region=reg, capabilities=caps, expires_at=exp_s)
+    pair_qs = urllib.parse.urlencode({
+        "hub": clean_hub,
+        "invite": raw_token,
+        "name": clean_name,
+        "egress": reg if reg in ("cn", "us", "jp", "sg", "hk", "eu") else "unknown",
+    })
+    pair_uri = f"linze://pair?{pair_qs}"
     return {
         "ok": True,
         "invite": {
@@ -291,6 +298,14 @@ def create_node_invite(store, name: str, hub_url: str, *, region: str = "auto",
             "status": "pending",
             "created_at": now_s,
             "expires_at": exp_s,
+        },
+        "pair_uri": pair_uri,
+        "pair_payload": {
+            "hub": clean_hub,
+            "invite_token": raw_token,
+            "name": clean_name,
+            "expires_at": exp_s,
+            "ws_path": "/api/gateway/ws",
         },
         "agent_prompt": prompt,
     }

@@ -341,6 +341,15 @@ def make_handler(agent, cfg):
                     out["error"] = f"检查更新失败：{str(e)[:120]}"
                 make_handler._ver_cache = (now_ts, out)
                 return self._send(200, out)
+            if path == "/api/gateway/ws":
+                from .node_mesh import auth_gateway_node
+                from .ws_gateway import handle_ws_gateway_upgrade
+                cred = (self.headers.get("X-LinZe-Node-Token") or "").strip()
+                node_row = auth_gateway_node(store, cred, default_port=int(cfg["server"].get("port") or 8765))
+                if not node_row:
+                    return self._send(401, {"ok": False, "error": "节点凭据无效或已撤销"})
+                handle_ws_gateway_upgrade(self, store, node_row)
+                return
             if path == "/api/auth/status":
                 from .auth import auth_status
                 authed = self._authed()
@@ -1432,8 +1441,12 @@ def serve(agent, cfg, scheduler: bool = True):
     except Exception as exc:  # noqa: BLE001
         print(f"⚠️  飞书 IM 桥启动跳过：{exc}")
     try:
+        from .mesh_ha import init_ha_schema, try_acquire_leader
         from .node_mesh import refresh_local_controller_node
         refresh_local_controller_node(agent.store, port)
+        pub = (cfg["server"].get("public_url") or f"http://127.0.0.1:{port}").rstrip("/")
+        init_ha_schema(agent.store, default_gateway_url=pub)
+        try_acquire_leader(agent.store, f"controller:{host}:{port}", priority=100, ttl_s=60)
     except Exception as exc:  # noqa: BLE001
         print(f"⚠️  本地节点画像采集跳过：{exc}")
     httpd = ThreadingHTTPServer((host, port), make_handler(agent, cfg))

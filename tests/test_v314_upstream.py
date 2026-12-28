@@ -65,7 +65,8 @@ class TestV314Upstream(unittest.TestCase):
                 self.assertTrue(all(b["enabled"] for b in store.list_bots()))
 
     def test_per_conversation_summarizing_set_and_version(self):
-        self.assertEqual(__version__, "3.14.0")
+        parts = tuple(int(x) for x in __version__.split(".")[:3])
+        self.assertGreaterEqual(parts, (3, 14, 0))
         with tempfile.TemporaryDirectory() as tmp:
             cfg = _cfg(tmp)
             with Store(cfg["data_dir"]) as store:

@@ -3235,9 +3235,12 @@ function openSettingsModal(tab='general'){
           if (res.ok){ alert('已恢复，页面即将刷新。'); location.reload(); }
         });
       } else if (t === 'nodes'){
-        const nr = await api('/api/nodes');
+        const [nr, har] = await Promise.all([api('/api/nodes'), api('/api/mesh/ha')]);
         if (stale()) return;
         const nodes = nr.nodes || [];
+        const gws = (har && har.gateways) || [];
+        const leader = (har && har.leader) || null;
+        const ijobs = (har && har.idle_jobs) || [];
         const ov = nr.overview || {};
         const dtasks = nr.tasks || [];
         const invites = (nr.invites || []).filter(iv => iv.status === 'pending');
@@ -3329,6 +3332,20 @@ function openSettingsModal(tab='general'){
                 ${active?`<button class="btn" data-tcancel="${esc(tk.task_id)}" style="padding:3px 7px;font-size:11px;color:var(--danger)">取消</button>`:''}
               </div>`;
             }).join('') : '<div class="hint">暂无分布式任务记录，点任意节点的「体检」或让林泽跨节点搜索即可看到真实记录。</div>'}
+          </div>
+          <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+              <div style="font-weight:600;font-size:13px">多 Gateway 高可用 · 主控租约 · 闲置算力</div>
+              <div style="display:flex;gap:6px">
+                <button class="btn" id="haProbeBtn" style="padding:3px 8px;font-size:11px">探测网关</button>
+                <button class="btn" id="haIdleTickBtn" style="padding:3px 8px;font-size:11px">调度闲置队列 (${ijobs.filter(j=>j.status==='queued').length})</button>
+              </div>
+            </div>
+            <div class="hint" style="margin-bottom:6px">当前主控租约：${leader ? `<b>${esc(leader.holder_id)}</b> · epoch #${leader.epoch} · ${leader.expired?'<span style="color:var(--danger)">已过期</span>':'有效至 '+esc(fmtTime(leader.lease_until))}` : '尚未建立租约'}</div>
+            ${gws.map(g => `<div class="mem-row" style="align-items:center;font-size:12px">
+              <div class="mc"><b>${g.healthy?'🟢':'🔴'} ${esc(g.name)}</b> <span class="bt-badge">${esc(g.role)}</span><div class="hint">${esc(g.url)}${g.latency_ms!=null?' · '+g.latency_ms+'ms':''}${!g.healthy&&g.last_error?' · '+esc(g.last_error):''}</div></div>
+              <button class="btn" data-gwdel="${g.id}" style="padding:3px 7px;font-size:11px;color:var(--danger)">删</button>
+            </div>`).join('')}
           </div>
         </div>`;
         const openAddNodeModal = () => {
@@ -3436,6 +3453,17 @@ function openSettingsModal(tab='general'){
               mroot.querySelector('#ndStep1').style.display = 'none';
               mroot.querySelector('#ndStep2').style.display = 'block';
               mroot.querySelector('#nmPromptOut').value = r.agent_prompt || '';
+              if (r.pair_uri){
+                let pbox = mroot.querySelector('#nmPairUriRow');
+                if (!pbox){
+                  pbox = document.createElement('div');
+                  pbox.id = 'nmPairUriRow';
+                  pbox.style.marginBottom = '10px';
+                  mroot.querySelector('#nmPromptOut').insertAdjacentElement('afterend', pbox);
+                }
+                pbox.innerHTML = `<div class="hint" style="margin-bottom:4px">安卓端深度链接（可复制到 App「设置 → 节点配对与保活」）：</div>
+                  <input class="input-box" readonly value="${esc(r.pair_uri)}" style="font-family:ui-monospace,Menlo,monospace;font-size:11px">`;
+              }
               mroot.querySelector('#nmCopyBtn').onclick = async () => {
                 const ok = await copyText(r.agent_prompt || '');
                 mroot.querySelector('#nmCopyMsg').textContent = ok ? '✅ 已复制，去目标设备粘贴给智能体即可' : '请手动全选复制上方文本框';
@@ -3506,6 +3534,13 @@ function openSettingsModal(tab='general'){
           if (!confirm('确认删除该节点？其执行中的任务会被立即撤销或标记为 uncertain。')) return;
           await api('/api/nodes/delete', { id: +b.dataset.ndel }); show('nodes');
         });
+        const haProbe = $('#haProbeBtn');
+        if (haProbe) haProbe.onclick = async () => { await api('/api/mesh/gateway/probe', {}); show('nodes'); };
+        const haTick = $('#haIdleTickBtn');
+        if (haTick) haTick.onclick = async () => { await api('/api/mesh/idle/tick', {}); show('nodes'); };
+        pane.querySelectorAll('[data-gwdel]').forEach(b => b.onclick = async () => {
+          await api('/api/mesh/gateway/delete', { id: +b.dataset.gwdel }); show('nodes');
+        });
       } else if (t === 'handover'){
         const hr = await api('/api/handover');
         if (stale()) return;
@@ -3550,6 +3585,8 @@ function openSettingsModal(tab='general'){
               </div>
               <div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0">
                 <button class="btn" data-hodig="${esc(h.agent_id)}" style="padding:3px 8px;font-size:11px">${dig.digested_at?'刷新交接清单':'生成交接清单'}</button>
+                <button class="btn" data-hodiff="${esc(h.agent_id)}" style="padding:3px 8px;font-size:11px">增量预览</button>
+                <button class="btn" data-hosync="${esc(h.agent_id)}" style="padding:3px 8px;font-size:11px">增量同步</button>
                 ${h.status!=='shadowing'?`<button class="btn" data-ho="${esc(h.agent_id)}" data-st="shadowing" style="padding:3px 8px;font-size:11px">进入潜伏期</button>`:''}
                 ${h.status!=='ready'&&h.status!=='taken_over'?`<button class="btn" data-ho="${esc(h.agent_id)}" data-st="ready" style="padding:3px 8px;font-size:11px">标记就绪</button>`:''}
                 ${h.status!=='taken_over'?`<button class="btn primary" data-ho="${esc(h.agent_id)}" data-st="taken_over" style="padding:3px 8px;font-size:11px">正式接管</button>`:''}
@@ -3591,6 +3628,24 @@ function openSettingsModal(tab='general'){
           const r = await api('/api/handover/digest', { agent_id: b.dataset.hodig });
           if (r.ok) show('handover');
           else $('#hoMsg').textContent = r.error || '生成失败';
+        });
+        pane.querySelectorAll('[data-hodiff]').forEach(b => b.onclick = async () => {
+          $('#hoMsg').textContent = '计算增量差异中…';
+          const r = await api('/api/handover/diff', { agent_id: b.dataset.hodiff });
+          if (r.ok){
+            const d = r.diff || {};
+            $('#hoMsg').textContent = `差异：新增 ${d.added||0} / 变更 ${d.modified||0} / 移除 ${d.removed||0} / 未变 ${d.unchanged||0}（JSONL ${(r.sessions||{}).jsonl_files||0} 个）`;
+          } else $('#hoMsg').textContent = r.error || '差异计算失败';
+        });
+        pane.querySelectorAll('[data-hosync]').forEach(b => b.onclick = async () => {
+          $('#hoMsg').textContent = '执行可撤销增量同步中…';
+          const r = await api('/api/handover/sync', { agent_id: b.dataset.hosync });
+          if (r.ok){
+            const s = r.summary || {};
+            const rb = confirm(`增量同步完成（快照 #${r.snapshot_id}：新增 ${s.added||0} / 变更 ${s.modified||0}）。点确定保留，点取消立即撤销回滚。`);
+            if (!rb){ await api('/api/handover/rollback', { snapshot_id: r.snapshot_id }); }
+            show('handover');
+          } else $('#hoMsg').textContent = r.error || '同步失败';
         });
         pane.querySelectorAll('[data-hoass]').forEach(b => b.onclick = async () => {
           const aid = b.dataset.hoass;

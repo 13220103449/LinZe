@@ -77,6 +77,24 @@ def handle_content_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int
             "required_cap": cap or "",
             **res,
         }
+    if path == "/api/mesh/ha":
+        from .mesh_ha import ha_status
+        return 200, ha_status(store)
+    if path == "/api/memories/search_hybrid":
+        from .memory_v2 import hybrid_recall
+        kw = (q.get("q") or [""])[0]
+        sc = (q.get("scope") or [""])[0]
+        inc = (q.get("include_history") or ["0"])[0] in ("1", "true", "yes")
+        return 200, hybrid_recall(store, kw, scope=sc, limit=_qint(q, "limit", 12), include_history=inc)
+    if path == "/api/memories/history":
+        from .memory_v2 import memory_history
+        ek = (q.get("entity_key") or [""])[0]
+        sc = (q.get("scope") or ["global"])[0]
+        return 200, {"ok": True, "entity_key": ek, "scope": sc, "history": memory_history(store, ek, sc, _qint(q, "limit", 30))}
+    if path == "/api/memories/profile":
+        from .memory_v2 import peer_profile_summary
+        sc = (q.get("scope") or ["global"])[0]
+        return 200, peer_profile_summary(store, sc, _qint(q, "limit", 12))
     if path == "/api/evolve":
         from .evolve import growth_report, list_drafts, list_lessons
         return 200, {
@@ -252,6 +270,50 @@ def handle_content_post(path: str, body: dict, cfg: dict, store, agent) -> tuple
         if not isinstance(subs, list) or not subs:
             return 400, {"ok": False, "error": "subtasks 不能为空"}
         return 200, dispatch_parallel_tasks(store, subs[:8], timeout_s=float(body.get("timeout_s") or 35.0))
+    if path == "/api/mesh/gateway/add":
+        from .mesh_ha import add_gateway
+        res = add_gateway(
+            store, str(body.get("name") or ""), str(body.get("url") or ""),
+            region=str(body.get("region") or "auto"), role=str(body.get("role") or "relay"),
+            priority=int(body.get("priority") or 10),
+        )
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/mesh/gateway/delete":
+        from .mesh_ha import delete_gateway, list_gateways
+        delete_gateway(store, int(body["id"]))
+        return 200, {"ok": True, "gateways": list_gateways(store)}
+    if path == "/api/mesh/gateway/probe":
+        from .mesh_ha import probe_gateways
+        return 200, {"ok": True, "gateways": probe_gateways(store)}
+    if path == "/api/mesh/idle/enqueue":
+        from .mesh_ha import enqueue_idle_job, list_idle_jobs
+        raw_caps = body.get("required_caps")
+        caps = [c.strip() for c in raw_caps.split(",") if c.strip()] if isinstance(raw_caps, str) else (raw_caps if isinstance(raw_caps, list) else [])
+        res = enqueue_idle_job(
+            store, str(body.get("action") or "health_check"),
+            body.get("payload") if isinstance(body.get("payload"), dict) else {},
+            required_caps=caps,
+            max_cpu_pct=float(body.get("max_cpu_pct") or 35.0),
+            min_mem_mb=int(body.get("min_mem_mb") or 512),
+            require_charging=bool(body.get("require_charging", True)),
+        )
+        return 200, {**res, "idle_jobs": list_idle_jobs(store, 20)}
+    if path == "/api/mesh/idle/tick":
+        from .mesh_ha import list_idle_jobs, run_idle_tick
+        res = run_idle_tick(store, max_jobs=int(body.get("max_jobs") or 3))
+        return 200, {**res, "idle_jobs": list_idle_jobs(store, 20)}
+    if path == "/api/memories/upsert_fact":
+        from .memory_v2 import upsert_temporal_fact
+        res = upsert_temporal_fact(
+            store, str(body.get("entity_key") or ""), str(body.get("content") or ""),
+            category=str(body.get("category") or "fact"),
+            scope=str(body.get("scope") or "global"),
+            importance=int(body.get("importance") or 4),
+            confidence=float(body.get("confidence") if body.get("confidence") is not None else 0.9),
+            source=str(body.get("source") or "user"),
+            source_ref=str(body.get("source_ref") or ""),
+        )
+        return (200 if res.get("ok") else 400), res
     if path == "/api/nodes/probe":
         from .nodes import list_nodes, pick_best_node, probe_all_nodes, probe_node
         if body.get("id"):
