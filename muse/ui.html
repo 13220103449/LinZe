@@ -1444,6 +1444,9 @@ function bindLightbox(root){
 function renderMessage(m){
   if (m.id <= lastId) return;
   lastId = m.id;
+  // Internal system/approval execution events stay in DB for LLM context & audit log only;
+  // never render raw event dumps into the user's chat stream or leave orphan time separators.
+  if (m.role === 'event') return;
   const stream = $('#stream');
   const t = new Date(m.created_at);
   if (!lastTime || t - lastTime > 5 * 60 * 1000){
@@ -1451,10 +1454,6 @@ function renderMessage(m){
     stream.appendChild(sep);
   }
   lastTime = t;
-  if (m.role === 'event'){
-    const ev = document.createElement('div'); ev.className = 'event-chip'; ev.textContent = m.content;
-    stream.appendChild(ev); return;
-  }
   if (m.role === 'hook_notice'){
     const hn = document.createElement('div');
     hn.style.cssText = 'margin:8px auto;max-width:86%;padding:8px 12px;border-radius:10px;border:1px solid rgba(217,119,6,.35);background:rgba(245,158,11,.1);color:var(--text);font-size:12.5px;white-space:pre-wrap;word-break:break-word;';

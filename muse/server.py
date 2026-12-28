@@ -23,8 +23,10 @@ def _activity_items(store, limit: int = 40) -> list[dict]:
     for r in rows:
         meta = json.loads(r.get("meta") or "{}")
         if r["role"] == "event":
+            txt = str(r.get("content") or "")
+            summary = "已处理后台授权记录" if "批准了授权请求" in txt or "拒绝了授权请求" in txt else txt[:120]
             items.append({"id": f"e{r['id']}", "kind": "event", "title": "系统记录",
-                          "summary": r["content"][:160], "created_at": r["created_at"]})
+                          "summary": summary, "created_at": r["created_at"]})
         elif r["role"] == "assistant":
             if r.get("proactive"):
                 kind = meta.get("kind", "companion")
@@ -230,12 +232,17 @@ def make_handler(agent, cfg):
             except UnicodeDecodeError as e:
                 raise json.JSONDecodeError("invalid utf-8", "", 0) from e
 
-        def _state(self, after: int = 0, cid: int | None = None) -> dict:
+        def _state(self, after: int = 0, cid: int | None = None, *, include_events: bool = False) -> dict:
             from . import __version__ as APP_VERSION
             from .approval import _classify_tool_call, humanize_approval
             from .clarify import list_pending_clarifications
             from .display_sanitize import sanitize_message_for_display
             raw_msgs = store.messages_after(after, cid) if after else store.recent_messages(120, conversation_id=cid)
+            visible_msgs = [
+                sanitize_message_for_display(m)
+                for m in raw_msgs
+                if include_events or m.get("role") != "event"
+            ]
             pending_items = []
             for p in store.list_pending():
                 item = dict(p)
@@ -244,7 +251,7 @@ def make_handler(agent, cfg):
                 pending_items.append(item)
             return {
                 "version": APP_VERSION,
-                "messages": [sanitize_message_for_display(m) for m in raw_msgs],
+                "messages": visible_msgs,
                 "pending": pending_items,
                 "clarifications": list_pending_clarifications(store, cid),
                 "bots": store.list_bots(),
@@ -374,7 +381,8 @@ def make_handler(agent, cfg):
                 return self._send(401, {"error": "需要访问令牌"})
             if path == "/api/state":
                 cid = self._qint(q, "cid", 1)
-                st = self._state(cid=cid)
+                inc_ev = (q.get("include_events") or [""])[0] in ("1", "true", "yes")
+                st = self._state(cid=cid, include_events=inc_ev)
                 profile = store.get_setting("profile", {}) or {}
                 st.update({"bot_name": profile.get("bot_name") or cfg["bot_name"],
                            "user_call": profile.get("user_call") or cfg["user_call"],

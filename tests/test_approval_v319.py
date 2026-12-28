@@ -61,7 +61,7 @@ class TestApprovalV319(unittest.TestCase):
         clear_active_grant()
 
     def test_version_and_default_mode(self):
-        self.assertEqual(__version__, "3.19.0")
+        self.assertEqual(__version__, "3.19.1")
         td, _, store, _ = self._env()
         try:
             self.assertEqual(DEFAULT_MODE, "autonomous")
@@ -324,6 +324,51 @@ class TestApprovalV319(unittest.TestCase):
             c4, grev = handle_ops_post("/api/approval/grant/revoke", {"task_id": g["task_id"]}, cfg, store, None)
             self.assertEqual(c4, 200)
             self.assertTrue(grev["ok"])
+        finally:
+            td.cleanup()
+
+    def test_event_messages_hidden_from_chat_api_and_ui(self):
+        """Internal role='event' dumps (#56 curl/D365 output) stay for LLM context, NEVER chat UI."""
+        import urllib.request
+        from muse.agent import Agent
+        from muse.server import serve_in_thread
+
+        td, cfg, store, tb = self._env("autonomous")
+        try:
+            cfg = {**cfg, "server": {"host": "127.0.0.1", "port": 0, "access_token": ""},
+                   "bot_name": "林泽", "user_call": "哥",
+                   "llm": {"provider": "openai", "base_url": "", "api_key": "", "model": ""}}
+            store.add_message("user", "看看标签页")
+            store.add_message("event", '哥在界面上批准了授权请求 #56（执行命令: curl -s http://127.0.0.1:18800/json）')
+            store.add_message("assistant", "已经帮你看完了。")
+
+            agent = Agent(cfg, store, llm=None, toolbox=tb)
+            # LLM history still retains the internal event for follow-up reasoning
+            hist = agent.history_messages(1)
+            self.assertTrue(any("#56" in str(m.get("content") or "") for m in hist))
+
+            httpd = serve_in_thread(agent, cfg, scheduler=False)
+            port = httpd.server_address[1]
+            try:
+                base = f"http://127.0.0.1:{port}"
+                st = json.loads(urllib.request.urlopen(f"{base}/api/state?cid=1", timeout=5).read().decode("utf-8"))
+                self.assertEqual([m["role"] for m in st["messages"]], ["user", "assistant"])
+                self.assertFalse(any("#56" in str(m.get("content") or "") for m in st["messages"]))
+
+                pl = json.loads(urllib.request.urlopen(f"{base}/api/poll?after=0&cid=1", timeout=5).read().decode("utf-8"))
+                self.assertEqual([m["role"] for m in pl["messages"]], ["user", "assistant"])
+
+                ov = json.loads(urllib.request.urlopen(f"{base}/api/overview", timeout=5).read().decode("utf-8"))
+                self.assertFalse(any("18800/json" in str(a.get("summary") or "") for a in ov.get("activity") or []))
+
+                st_dbg = json.loads(urllib.request.urlopen(f"{base}/api/state?cid=1&include_events=1", timeout=5).read().decode("utf-8"))
+                self.assertIn("event", [m["role"] for m in st_dbg["messages"]])
+
+                html_txt = urllib.request.urlopen(f"{base}/", timeout=5).read().decode("utf-8")
+                self.assertIn("if (m.role === 'event') return;", html_txt)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
         finally:
             td.cleanup()
 
