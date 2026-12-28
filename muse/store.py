@@ -297,6 +297,52 @@ class Store:
                 (after_id, int(conversation_id)))]
         return [self._msg(r) for r in self._all("SELECT * FROM messages WHERE id > ? ORDER BY id", (after_id,))]
 
+    def recent_messages_since(self, since_iso: str, limit: int = 200,
+                              conversation_id: int | None = None) -> list[dict]:
+        if conversation_id is not None:
+            rows = self._all(
+                "SELECT * FROM messages WHERE created_at >= ? AND conversation_id=? ORDER BY id DESC LIMIT ?",
+                (since_iso, int(conversation_id), int(limit)))
+        else:
+            rows = self._all(
+                "SELECT * FROM messages WHERE created_at >= ? ORDER BY id DESC LIMIT ?",
+                (since_iso, int(limit)))
+        return [self._msg(r) for r in reversed(rows)]
+
+    def messages_before(self, before_id: int, limit: int = 60, conversation_id: int | None = None,
+                        *, include_events: bool = False) -> list[dict]:
+        ev_sql = "" if include_events else " AND role != 'event'"
+        if conversation_id is not None:
+            rows = self._all(
+                f"SELECT * FROM messages WHERE id < ? AND conversation_id=?{ev_sql} ORDER BY id DESC LIMIT ?",
+                (int(before_id), int(conversation_id), int(limit)))
+        else:
+            rows = self._all(
+                f"SELECT * FROM messages WHERE id < ?{ev_sql} ORDER BY id DESC LIMIT ?",
+                (int(before_id), int(limit)))
+        return [self._msg(r) for r in reversed(rows)]
+
+    def count_messages_before_iso(self, since_iso: str, conversation_id: int | None = None,
+                                  *, include_events: bool = False) -> int:
+        ev_sql = "" if include_events else " AND role != 'event'"
+        if conversation_id is not None:
+            r = self._one(
+                f"SELECT COUNT(*) AS n FROM messages WHERE created_at < ? AND conversation_id=?{ev_sql}",
+                (since_iso, int(conversation_id)))
+        else:
+            r = self._one(
+                f"SELECT COUNT(*) AS n FROM messages WHERE created_at < ?{ev_sql}",
+                (since_iso,))
+        return int((r or {}).get("n") or 0)
+
+    def max_message_id(self, conversation_id: int | None = None) -> int:
+        if conversation_id is not None:
+            r = self._one("SELECT COALESCE(MAX(id), 0) AS m FROM messages WHERE conversation_id=?",
+                          (int(conversation_id),))
+        else:
+            r = self._one("SELECT COALESCE(MAX(id), 0) AS m FROM messages")
+        return int((r or {}).get("m") or 0)
+
     def messages_between(self, after_id: int, upto_id: int, conversation_id: int | None = None) -> list[dict]:
         if conversation_id is not None:
             return [self._msg(r) for r in self._all(

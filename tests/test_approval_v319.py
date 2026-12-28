@@ -61,7 +61,7 @@ class TestApprovalV319(unittest.TestCase):
         clear_active_grant()
 
     def test_version_and_default_mode(self):
-        self.assertEqual(__version__, "3.19.1")
+        self.assertEqual(__version__, "3.19.2")
         td, _, store, _ = self._env()
         try:
             self.assertEqual(DEFAULT_MODE, "autonomous")
@@ -366,6 +366,58 @@ class TestApprovalV319(unittest.TestCase):
 
                 html_txt = urllib.request.urlopen(f"{base}/", timeout=5).read().decode("utf-8")
                 self.assertIn("if (m.role === 'event') return;", html_txt)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+        finally:
+            td.cleanup()
+
+    def test_daily_chat_rollover_and_instant_scroll(self):
+        """Chat screen shows only today's messages by default, keeping earlier history loadable."""
+        import urllib.request
+        from datetime import datetime, timedelta
+        from muse.agent import Agent
+        from muse.server import serve_in_thread
+
+        td, cfg, store, tb = self._env("autonomous")
+        try:
+            cfg = {**cfg, "server": {"host": "127.0.0.1", "port": 0, "access_token": ""},
+                   "bot_name": "林泽", "user_call": "哥",
+                   "llm": {"provider": "openai", "base_url": "", "api_key": "", "model": ""}}
+            yday = (datetime.now() - timedelta(days=1)).replace(microsecond=0).isoformat()
+            id_y1 = store.add_message("user", "昨天的消息1")
+            id_y2 = store.add_message("event", "昨天的系统记录")
+            id_y3 = store.add_message("assistant", "昨天的回复1")
+            for mid in (id_y1, id_y2, id_y3):
+                store._exec("UPDATE messages SET created_at=? WHERE id=?", (yday, mid))
+            id_t1 = store.add_message("user", "今天的新消息")
+
+            agent = Agent(cfg, store, llm=None, toolbox=tb)
+            # LLM history still sees yesterday's messages
+            hist = agent.history_messages(1)
+            self.assertTrue(any("昨天的消息1" in str(m.get("content") or "") for m in hist))
+
+            httpd = serve_in_thread(agent, cfg, scheduler=False)
+            port = httpd.server_address[1]
+            try:
+                base = f"http://127.0.0.1:{port}"
+                st = json.loads(urllib.request.urlopen(f"{base}/api/state?cid=1", timeout=5).read().decode("utf-8"))
+                self.assertEqual([m["content"] for m in st["messages"]], ["今天的新消息"])
+                self.assertTrue(st["has_earlier"])
+                self.assertEqual(st["earlier_count"], 2)
+                self.assertEqual(st["latest_id"], id_t1)
+
+                ear = json.loads(urllib.request.urlopen(f"{base}/api/messages/earlier?cid=1&before_id={id_t1}&limit=10", timeout=5).read().decode("utf-8"))
+                self.assertTrue(ear["ok"])
+                self.assertEqual([m["content"] for m in ear["messages"]], ["昨天的消息1", "昨天的回复1"])
+                self.assertFalse(ear["has_more"])
+
+                st_all = json.loads(urllib.request.urlopen(f"{base}/api/state?cid=1&history=all", timeout=5).read().decode("utf-8"))
+                self.assertEqual(len(st_all["messages"]), 3)
+
+                html_txt = urllib.request.urlopen(f"{base}/", timeout=5).read().decode("utf-8")
+                self.assertNotIn("scroll-behavior:smooth", html_txt)
+                self.assertIn("renderEarlierPill", html_txt)
             finally:
                 httpd.shutdown()
                 httpd.server_close()

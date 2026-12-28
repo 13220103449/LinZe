@@ -232,17 +232,32 @@ def make_handler(agent, cfg):
             except UnicodeDecodeError as e:
                 raise json.JSONDecodeError("invalid utf-8", "", 0) from e
 
-        def _state(self, after: int = 0, cid: int | None = None, *, include_events: bool = False) -> dict:
+        def _state(self, after: int = 0, cid: int | None = None, *,
+                   include_events: bool = False, today_only: bool = True) -> dict:
+            from datetime import datetime as _dt
             from . import __version__ as APP_VERSION
             from .approval import _classify_tool_call, humanize_approval
             from .clarify import list_pending_clarifications
             from .display_sanitize import sanitize_message_for_display
-            raw_msgs = store.messages_after(after, cid) if after else store.recent_messages(120, conversation_id=cid)
+            now_dt = _dt.now()
+            today_date = now_dt.strftime("%Y-%m-%d")
+            today_start = now_dt.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
+            if after:
+                raw_msgs = store.messages_after(after, cid)
+            elif today_only:
+                raw_msgs = store.recent_messages_since(today_start, 200, conversation_id=cid)
+            else:
+                raw_msgs = store.recent_messages(120, conversation_id=cid)
             visible_msgs = [
                 sanitize_message_for_display(m)
                 for m in raw_msgs
                 if include_events or m.get("role") != "event"
             ]
+            earlier_count = (
+                store.count_messages_before_iso(today_start, conversation_id=cid, include_events=include_events)
+                if (not after and today_only) else 0
+            )
+            latest_id = store.max_message_id(conversation_id=cid)
             pending_items = []
             for p in store.list_pending():
                 item = dict(p)
@@ -251,6 +266,10 @@ def make_handler(agent, cfg):
                 pending_items.append(item)
             return {
                 "version": APP_VERSION,
+                "today_date": today_date,
+                "has_earlier": earlier_count > 0,
+                "earlier_count": earlier_count,
+                "latest_id": latest_id,
                 "messages": visible_msgs,
                 "pending": pending_items,
                 "clarifications": list_pending_clarifications(store, cid),
@@ -382,7 +401,8 @@ def make_handler(agent, cfg):
             if path == "/api/state":
                 cid = self._qint(q, "cid", 1)
                 inc_ev = (q.get("include_events") or [""])[0] in ("1", "true", "yes")
-                st = self._state(cid=cid, include_events=inc_ev)
+                want_all = (q.get("history") or [""])[0] == "all" or (q.get("include_history") or [""])[0] in ("1", "true", "yes")
+                st = self._state(cid=cid, include_events=inc_ev, today_only=(not want_all))
                 profile = store.get_setting("profile", {}) or {}
                 st.update({"bot_name": profile.get("bot_name") or cfg["bot_name"],
                            "user_call": profile.get("user_call") or cfg["user_call"],
@@ -396,6 +416,20 @@ def make_handler(agent, cfg):
                            "allow_shell": bool(cfg.get("allow_shell")),
                            "workspace": str(agent.tools.workspace)})
                 return self._send(200, st)
+            if path == "/api/messages/earlier":
+                from .display_sanitize import sanitize_message_for_display
+                cid = self._qint(q, "cid", 1)
+                before_id = self._qint(q, "before_id", 0)
+                limit = max(1, min(200, self._qint(q, "limit", 60)))
+                inc_ev = (q.get("include_events") or [""])[0] in ("1", "true", "yes")
+                if before_id <= 0:
+                    before_id = store.max_message_id(conversation_id=cid) + 1
+                rows = store.messages_before(before_id, limit + 1, conversation_id=cid, include_events=inc_ev)
+                has_more = len(rows) > limit
+                page = rows[-limit:] if has_more else rows
+                vis = [sanitize_message_for_display(m) for m in page]
+                earliest = int(vis[0]["id"]) if vis else before_id
+                return self._send(200, {"ok": True, "messages": vis, "has_more": has_more, "earliest_id": earliest})
             if path == "/api/overview":
                 return self._send(200, {
                     "reminders": store.list_reminders(),
@@ -589,6 +623,8 @@ def make_handler(agent, cfg):
                             last_sig = sig
                             if st["messages"]:
                                 after = max(after, max(m["id"] for m in st["messages"]))
+                            elif st.get("latest_id"):
+                                after = max(after, int(st["latest_id"]))
                             payload = json.dumps(st, ensure_ascii=False)
                             self.wfile.write(f"event: update\ndata: {payload}\n\n".encode("utf-8"))
                             self.wfile.flush()
