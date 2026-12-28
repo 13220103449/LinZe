@@ -933,44 +933,56 @@ class Agent:
                     from .approval import grant_always_allow
                     gr = grant_always_allow(self.store, p["tool"], p["args"], p.get("summary", ""))
                     aa_note = f"（已加入始终允许：{gr['key']}）" if gr.get("ok") else f"（未加入始终允许：{gr.get('error','')}）"
-                out = self.tools.execute(p["tool"], p["args"], approved=True)
+                out = self.tools.execute(p["tool"], p["args"], approved=True,
+                                         conversation_id=int(p.get("conversation_id") or 1))
                 status = "approved" if out["ok"] else "failed"
-                self.store.resolve_pending(pid, status, out["result"][:4000])
-                event = f"哥在界面上批准了授权请求 #{pid}（{p['summary']}）{aa_note}。执行结果：{redact_secrets(out['result'])[:3000]}"
+                exec_st = "done" if out["ok"] else "failed"
+                self.store.resolve_pending(
+                    pid, status, out["result"][:4000],
+                    decision="approved", exec_status=exec_st,
+                    exit_code=out.get("exit_code"), error_type=str(out.get("error_type") or ""),
+                )
+                event = f"哥在界面上批准了授权请求 #{pid}（{p['summary']}）{aa_note}。执行状态：{exec_st}。执行结果：{redact_secrets(out['result'])[:3000]}"
                 new_task_status = "done" if out["ok"] else "failed"
                 new_task_result = redact_secrets(out["result"])[:4000]
             else:
-                self.store.resolve_pending(pid, "rejected")
+                self.store.resolve_pending(
+                    pid, "rejected", decision="rejected", exec_status="cancelled",
+                )
                 event = f"哥拒绝了授权请求 #{pid}（{p['summary']}），操作没有执行。"
                 new_task_status = "cancelled"
                 new_task_result = f"用户已拒绝授权请求 #{pid}（{p['summary']}）。"
-            # Sync any background jobs / bot_tasks stuck in awaiting_approval for this pending_id
+            # LZ-02: exact integer-ID sync via pending_links + non-digit boundary fallback (#1 NEVER hits #10!)
             try:
-                marker = f"#{pid}"
-                now_ts = datetime.now().replace(microsecond=0).isoformat()
-                for tbl in ("jobs", "bot_tasks"):
-                    rows = self.store._all(f"SELECT id, result FROM {tbl} WHERE status='awaiting_approval'")
-                    for rw in rows:
-                        res_txt = str(rw.get("result") or "")
-                        if marker in res_txt:
-                            self.store._exec(
-                                f"UPDATE {tbl} SET status=?, result=?, updated_at=? WHERE id=?"
-                                if tbl == "jobs" else
-                                f"UPDATE {tbl} SET status=?, result=?, finished_at=? WHERE id=?",
-                                (new_task_status, new_task_result, now_ts, int(rw["id"])),
-                            )
-            except Exception:  # noqa: BLE001
-                pass
-            self.store.add_message("event", event)
-            messages = [{"role": "system", "content": self.build_system()}] + self.history_messages()
-            messages[-1]["content"] += "\n请简短告诉哥结果（或接受他的拒绝），需要的话继续完成剩下的任务。"
+                self.store.sync_pending_targets(pid, new_task_status, new_task_result)
+            except Exception as exc:  # noqa: BLE001
+                import sys as _sys
+                print(f"[approval] sync_pending_targets(#{pid}) failed: {exc}", file=_sys.stderr)
+            self.store.add_message("event", event, conversation_id=int(p.get("conversation_id") or 1))
+            cid = int(p.get("conversation_id") or 1)
+            messages = [{"role": "system", "content": self.build_system()}] + self.history_messages(cid)
+            messages[-1]["content"] += "\n请简短告诉哥真实执行结果（失败必须如实说失败，绝不能谎称搞定了），需要的话继续完成剩下的任务。"
             try:
-                reply, used = self._run(messages, "")
+                reply, used = self._run(messages, "", conversation_id=cid)
             except LLMError as e:
-                return {"ok": True, "error": str(e), "always_allow_note": aa_note}
-            reply = reply or ("搞定了。" if approve else "行，那就不弄了。")
-            mid = self.store.add_message("assistant", reply, meta={"tools": used} if used else {})
-            return {"ok": True, "reply": reply, "message_id": mid, "always_allow_note": aa_note}
+                return {"ok": True, "exec_ok": bool(approve and out["ok"]), "error": str(e), "always_allow_note": aa_note}
+            if not reply:
+                if not approve:
+                    reply = "行，那就不弄了。"
+                elif not out["ok"]:
+                    reply = f"已批准请求 #{pid}，但执行失败（{out.get('error_type') or 'failed'}）：{redact_secrets(out['result'])[:300]}"
+                else:
+                    reply = "已执行完成。"
+            mid = self.store.add_message("assistant", reply, meta={"tools": used} if used else {}, conversation_id=cid)
+            return {
+                "ok": True,
+                "exec_ok": bool(approve and out["ok"]),
+                "exec_status": "cancelled" if not approve else ("done" if out["ok"] else "failed"),
+                "error_type": "" if (not approve or out["ok"]) else str(out.get("error_type") or ""),
+                "reply": reply,
+                "message_id": mid,
+                "always_allow_note": aa_note,
+            }
 
     def continue_after_clarify(self, clar_id: int, answers: dict | None = None,
                                cancelled: bool = False) -> dict:

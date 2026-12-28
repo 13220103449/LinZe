@@ -717,18 +717,61 @@ def approval_audit_summary(store) -> dict[str, Any]:
     }
 
 
-def backup_before_overwrite(workspace: Path, target: Path) -> str | None:
+def backup_before_overwrite_strict(workspace: Path, target: Path) -> dict[str, Any]:
+    """Create a collision-proof, SHA-256-verified backup before overwriting (LZ-03).
+
+    Preserves relative subdirectory path, nanosecond timestamp, and content hash in filename
+    (ending with `_{target.name}` for glob compatibility), and writes a manifest record.
+    Never silently swallows errors.
+    """
+    import time as _time
     try:
         if not target.is_file():
-            return None
-        bdir = workspace / ".auto_backups"
+            return {"ok": True, "backup": None, "sha256": "", "error": ""}
+        raw = target.read_bytes()
+        sha = hashlib.sha256(raw).hexdigest()
+        ws_res = workspace.resolve()
+        try:
+            rel = target.resolve().relative_to(ws_res)
+            rel_dir = rel.parent
+            rel_str = str(rel)
+        except ValueError:
+            rel_dir = Path("_external")
+            rel_str = target.name
+        bdir = ws_res / ".auto_backups" / rel_dir
         bdir.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        dest = bdir / f"{stamp}_{target.name}"
-        shutil.copy2(target, dest)
-        return str(dest.relative_to(workspace))
-    except Exception:
-        return None
+        ns = _time.time_ns()
+        dest = bdir / f"{stamp}_{ns}_{sha[:8]}_{target.name}"
+        if dest.exists():
+            dest = bdir / f"{stamp}_{ns}_{sha[:12]}_{target.name}"
+        tmp_dest = bdir / f".tmp_{ns}_{target.name}"
+        with tmp_dest.open("wb") as fh:
+            fh.write(raw)
+            fh.flush()
+            import os as _os
+            _os.fsync(fh.fileno())
+        import os as _os
+        _os.replace(tmp_dest, dest)
+        bak_rel = str(dest.relative_to(ws_res))
+        manifest = ws_res / ".auto_backups" / "manifest.jsonl"
+        entry = {
+            "rel_path": rel_str,
+            "backup_rel": bak_rel,
+            "sha256": sha,
+            "size": len(raw),
+            "created_at": datetime.now().isoformat(),
+        }
+        with manifest.open("a", encoding="utf-8") as mf:
+            mf.write(json.dumps(entry, ensure_ascii=False) + "\n") if "json" in globals() else mf.write(__import__("json").dumps(entry, ensure_ascii=False) + "\n")
+        return {"ok": True, "backup": bak_rel, "sha256": sha, "error": ""}
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "backup": None, "sha256": "", "error": f"{type(exc).__name__}: {exc}"}
+
+
+def backup_before_overwrite(workspace: Path, target: Path) -> str | None:
+    res = backup_before_overwrite_strict(workspace, target)
+    return res["backup"] if res.get("ok") else None
 
 
 def is_hard_red_line(tool_name: str, args: dict) -> tuple[bool, str]:

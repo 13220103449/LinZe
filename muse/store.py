@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS pending_actions (
     created_at TEXT NOT NULL,
     resolved_at TEXT
 );
+CREATE TABLE IF NOT EXISTS pending_links (
+    pending_id INTEGER NOT NULL,
+    target_table TEXT NOT NULL,
+    target_id INTEGER NOT NULL,
+    UNIQUE(pending_id, target_table, target_id)
+);
 CREATE TABLE IF NOT EXISTS reminders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     due_at TEXT NOT NULL,            -- local ISO 'YYYY-MM-DDTHH:MM'
@@ -197,6 +203,19 @@ class Store:
             ccols = {r["name"] for r in self._all("PRAGMA table_info(conversations)")}
             if "mode" not in ccols:
                 self.db.execute("ALTER TABLE conversations ADD COLUMN mode TEXT DEFAULT 'normal'")
+            pcols = {r["name"] for r in self._all("PRAGMA table_info(pending_actions)")}
+            for col, ddl in (
+                ("conversation_id", "INTEGER DEFAULT 1"),
+                ("task_id", "TEXT DEFAULT ''"),
+                ("job_id", "INTEGER"),
+                ("bot_task_id", "INTEGER"),
+                ("decision", "TEXT DEFAULT ''"),
+                ("exec_status", "TEXT DEFAULT ''"),
+                ("exit_code", "INTEGER"),
+                ("error_type", "TEXT DEFAULT ''"),
+            ):
+                if col not in pcols:
+                    self.db.execute(f"ALTER TABLE pending_actions ADD COLUMN {col} {ddl}")
             # Performance indexes (prevents full-table scans on long chat/usage histories)
             self.db.executescript("""
                 CREATE INDEX IF NOT EXISTS idx_messages_conv_id ON messages(conversation_id, id);
@@ -460,17 +479,106 @@ class Store:
                    (key, json.dumps(value, ensure_ascii=False)))
 
     # ---------------------------------------------------------------- pending
-    def add_pending(self, tool: str, args: dict, summary: str) -> int:
+    def add_pending(self, tool: str, args: dict, summary: str, *,
+                    conversation_id: int = 1, task_id: str = "",
+                    job_id: int | None = None, bot_task_id: int | None = None) -> int:
         args_json = json.dumps(args, ensure_ascii=False)
-        existing = self._one(
-            "SELECT id FROM pending_actions WHERE status='pending' AND tool=? AND args=? ORDER BY id DESC LIMIT 1",
-            (tool, args_json),
+        cid = int(conversation_id or 1)
+        tid = str(task_id or "")
+        with self._lock:
+            existing = self._one(
+                "SELECT id FROM pending_actions "
+                "WHERE status='pending' AND COALESCE(conversation_id,1)=? AND COALESCE(task_id,'')=? "
+                "AND COALESCE(job_id,-1)=? AND COALESCE(bot_task_id,-1)=? AND tool=? AND args=? "
+                "ORDER BY id DESC LIMIT 1",
+                (cid, tid, int(job_id) if job_id is not None else -1,
+                 int(bot_task_id) if bot_task_id is not None else -1, tool, args_json),
+            )
+            if existing:
+                return int(existing["id"])
+            cur = self._exec(
+                "INSERT INTO pending_actions(tool, args, summary, created_at, conversation_id, task_id, job_id, bot_task_id) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (tool, args_json, summary, now_iso(), cid, tid,
+                 int(job_id) if job_id is not None else None,
+                 int(bot_task_id) if bot_task_id is not None else None),
+            )
+            pid = int(cur.lastrowid)
+            if job_id is not None:
+                self.link_pending(pid, "jobs", int(job_id))
+            if bot_task_id is not None:
+                self.link_pending(pid, "bot_tasks", int(bot_task_id))
+            return pid
+
+    def link_pending(self, pending_id: int, target_table: str, target_id: int) -> None:
+        if target_table not in ("jobs", "bot_tasks"):
+            raise ValueError(f"Unsupported link target table: {target_table}")
+        self._exec(
+            "INSERT OR IGNORE INTO pending_links(pending_id, target_table, target_id) VALUES (?,?,?)",
+            (int(pending_id), target_table, int(target_id)),
         )
-        if existing:
-            return int(existing["id"])
-        cur = self._exec("INSERT INTO pending_actions(tool, args, summary, created_at) VALUES (?,?,?,?)",
-                         (tool, args_json, summary, now_iso()))
-        return cur.lastrowid
+
+    def sync_pending_targets(self, pending_id: int, new_status: str, new_result: str) -> int:
+        """Exact integer-ID synchronization of waiting jobs/bot_tasks for `pending_id` (LZ-02)."""
+        pid = int(pending_id)
+        now_ts = now_iso()
+        updated = 0
+        exact_pat = re.compile(rf"(?<!\d)#{pid}(?!\d)")
+        with self._lock:
+            linked = self._all(
+                "SELECT target_table, target_id FROM pending_links WHERE pending_id=?", (pid,)
+            )
+            handled: set[tuple[str, int]] = set()
+            for lk in linked:
+                tbl, tid = lk["target_table"], int(lk["target_id"])
+                if tbl not in ("jobs", "bot_tasks"):
+                    continue
+                col_ts = "updated_at" if tbl == "jobs" else "finished_at"
+                cur = self.db.execute(
+                    f"UPDATE {tbl} SET status=?, result=?, {col_ts}=? WHERE id=? AND status='awaiting_approval'",
+                    (new_status, new_result, now_ts, tid),
+                )
+                updated += cur.rowcount
+                handled.add((tbl, tid))
+            # Direct column match on pending_actions itself (back-reference)
+            prow = self._one("SELECT job_id, bot_task_id FROM pending_actions WHERE id=?", (pid,))
+            if prow:
+                for col, tbl in (("job_id", "jobs"), ("bot_task_id", "bot_tasks")):
+                    tid_v = prow.get(col)
+                    if tid_v is not None and (tbl, int(tid_v)) not in handled:
+                        col_ts = "updated_at" if tbl == "jobs" else "finished_at"
+                        cur = self.db.execute(
+                            f"UPDATE {tbl} SET status=?, result=?, {col_ts}=? WHERE id=? AND status='awaiting_approval'",
+                            (new_status, new_result, now_ts, int(tid_v)),
+                        )
+                        updated += cur.rowcount
+                        handled.add((tbl, int(tid_v)))
+            # Legacy unlinked fallback using strict non-digit boundary so `#1` NEVER hits `#10`/`#100`
+            existing_tbls = {
+                r["name"] for r in self._all("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            for tbl in ("jobs", "bot_tasks"):
+                if tbl not in existing_tbls:
+                    continue
+                col_ts = "updated_at" if tbl == "jobs" else "finished_at"
+                for rw in self._all(f"SELECT id, result FROM {tbl} WHERE status='awaiting_approval'"):
+                    tid = int(rw["id"])
+                    if (tbl, tid) in handled:
+                        continue
+                    has_any_link = self._one(
+                        "SELECT 1 FROM pending_links WHERE target_table=? AND target_id=? LIMIT 1",
+                        (tbl, tid),
+                    )
+                    if has_any_link:
+                        continue
+                    if exact_pat.search(str(rw.get("result") or "")):
+                        cur = self.db.execute(
+                            f"UPDATE {tbl} SET status=?, result=?, {col_ts}=? WHERE id=?",
+                            (new_status, new_result, now_ts, tid),
+                        )
+                        updated += cur.rowcount
+            self.db.commit()
+        return updated
 
     def get_pending(self, pid: int) -> dict | None:
         r = self._one("SELECT * FROM pending_actions WHERE id=?", (pid,))
@@ -490,17 +598,30 @@ class Store:
         return cur.rowcount
 
     def dismiss_all_pending(self, status: str = "rejected", note: str = "用户一键全部忽略") -> int:
-        """Bulk-dismiss all currently pending approval requests."""
-        cur = self._exec(
-            "UPDATE pending_actions SET status=?, result=?, resolved_at=? WHERE status='pending'",
-            (status, note, now_iso()),
-        )
-        return cur.rowcount
+        """Bulk-dismiss all currently pending approval requests and sync linked targets atomically."""
+        with self._lock:
+            pids = [int(r["id"]) for r in self._all("SELECT id FROM pending_actions WHERE status='pending'")]
+            cur = self.db.execute(
+                "UPDATE pending_actions SET status=?, decision='rejected', exec_status='cancelled', result=?, resolved_at=? "
+                "WHERE status='pending'",
+                (status, note, now_iso()),
+            )
+            self.db.commit()
+            for pid in pids:
+                self.sync_pending_targets(pid, "cancelled", note)
+            return cur.rowcount
 
-    def list_pending(self, status: str = "pending", *, auto_expire: bool = True) -> list[dict]:
+    def list_pending(self, status: str = "pending", *, auto_expire: bool = True,
+                     conversation_id: int | None = None) -> list[dict]:
         if status == "pending" and auto_expire:
             self.expire_stale_pending(24)
-        rows = self._all("SELECT * FROM pending_actions WHERE status=? ORDER BY id", (status,))
+        if conversation_id is not None:
+            rows = self._all(
+                "SELECT * FROM pending_actions WHERE status=? AND COALESCE(conversation_id,1)=? ORDER BY id",
+                (status, int(conversation_id)),
+            )
+        else:
+            rows = self._all("SELECT * FROM pending_actions WHERE status=? ORDER BY id", (status,))
         for r in rows:
             r["args"] = json.loads(r["args"])
         return rows
@@ -511,9 +632,15 @@ class Store:
             r["args"] = json.loads(r["args"])
         return rows
 
-    def resolve_pending(self, pid: int, status: str, result: str = "") -> None:
-        self._exec("UPDATE pending_actions SET status=?, result=?, resolved_at=? WHERE id=?",
-                   (status, result, now_iso(), pid))
+    def resolve_pending(self, pid: int, status: str, result: str = "", *,
+                        decision: str = "", exec_status: str = "",
+                        exit_code: int | None = None, error_type: str = "") -> None:
+        dec = decision or ("rejected" if status == "rejected" else "approved")
+        exs = exec_status or ("cancelled" if status == "rejected" else ("failed" if status == "failed" else "done"))
+        self._exec(
+            "UPDATE pending_actions SET status=?, decision=?, exec_status=?, exit_code=?, error_type=?, result=?, resolved_at=? WHERE id=?",
+            (status, dec, exs, exit_code, error_type or "", result, now_iso(), pid),
+        )
 
     # -------------------------------------------------------------- reminders
     def add_reminder(self, due_at: str, text: str) -> int:

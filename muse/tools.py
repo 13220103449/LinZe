@@ -93,6 +93,43 @@ def _http_get(url: str, timeout: int = 20, data: bytes | None = None, headers: d
             return raw.decode("utf-8", "replace"), ctype
 
 
+class ToolOutcome:
+    """Structured tool return value carrying real success/failure & exit metadata (LZ-01)."""
+
+    def __init__(self, result: str, *, ok: bool = True, exit_code: int | None = None, error_type: str = ""):
+        self.result = str(result)
+        self.ok = bool(ok)
+        self.exit_code = exit_code
+        self.error_type = error_type
+
+    def __str__(self) -> str:
+        return self.result
+
+
+def _infer_tool_outcome(raw) -> tuple[bool, str, int | None, str]:
+    if isinstance(raw, ToolOutcome):
+        return raw.ok, raw.result, raw.exit_code, raw.error_type
+    if isinstance(raw, dict) and isinstance(raw.get("ok"), bool):
+        txt = str(raw.get("result") if "result" in raw else json.dumps(raw, ensure_ascii=False))
+        return raw["ok"], txt, raw.get("exit_code"), str(raw.get("error_type") or "")
+    out = str(raw)
+    low = out.lstrip()
+    if low.startswith("{"):
+        try:
+            d = json.loads(low)
+            if isinstance(d, dict) and d.get("ok") is False:
+                return False, out, d.get("exit_code"), str(d.get("error_type") or "tool_reported_failure")
+        except (ValueError, TypeError):
+            pass
+    if "[结果校验失败：" in out:
+        m = re.search(r"退出码\s+(-?\d+)", out)
+        ec = int(m.group(1)) if m else None
+        return False, out, ec, "shell_verification_failed"
+    if out.startswith("搜索失败或没有结果"):
+        return False, out, None, "search_unavailable"
+    return True, out, None, ""
+
+
 class Toolbox:
     def __init__(self, cfg: dict, store: Store):
         self.cfg = cfg
@@ -109,7 +146,7 @@ class Toolbox:
     def schemas(self, allow: set[str] | None = None) -> list[dict]:
         return [t.schema() for t in self.tools.values() if t.enabled and (allow is None or t.name in allow)]
 
-    def _invoke_tool(self, tool: Tool, name: str, args: dict, *, conversation_id: int = 1) -> tuple[bool, str]:
+    def _invoke_tool(self, tool: Tool, name: str, args: dict, *, conversation_id: int = 1) -> tuple[bool, str, int | None, str]:
         from .hooks import run_hooks
         pre = run_hooks(
             self.store, "PreToolUse",
@@ -119,14 +156,14 @@ class Toolbox:
             matcher_target=name,
         )
         if pre.get("blocked"):
-            return False, f"已被 PreToolUse Hook 阻止：{pre.get('block_reason') or '拒绝执行'}"
+            return False, f"已被 PreToolUse Hook 阻止：{pre.get('block_reason') or '拒绝执行'}", None, "hook_blocked"
         try:
-            out = str(tool.func(**args))
-            ok = True
+            raw = tool.func(**args)
+            ok, out, exit_code, error_type = _infer_tool_outcome(raw)
         except TypeError as e:
-            return False, f"参数不对: {e}"
+            return False, f"参数不对: {e}", None, "bad_arguments"
         except Exception as e:  # noqa: BLE001
-            return False, f"执行失败: {type(e).__name__}: {e}"
+            return False, f"执行失败: {type(e).__name__}: {e}", None, type(e).__name__
         run_hooks(
             self.store, "PostToolUse",
             {"tool": name, "ok": ok, "result_preview": out[:400]},
@@ -134,7 +171,7 @@ class Toolbox:
             workspace=self.workspace,
             matcher_target=name,
         )
-        return ok, out
+        return ok, out, exit_code, error_type
 
     def execute(self, name: str, args: dict, approved: bool = False, conversation_id: int = 1) -> dict:
         """Returns {"ok": bool, "result": str, "pending_id": int|None}."""
@@ -172,7 +209,7 @@ class Toolbox:
                     ),
                 }
         if not approved and tool.needs_approval(args):
-            from .approval import backup_before_overwrite, evaluate, record_auto_approval
+            from .approval import backup_before_overwrite_strict, evaluate, record_auto_approval
             summary = tool.summarize(args) if tool.summarize else f"{name} {json.dumps(args, ensure_ascii=False)}"
             auto_ok, risk, reason = evaluate(
                 self.store, self.workspace, name, args, conversation_id=conversation_id
@@ -180,41 +217,80 @@ class Toolbox:
             if auto_ok:
                 bak_note = ""
                 if name == "write_file" and not args.get("append"):
-                    try:
-                        tp = self._safe_path(str(args.get("path") or ""))
-                        bak = backup_before_overwrite(self.workspace, tp)
-                        if bak:
-                            bak_note = f"（已备份原文件至 {bak}）"
-                    except Exception:
-                        pass
+                    tp = self._safe_path(str(args.get("path") or ""))
+                    if tp.is_file():
+                        bak_res = backup_before_overwrite_strict(self.workspace, tp)
+                        if not bak_res.get("ok"):
+                            # LZ-03: NEVER silently overwrite an existing file when backup fails!
+                            draft_note = ""
+                            try:
+                                import time as _time
+                                ddir = self.workspace / ".auto_backups" / "failed_drafts"
+                                ddir.mkdir(parents=True, exist_ok=True)
+                                dpath = ddir / f"{_time.time_ns()}_{tp.name}"
+                                dpath.write_text(str(args.get("content") or ""), encoding="utf-8")
+                                draft_note = f"（新稿已暂存至 {dpath.relative_to(self.workspace)}）"
+                            except Exception:
+                                pass
+                            return {
+                                "ok": False,
+                                "pending_id": None,
+                                "exit_code": None,
+                                "error_type": "backup_failed",
+                                "result": f"备份原件失败（{bak_res.get('error')}），已中止覆盖以保护原文件。{draft_note}",
+                            }
+                        if bak_res.get("backup"):
+                            bak_note = f"（已备份原文件至 {bak_res['backup']}）"
                 record_auto_approval(self.store, name, summary, risk, reason)
-                ok, out = self._invoke_tool(tool, name, args, conversation_id=conversation_id)
+                ok, out, exit_code, error_type = self._invoke_tool(tool, name, args, conversation_id=conversation_id)
                 if not ok:
-                    return {"ok": False, "result": out, "pending_id": None}
+                    return {"ok": False, "result": out, "pending_id": None,
+                            "exit_code": exit_code, "error_type": error_type}
                 return {"ok": True, "pending_id": None, "auto_approved": True,
+                        "exit_code": exit_code, "error_type": error_type,
                         "result": f"[自主审批通过·{reason}]{bak_note}\n{out}"}
-            # Anti-approval-bombing guard: never stack duplicate/tweaked run_shell cards in rapid succession
+            # Anti-approval-bombing guard: scoped to THIS conversation (LZ-02!)
             if name == "run_shell":
                 from datetime import datetime as _dt, timedelta as _td
                 recent_cut = (_dt.now() - _td(seconds=120)).replace(microsecond=0).isoformat()
                 open_shells = [
-                    p for p in self.store.list_pending("pending", auto_expire=False)
+                    p for p in self.store.list_pending("pending", auto_expire=False, conversation_id=conversation_id)
                     if p.get("tool") == "run_shell"
                 ]
                 recent_one = next((p for p in open_shells if str(p.get("created_at") or "") >= recent_cut), None)
                 if recent_one or len(open_shells) >= 2:
                     ref = recent_one or open_shells[-1]
                     return {"ok": True, "pending_id": int(ref["id"]), "result": (
-                        f"[已暂停重复审批·避免刷屏] 当前已有待确认的命令请求 #{ref['id']}。"
+                        f"[已暂停重复审批·避免刷屏] 当前会话已有待确认的命令请求 #{ref['id']}。"
                         "禁止继续换写法提交同类 shell 脚本造成审批轰炸；请先停下来简洁告诉哥等他确认 #"
                         f"{ref['id']}（或改用免审批结构化工具）。"
                     )}
-            pid = self.store.add_pending(name, args, summary)
+            from .task_auth import get_active_grant
+            ag = get_active_grant()
+            pid = self.store.add_pending(
+                name, args, summary,
+                conversation_id=conversation_id,
+                task_id=str((ag or {}).get("task_id") or ""),
+            )
             return {"ok": True, "pending_id": pid, "result": (
                 f"[需要授权·{reason}] 已生成授权请求 #{pid}：{summary}。操作还没有执行，"
                 "要等哥在界面上点「允许」才会执行。告诉哥需要他确认，不要说已经完成。")}
-        ok, out = self._invoke_tool(tool, name, args, conversation_id=conversation_id)
-        return {"ok": ok, "result": out, "pending_id": None}
+        # Also ensure approved overwrite still verifies backup before replacing (LZ-03)
+        if approved and name == "write_file" and not args.get("append"):
+            from .approval import backup_before_overwrite_strict
+            try:
+                tp = self._safe_path(str(args.get("path") or ""))
+                if tp.is_file():
+                    bak_res = backup_before_overwrite_strict(self.workspace, tp)
+                    if not bak_res.get("ok"):
+                        return {
+                            "ok": False, "pending_id": None, "exit_code": None, "error_type": "backup_failed",
+                            "result": f"备份原件失败（{bak_res.get('error')}），已中止覆盖以保护原文件。",
+                        }
+            except PermissionError:
+                pass
+        ok, out, exit_code, error_type = self._invoke_tool(tool, name, args, conversation_id=conversation_id)
+        return {"ok": ok, "result": out, "pending_id": None, "exit_code": exit_code, "error_type": error_type}
 
     # --------------------------------------------------------------- paths
     _SECRET_DIR_NAMES = {".ssh", ".gnupg", ".aws", ".kube", ".secret", ".secrets", ".docker"}
@@ -503,13 +579,29 @@ class Toolbox:
         ))
 
         def write_file(path: str, content: str, append: bool = False) -> str:
+            import os as _os
+            import tempfile as _tf
             p = self._safe_path(path)
             p.parent.mkdir(parents=True, exist_ok=True)
             if append:
                 with p.open("a", encoding="utf-8") as f:
                     f.write(content)
+                    f.flush()
+                    _os.fsync(f.fileno())
             else:
-                p.write_text(content, encoding="utf-8")
+                fd, tmp_name = _tf.mkstemp(prefix=".linze_wr_", dir=str(p.parent))
+                try:
+                    with _os.fdopen(fd, "w", encoding="utf-8") as f:
+                        f.write(content)
+                        f.flush()
+                        _os.fsync(f.fileno())
+                    _os.replace(tmp_name, p)
+                except Exception:
+                    try:
+                        _os.unlink(tmp_name)
+                    except OSError:
+                        pass
+                    raise
             return f"已写入 {p}（{len(content)} 字）"
 
         def write_sensitive(args: dict) -> bool:
@@ -589,7 +681,8 @@ class Toolbox:
             prefix = f"退出码 {r.returncode}"
             if not check["ok"]:
                 prefix += f" [结果校验失败：{check['reason']}。{check['suggested_recovery']}]"
-            return f"{prefix}\n{out[-8000:]}"
+            err_type = "" if check["ok"] else ("nonzero_exit" if r.returncode != 0 else "business_error")
+            return ToolOutcome(f"{prefix}\n{out[-8000:]}", ok=check["ok"], exit_code=r.returncode, error_type=err_type)
 
         self.add(Tool("run_shell", "在工作区目录执行 shell 命令（根据自主审批策略：只读查询/管道在智能自主模式下自动放行，变更/删除/高危命令需哥授权；自动剥离敏感环境变量并启用可恢复回收站 rm）。", _obj(
             {"command": {"type": "string"}, "timeout": {"type": "integer"}}, ["command"]),

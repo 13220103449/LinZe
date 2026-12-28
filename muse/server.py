@@ -1142,21 +1142,7 @@ def make_handler(agent, cfg):
                         str(body.get("scope_type") or ""),
                     ))
                 if path == "/api/pending/dismiss_all":
-                    pending_ids = [int(p["id"]) for p in store.list_pending("pending", auto_expire=False)]
                     count = store.dismiss_all_pending("rejected", "用户一键全部忽略")
-                    if pending_ids:
-                        from datetime import datetime as _dt
-                        now_ts = _dt.now().replace(microsecond=0).isoformat()
-                        for tbl in ("jobs", "bot_tasks"):
-                            for rw in store._all(f"SELECT id, result FROM {tbl} WHERE status='awaiting_approval'"):
-                                res_txt = str(rw.get("result") or "")
-                                if any(f"#{pid}" in res_txt for pid in pending_ids):
-                                    store._exec(
-                                        f"UPDATE {tbl} SET status='cancelled', result='授权请求已批量忽略', updated_at=? WHERE id=?"
-                                        if tbl == "jobs" else
-                                        f"UPDATE {tbl} SET status='cancelled', result='授权请求已批量忽略', finished_at=? WHERE id=?",
-                                        (now_ts, int(rw["id"])),
-                                    )
                     return self._send(200, {"ok": True, "dismissed": count, "pending": store.list_pending()})
                 if path == "/api/memories/add":
                     mid = store.add_memory(body.get("category", "fact"), body["content"], body.get("importance", 3))
