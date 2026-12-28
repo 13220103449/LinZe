@@ -222,9 +222,11 @@ def ws_connect(hub_url: str, credential: str, *, path: str = "/api/gateway/ws", 
             sock = ctx.wrap_socket(raw_sock, server_hostname=host)
         sec_key = base64.b64encode(os.urandom(16)).decode("ascii")
         host_hdr = f"{host}:{port}" if parsed.port else host
+        from .search_providers import worker_user_agent
         req = (
             f"GET {path} HTTP/1.1\r\n"
             f"Host: {host_hdr}\r\n"
+            f"User-Agent: {worker_user_agent('LinZe-Worker')}\r\n"
             "Upgrade: websocket\r\n"
             "Connection: Upgrade\r\n"
             f"Sec-WebSocket-Key: {sec_key}\r\n"

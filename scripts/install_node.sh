@@ -65,9 +65,18 @@ if [[ -n "$INVITE" ]]; then
   WORKER_ARGS+=(--invite "$INVITE")
 fi
 
-echo "[3/4] 启动反向连接 Worker 并完成配对（无需开放入站端口）..."
+echo "[3/4] 启动反向连接 Worker 并校验真实配对与轮询（无需开放入站端口）..."
 cd "$INSTALL_DIR"
-"$PY_BIN" -m muse "${WORKER_ARGS[@]}" --once
+ONCE_OUT="$("$PY_BIN" -m muse "${WORKER_ARGS[@]}" --once)"
+echo "$ONCE_OUT"
+"$PY_BIN" - "$ONCE_OUT" <<'PY'
+import json, sys
+raw = sys.argv[1].strip().splitlines()[-1]
+obj = json.loads(raw)
+if not obj.get("ok"):
+    raise SystemExit(f"Worker 自检失败：{obj}")
+print(f"[校验通过] node_id={obj.get('node_id')} delivered={obj.get('delivered')} status={obj.get('status')}")
+PY
 
 # 配置持久化后台运行（macOS launchd / Linux nohup 或 systemd）
 OS_NAME="$(uname -s)"

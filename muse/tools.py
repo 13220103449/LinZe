@@ -316,16 +316,37 @@ class Toolbox:
         self.add(Tool("get_current_time", "获取当前本地日期时间。", _obj({}), get_current_time))
 
         # ---- web
-        def web_search(query: str, max_results: int = 6) -> str:
-            return self._web_search(query, int(max_results))
+        def web_search(query: str, max_results: int = 6, provider: str = "auto") -> str:
+            return self._web_search(query, int(max_results), provider=provider)
 
-        self.add(Tool("web_search", "联网搜索，用于核实事实、查最新信息。返回标题、链接、摘要。",
-                      _obj({"query": {"type": "string"}, "max_results": {"type": "integer"}}, ["query"]),
+        self.add(Tool("web_search", "联网搜索（自动根据地区/语言/搜索引擎偏好调度最合适的节点；明确指定 Google/Bing/DDG 时如实标注实际引擎）。",
+                      _obj({
+                          "query": {"type": "string"},
+                          "max_results": {"type": "integer"},
+                          "provider": {"type": "string", "enum": ["auto", "google", "tavily", "mmx", "bing", "duckduckgo"]},
+                      }, ["query"]),
                       web_search))
 
         def fetch_url(url: str, max_chars: int = 6000) -> str:
             if not url.startswith(("http://", "https://")):
                 return "只支持 http/https 链接"
+            # Automatically route overseas URLs via a matching remote worker when available
+            try:
+                from .node_mesh import dispatch_and_wait, list_mesh_nodes, schedule_node
+                host_low = (urllib.parse.urlparse(url).hostname or "").lower()
+                want_overseas = any(d in host_low for d in ("google.", "youtube.", "github.", "x.com", "twitter.", "reddit.", "wikipedia."))
+                if want_overseas and self.store is not None:
+                    online_remote = [n for n in list_mesh_nodes(self.store) if n.get("online") and n.get("conn_mode") != "local"]
+                    if online_remote:
+                        sched = schedule_node(self.store, f"海外访问 {url}", required_caps=["fetch_url"])
+                        sel = sched.get("selected") or {}
+                        if sched.get("ok") and sel.get("conn_mode") != "local":
+                            dr = dispatch_and_wait(self.store, "fetch_url", {"url": url}, require_node_id=int(sel["id"]), timeout_s=22.0)
+                            if dr.get("ok") and (dr.get("result") or {}).get("content"):
+                                txt = str(dr["result"]["content"])[: int(max_chars)]
+                                return f"[{url}]（经由节点：{dr.get('node_name')}，出口：{dr.get('egress_region')}）\n{txt}"
+            except Exception:  # noqa: BLE001
+                pass
             body, ctype = _http_get(url)
             text = html_to_text(body) if "html" in ctype or "<html" in body[:500].lower() else body
             text = text[: int(max_chars)]
@@ -1327,38 +1348,84 @@ class Toolbox:
             parallel_node_search_tool,
         ))
 
-    # ------------------------------------------------------------ search
-    def _web_search(self, query: str, n: int) -> str:
-        key = self.cfg.get("search", {}).get("tavily_api_key")
-        errors = []
-        if key:
+    # ------------------------------------------------------------ search (smart node-aware + honest provider provenance)
+    def _web_search(self, query: str, n: int, *, provider: str = "auto") -> str:
+        from .node_mesh import dispatch_and_wait, list_mesh_nodes, parse_task_intent, schedule_node
+        from .search_providers import run_search
+
+        intent = parse_task_intent(query, required_caps=["web_search"])
+        req_prov = provider if (provider and provider != "auto") else intent.get("requested_provider", "auto")
+
+        # P0-02: Smart node selection runs automatically inside standard `web_search`
+        # — user NEVER needs to say "节点" or "多节点"!
+        if self.store is not None and not intent.get("require_local"):
             try:
-                body = json.dumps({"api_key": key, "query": query, "max_results": n}).encode()
-                text, _ = _http_get("https://api.tavily.com/search", data=body,
-                                    headers={"Content-Type": "application/json"})
-                data = json.loads(text)
-                res = data.get("results", [])
-                if res:
-                    return "\n\n".join(f"{i+1}. {r.get('title')}\n{r.get('url')}\n{(r.get('content') or '')[:300]}"
-                                       for i, r in enumerate(res[:n]))
-            except Exception as e:  # noqa: BLE001
-                errors.append(f"tavily: {e}")
-        provider = self.cfg.get("search", {}).get("provider", "auto")
-        if provider in ("auto", "mmx") and shutil.which("mmx"):
-            try:
-                out = self._mmx(query, n)
-                if out:
-                    return out
-            except Exception as e:  # noqa: BLE001
-                errors.append(f"mmx: {e}")
-        for fn in (self._ddg, self._bing):
-            try:
-                out = fn(query, n)
-                if out:
-                    return out
-            except Exception as e:  # noqa: BLE001
-                errors.append(f"{fn.__name__}: {e}")
-        return "搜索失败或没有结果（" + "; ".join(errors or ["无结果"]) + "）。如实告诉哥没查到，不要编。"
+                online_remote = [
+                    nd for nd in list_mesh_nodes(self.store)
+                    if nd.get("online") and not nd.get("paused") and nd.get("conn_mode") != "local"
+                ]
+                if online_remote:
+                    explicit_eg = (
+                        "us" if "美国节点" in query else
+                        ("jp" if "日本节点" in query else ("cn" if ("国内节点" in query or "中国节点" in query) else ""))
+                    )
+                    sched = schedule_node(
+                        self.store, query,
+                        required_caps=["web_search"],
+                        require_egress=explicit_eg,
+                    )
+                    sel = sched.get("selected") or {}
+                    if sched.get("ok") and sel.get("conn_mode") != "local":
+                        dr = dispatch_and_wait(
+                            self.store, "web_search",
+                            {"query": query, "max_results": n, "provider": req_prov, "allow_fallback": True},
+                            require_node_id=int(sel["id"]),
+                            timeout_s=28.0,
+                        )
+                        if dr.get("ok"):
+                            sr = dr.get("result") or {}
+                            items = sr.get("items") or []
+                            if items:
+                                header = (
+                                    f"[执行节点：{dr.get('node_name')} | 出口：{sr.get('egress_region') or dr.get('egress_region')} | "
+                                    f"请求引擎：{sr.get('requested_provider', req_prov)} | 实际引擎：{sr.get('actual_provider')}]"
+                                )
+                                if sr.get("honest_notice"):
+                                    header += "\n" + sr["honest_notice"]
+                                body = "\n\n".join(
+                                    f"{i+1}. {x.get('title')}\n{x.get('url')}\n{x.get('snippet', '')[:300]}"
+                                    for i, x in enumerate(items[:n])
+                                )
+                                return header + "\n\n" + body
+            except Exception:  # noqa: BLE001
+                pass
+
+        # Local execution via independent search provider manager (honest attribution!)
+        tavily_key = str((self.cfg.get("search") or {}).get("tavily_api_key") or "")
+        pref = str((self.cfg.get("search") or {}).get("provider") or "auto")
+        eff_prov = req_prov if req_prov != "auto" else (pref if pref != "auto" else "auto")
+        sr = run_search(
+            query,
+            max_results=n,
+            provider=eff_prov,
+            allow_fallback=True,
+            tavily_api_key=tavily_key,
+            egress_region="local",
+            node_name="本机主控",
+        )
+        if sr.get("ok") and sr.get("items"):
+            header = (
+                f"[执行节点：{sr.get('executed_node')} | 出口：{sr.get('egress_region')} | "
+                f"请求引擎：{sr.get('requested_provider')} | 实际引擎：{sr.get('actual_provider')}]"
+            )
+            if sr.get("honest_notice"):
+                header += "\n" + sr["honest_notice"]
+            body = "\n\n".join(
+                f"{i+1}. {x.get('title')}\n{x.get('url')}\n{x.get('snippet', '')[:300]}"
+                for i, x in enumerate(sr["items"][:n])
+            )
+            return header + "\n\n" + body
+        return f"搜索失败或没有结果（{sr.get('error') or '无结果'}）。如实告诉哥没查到，不要编。"
 
     def _mmx(self, query: str, n: int) -> str:
         """MiniMax web search through the user's own `mmx` CLI login."""

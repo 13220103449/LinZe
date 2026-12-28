@@ -121,7 +121,8 @@ CREATE TABLE IF NOT EXISTS distributed_tasks (
     created_at TEXT NOT NULL,
     started_at TEXT DEFAULT '',
     heartbeat_at TEXT DEFAULT '',
-    finished_at TEXT DEFAULT ''
+    finished_at TEXT DEFAULT '',
+    seq INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_dtasks_node_status ON distributed_tasks(selected_node_id, status);
 CREATE INDEX IF NOT EXISTS idx_dtasks_parent ON distributed_tasks(parent_task_id);
@@ -140,7 +141,7 @@ def _notify_pollers() -> None:
 
 
 def _now() -> str:
-    return datetime.now().replace(microsecond=0).isoformat()
+    return datetime.now().isoformat(timespec="microseconds")
 
 
 def _parse_iso(ts: str) -> datetime | None:
@@ -191,6 +192,11 @@ def init_mesh_schema(store, default_port: int = 8765) -> None:
         if inv_cols and "node_credential_hint" not in inv_cols:
             store.db.execute("ALTER TABLE node_invites ADD COLUMN node_credential_hint TEXT DEFAULT ''")
         store.db.executescript(_TASK_SCHEMA)
+        dt_cols = {r["name"] for r in store._all("PRAGMA table_info(distributed_tasks)")}
+        if dt_cols and "seq" not in dt_cols:
+            store.db.execute("ALTER TABLE distributed_tasks ADD COLUMN seq INTEGER DEFAULT 0")
+            store.db.execute("UPDATE distributed_tasks SET seq=rowid WHERE COALESCE(seq, 0)=0")
+        store.db.execute("CREATE INDEX IF NOT EXISTS idx_dtasks_seq ON distributed_tasks(seq DESC)")
         # Ensure primary local node is marked as hybrid & local conn_mode
         store.db.execute(
             "UPDATE nodes SET role='hybrid', conn_mode='local' "
@@ -287,43 +293,13 @@ def _detect_gpu() -> str:
     return ""
 
 
-def _detect_verified_caps(*, allow_exec: bool = False, include_local_agents: bool = True) -> list[str]:
-    caps: set[str] = {"chat", "health_check", "ping", "system_info", "web_search", "fetch_url", "files"}
-    if shutil.which("git"):
-        caps.add("git")
-    if shutil.which("node"):
-        caps.add("node")
-    if shutil.which("python3"):
-        caps.add("python")
-    if shutil.which("docker"):
-        caps.add("docker")
-    if shutil.which("java") and shutil.which("javac"):
-        caps.add("java")
-    if shutil.which("adb") or os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT"):
-        caps.add("android_sdk")
-    if shutil.which("ffmpeg"):
-        caps.add("media")
-    if shutil.which("ollama"):
-        caps.add("ollama")
-    if _detect_gpu():
-        caps.add("gpu")
-    if shutil.which("say") or shutil.which("espeak") or shutil.which("mmx"):
-        caps.add("tts")
-    if shutil.which("google-chrome") or shutil.which("chromium") or Path("/Applications/Google Chrome.app").exists():
-        caps.add("browser")
-    if allow_exec:
-        caps.add("exec")
-    if include_local_agents:
-        for agent_bin, cap_name in (
-            ("openclaw", "agent_openclaw"),
-            ("hermes", "agent_hermes"),
-            ("claude", "agent_claude"),
-            ("codex", "agent_codex"),
-            ("opencode", "agent_opencode"),
-        ):
-            if shutil.which(agent_bin):
-                caps.add(cap_name)
-    return sorted(caps)
+def _detect_verified_caps(*, role: str = "worker", allow_exec: bool = False,
+                          has_llm: bool = False, include_local_agents: bool = True) -> list[str]:
+    from .capabilities import build_capability_report
+    rep = build_capability_report(
+        role=role, allow_exec=allow_exec, has_llm=has_llm, include_local_agents=include_local_agents,
+    )
+    return rep["verified_caps"]
 
 
 def collect_node_profile(*, role: str = "worker", allow_exec: bool = False,
@@ -340,11 +316,13 @@ def collect_node_profile(*, role: str = "worker", allow_exec: bool = False,
         disk_free = round(shutil.disk_usage(str(Path.home())).free / (1024 ** 3), 1)
     except OSError:
         disk_free = 0.0
+    from .capabilities import build_capability_report
     gpu = _detect_gpu()
-    verified_caps = _detect_verified_caps(allow_exec=allow_exec)
+    cap_rep = build_capability_report(role=role, allow_exec=allow_exec, has_llm=(role in ("hybrid", "controller")))
+    verified_caps = cap_rep["verified_caps"]
+    installed_tools = cap_rep["installed_tools"]
     tz_name = time.tzname[0] if time.tzname else ""
     if egress_region == "unknown" and ("CST" in tz_name or "Asia/Shanghai" in str(os.environ.get("TZ", ""))):
-        # Do NOT assert physical location from timezone alone — leave physical_region unknown!
         egress_hint = "cn"
     else:
         egress_hint = egress_region
@@ -353,8 +331,10 @@ def collect_node_profile(*, role: str = "worker", allow_exec: bool = False,
         "auth": "ok",
         "executor": "ok",
         "tools": verified_caps,
-        "browser": "available" if "browser" in verified_caps else "missing",
-        "ollama": "available" if "ollama" in verified_caps else "missing",
+        "installed_tools": installed_tools,
+        "capability_stages": cap_rep["stages"],
+        "browser": "available" if "browser" in installed_tools else "missing",
+        "ollama": "available" if "ollama" in installed_tools else "missing",
         "queue": {"running": running_tasks, "queued": queued_tasks, "max_concurrent": max_concurrent},
         "last_success_at": last_success_at,
         "last_error": last_error,
@@ -634,29 +614,120 @@ def revoke_and_delete_node(store, node_id: int) -> bool:
     return store._exec("DELETE FROM nodes WHERE id=?", (nid,)).rowcount > 0
 
 
-# ------------------------------------------------------------------ Scheduler
+# ------------------------------------------------------------------ Multi-Dimension Task Parser & Scheduler
+def parse_task_intent(goal: str, required_caps: list[str] | None = None,
+                      require_egress: str = "") -> dict[str, Any]:
+    """Multi-dimensional task parser enforcing strict precedence (P1-01):
+      1. Explicit device / data locality (`Mac mini`, `本机`, `本地文件`, `openclaw`) > plain region words!
+      2. Explicit node/country directive (`美国节点`, `日本节点`, `国内节点`).
+      3. Required service / engine (`Google`/`谷歌` -> US-first global search).
+      4. Geographic topic keyword (`日本`/`吉卜力` -> JP, `798`/`北京`/`国内` -> CN).
+    """
+    from .search_providers import parse_search_intent
+
+    raw = (goal or "").strip()
+    g = raw.lower()
+    caps = set(c.lower() for c in (required_caps or []))
+    eg = (require_egress or "").strip().lower()
+    s_intent = parse_search_intent(raw)
+
+    require_local = False
+    target_device = ""
+    preferred_egress = eg if eg and eg not in ("any", "unknown") else ""
+
+    # Priority 1: Explicit device or local data locality ALWAYS beats topic keywords (e.g. "在Mac mini上打开798的本地文件")
+    if any(k in g for k in ("mac mini", "macmini", "本地文件", "本机文件", "本机打开", "在本地", "在本机", "openclaw", "uploads/", "工作区")):
+        require_local = True
+        if "mac mini" in g or "macmini" in g:
+            target_device = "mac mini"
+        return {
+            "task_type": "local_file",
+            "require_local": True,
+            "target_device": target_device,
+            "preferred_egress": "",
+            "requested_provider": s_intent["requested_provider"],
+            "language": s_intent["language"],
+            "target_region": s_intent["target_region"],
+            "source_site": s_intent["source_site"],
+            "priority_reason": "显式指定本机设备/本地数据位置（高于普通地区词）",
+        }
+
+    # Priority 2: Explicit node region instruction
+    if "美国节点" in g or eg == "us":
+        preferred_egress = "us"
+    elif "日本节点" in g or eg == "jp":
+        preferred_egress = "jp"
+    elif "国内节点" in g or "中国节点" in g or eg == "cn":
+        preferred_egress = "cn"
+
+    # Priority 3: Required service (Google/YouTube/GitHub -> US-first global search!)
+    if s_intent["requested_provider"] == "google" or any(k in g for k in ("google", "谷歌", "youtube", "hacker news", "海外", "国际新闻")):
+        return {
+            "task_type": "search_global",
+            "require_local": False,
+            "target_device": target_device,
+            "preferred_egress": preferred_egress or "us",
+            "requested_provider": s_intent["requested_provider"],
+            "language": s_intent["language"],
+            "target_region": "us",
+            "source_site": s_intent["source_site"],
+            "priority_reason": "涉及 Google/国际服务，默认优先美国出口节点",
+        }
+
+    # Priority 4: Topic / language geography
+    if preferred_egress == "jp" or any(k in g for k in ("日本", "日文", "吉卜力", "东京", "大阪", "yahoo.co.jp")):
+        return {
+            "task_type": "search_jp",
+            "require_local": False,
+            "target_device": target_device,
+            "preferred_egress": preferred_egress or "jp",
+            "requested_provider": s_intent["requested_provider"],
+            "language": "ja-JP",
+            "target_region": "jp",
+            "source_site": s_intent["source_site"],
+            "priority_reason": "日本主题/日文查询，优先日本出口节点",
+        }
+    if preferred_egress == "cn" or any(k in g for k in ("798", "国内", "微信", "公众号", "小红书", "美团", "大众点评", "百度", "国内新闻", "北京", "上海")):
+        return {
+            "task_type": "search_cn",
+            "require_local": False,
+            "target_device": target_device,
+            "preferred_egress": preferred_egress or "cn",
+            "requested_provider": s_intent["requested_provider"],
+            "language": "zh-CN",
+            "target_region": "cn",
+            "source_site": s_intent["source_site"],
+            "priority_reason": "国内/北京798等本地内容查询，优先中国出口节点",
+        }
+
+    # Other task families
+    if "android_sdk" in caps or any(k in g for k in ("编译", "apk", "gradle", "build", "pytest", "单元测试")):
+        ttype = "compile"
+    elif "media" in caps or "gpu" in caps or any(k in g for k in ("视频", "转码", "ffmpeg", "音频", "gpu")):
+        ttype = "media"
+    elif any(k in g for k in ("隐私", "私密", "本地模型")):
+        ttype = "private_data"
+    elif any(k in g for k in ("语音", "通话", "实时")):
+        ttype = "realtime_voice"
+    else:
+        ttype = "general"
+
+    return {
+        "task_type": ttype,
+        "require_local": False,
+        "target_device": target_device,
+        "preferred_egress": preferred_egress,
+        "requested_provider": s_intent["requested_provider"],
+        "language": s_intent["language"],
+        "target_region": s_intent["target_region"],
+        "source_site": s_intent["source_site"],
+        "priority_reason": "常规任务动态评分",
+    }
+
+
 def _infer_task_type(goal: str, required_caps: list[str] | None = None,
                      require_egress: str = "") -> str:
-    g = (goal or "").lower()
-    caps = set(c.lower() for c in (required_caps or []))
-    eg = (require_egress or "").lower()
-    if eg == "cn" or any(k in g for k in ("798", "国内", "微信", "公众号", "小红书", "美团", "大众点评", "百度", "国内新闻", "北京")):
-        return "search_cn"
-    if eg == "jp" or any(k in g for k in ("日本", "日文", "吉卜力", "东京", "yahoo.co.jp")):
-        return "search_jp"
-    if eg == "us" or any(k in g for k in ("google", "谷歌", "英文", "github", "hacker news", "海外", "国际新闻")):
-        return "search_global"
-    if "android_sdk" in caps or any(k in g for k in ("编译", "apk", "gradle", "build", "pytest", "单元测试")):
-        return "compile"
-    if "media" in caps or "gpu" in caps or any(k in g for k in ("视频", "转码", "ffmpeg", "音频", "gpu")):
-        return "media"
-    if any(k in g for k in ("本地文件", "本机", "mac mini", "openclaw")):
-        return "local_file"
-    if any(k in g for k in ("隐私", "私密", "本地模型")):
-        return "private_data"
-    if any(k in g for k in ("语音", "通话", "实时")):
-        return "realtime_voice"
-    return "general"
+    return parse_task_intent(goal, required_caps, require_egress)["task_type"]
 
 
 def _node_success_rate(node: dict, task_type: str) -> float:
@@ -696,9 +767,12 @@ def schedule_node(
     nodes = list_mesh_nodes(store, default_port)
     req_caps = [str(c).strip().lower() for c in (required_caps or []) if str(c).strip()]
     req_eg = (require_egress or "").strip().lower()
-    ttype = task_type if task_type in WEIGHT_PROFILES else _infer_task_type(goal, req_caps, req_eg)
+    intent = parse_task_intent(goal, req_caps, req_eg)
+    ttype = task_type if task_type in WEIGHT_PROFILES else intent["task_type"]
     weights = WEIGHT_PROFILES[ttype]
     excl = exclude_node_ids or set()
+    req_local = bool(intent.get("require_local"))
+    target_dev = (intent.get("target_device") or "").lower()
 
     eligible: list[dict] = []
     rejected: list[dict] = []
@@ -710,6 +784,10 @@ def schedule_node(
             reasons.append("已排除/刚失败")
         if require_node_id is not None and nid != int(require_node_id):
             reasons.append("非指定节点")
+        if req_local and require_node_id is None:
+            is_local_match = (n.get("conn_mode") == "local") or (target_dev and target_dev in (n.get("name") or "").lower())
+            if not is_local_match:
+                reasons.append("任务要求本机设备/本地数据位置")
         if not n["enabled"]:
             reasons.append("已停用")
         if n["paused"]:
@@ -754,7 +832,10 @@ def schedule_node(
             elif ttype == "search_jp":
                 eg_score = 1.0 if n_eg == "jp" else (0.35 if n_eg in ("sg", "us", "other") else 0.2)
             elif ttype == "search_global":
-                eg_score = 1.0 if n_eg in ("us", "sg", "eu", "jp", "other") else (0.4 if n_eg == "unknown" else 0.15)
+                # US strictly beats SG/EU/JP when healthy, yet healthy JP still overtakes failing US (P1-01)
+                eg_score = {"us": 1.0, "sg": 0.88, "eu": 0.88, "other": 0.86, "jp": 0.85, "unknown": 0.35, "cn": 0.15}.get(n_eg, 0.35)
+            elif ttype == "local_file":
+                eg_score = 1.0 if n.get("conn_mode") == "local" else 0.1
             else:
                 eg_score = 0.8 if n_eg != "unknown" else 0.6
         else:
@@ -885,18 +966,20 @@ def create_distributed_task(
     sel = sched["selected"]
     tid = "dt_" + secrets.token_hex(8)
     now_s = _now()
+    seq_row = store._one("SELECT COALESCE(MAX(seq), 0) AS m FROM distributed_tasks")
+    next_seq = int((seq_row or {}).get("m") or 0) + 1
     store._exec(
         "INSERT INTO distributed_tasks("
         "task_id, parent_task_id, subtask_id, selected_node_id, selected_node_name, "
         "required_caps, task_type, action, side_effect, status, priority, payload_json, "
-        "selection_reason, idempotency_key, max_retries, created_at"
-        ") VALUES (?,?,?,?,?,?,?,?,?,'assigned',?,?,?,?,?,?)",
+        "selection_reason, idempotency_key, max_retries, created_at, seq"
+        ") VALUES (?,?,?,?,?,?,?,?,?,'assigned',?,?,?,?,?,?,?)",
         (
             tid, parent_task_id, subtask_id, int(sel["id"]), sel["name"],
             json.dumps(required_caps or [], ensure_ascii=False),
             sched["task_type"], action, int(bool(side_effect)), int(priority),
             json.dumps(payload or {}, ensure_ascii=False),
-            sched["selection_reason"], idempotency_key or tid, int(max_retries), now_s,
+            sched["selection_reason"], idempotency_key or tid, int(max_retries), now_s, next_seq,
         ),
     )
     _notify_pollers()
@@ -1084,11 +1167,14 @@ def list_distributed_tasks(store, limit: int = 30, parent_task_id: str = "") -> 
     init_mesh_schema(store)
     if parent_task_id:
         rows = store._all(
-            "SELECT * FROM distributed_tasks WHERE parent_task_id=? ORDER BY created_at DESC LIMIT ?",
+            "SELECT * FROM distributed_tasks WHERE parent_task_id=? ORDER BY COALESCE(seq, rowid) DESC, created_at DESC LIMIT ?",
             (parent_task_id, int(limit)),
         )
     else:
-        rows = store._all("SELECT * FROM distributed_tasks ORDER BY created_at DESC LIMIT ?", (int(limit),))
+        rows = store._all(
+            "SELECT * FROM distributed_tasks ORDER BY COALESCE(seq, rowid) DESC, created_at DESC LIMIT ?",
+            (int(limit),),
+        )
     return [_hydrate_task(r) for r in rows if r]
 
 

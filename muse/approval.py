@@ -57,7 +57,7 @@ _SECRET_TOKENS = (
     "passwords.md", "openclaw.json", "keychain", "cookies",
 )
 _SHELL_DOTFILES = {".zshrc", ".bashrc", ".profile", ".bash_profile", ".zprofile", ".zshenv", ".bash_login"}
-_SHELL_HARD_BYPASS_CHARS = ("$", "`", ";", "\n", "\r", ">", "<")
+_SHELL_HARD_BYPASS_CHARS = ("$", "`", "\n", "\r", ">", "<")
 _GLOB_CHARS = ("*", "?", "[", "]")
 _FIND_PATTERN_FLAGS = frozenset({"-name", "-iname", "-path", "-ipath"})
 
@@ -98,7 +98,10 @@ def _touches_secret(text: str) -> bool:
 
 
 def _split_and_chains(cmd: str) -> tuple[list[str] | None, str]:
-    """Split on `&&` outside quotes; reject single `&` (background exec) and `||`."""
+    """Split on `&&` or `;` outside quotes; every resulting segment is individually read-only checked.
+
+    Rejects single `&` (background exec) and `||`.
+    """
     parts: list[str] = []
     buf: list[str] = []
     quote: str | None = None
@@ -128,6 +131,13 @@ def _split_and_chains(cmd: str) -> tuple[list[str] | None, str]:
                 i += 2
                 continue
             return None, "尾随转义符"
+        if ch == ";":
+            seg = "".join(buf).strip()
+            if seg:
+                parts.append(seg)
+            buf = []
+            i += 1
+            continue
         if ch == "&":
             if i + 1 < n and cmd[i + 1] == "&":
                 seg = "".join(buf).strip()
@@ -145,9 +155,10 @@ def _split_and_chains(cmd: str) -> tuple[list[str] | None, str]:
     if quote is not None:
         return None, "引号未闭合"
     tail = "".join(buf).strip()
-    if not tail:
+    if tail:
+        parts.append(tail)
+    if not parts:
         return None, "空子命令"
-    parts.append(tail)
     return parts, ""
 
 
@@ -406,11 +417,25 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
                     continue
                 return False, "mmx 子命令不属于只读范围"
             if prog == "openclaw":
-                if (len(args) == 1 and args[0] in ("--help", "-h", "--version")) or (
-                    len(args) >= 2 and args[0] == "browser" and args[1] in ("tabs", "status", "snapshot")
+                if any(a in ("--help", "-h", "--version") for a in args) and not any(
+                    a in ("gateway", "restart", "stop", "install", "uninstall", "rm", "delete") for a in args
                 ):
                     continue
+                if len(args) >= 2 and args[0] == "browser" and args[1] in ("tabs", "status", "snapshot", "list", "text"):
+                    continue
                 return False, "openclaw 子命令不属于只读范围"
+            if prog == "curl":
+                # Allow strictly loopback read-only GET (e.g. local CDP `curl -s http://127.0.0.1:18800/json`)
+                bad_flags = {"-d", "--data", "--data-raw", "--data-binary", "-F", "--form", "-T", "--upload-file",
+                             "-o", "--output", "-O", "--remote-name", "-X", "--request", "-H", "--header", "-u", "--user", "-K", "--config"}
+                urls = [a for a in args if a.startswith(("http://", "https://"))]
+                if (
+                    len(urls) == 1
+                    and not any(a in bad_flags or a.startswith(("-d", "-X", "-o", "-T", "-F", "--data=", "--output=", "--request=")) for a in args)
+                    and re.match(r"^http://(?:127\.0\.0\.1|localhost)(?::\d+)?(?:/[^\s]*)?$", urls[0])
+                ):
+                    continue
+                return False, "curl 仅自动放行本机回环只读 GET"
             if prog in _READONLY_SUBCMDS:
                 allowed_sub = _READONLY_SUBCMDS[prog]
                 if len(toks) >= 2 and toks[1] in allowed_sub:

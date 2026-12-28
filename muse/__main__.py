@@ -149,6 +149,9 @@ def main(argv=None):
             once=bool(args.once),
         )
         print(json.dumps(res, ensure_ascii=False))
+        code = int(res.get("exit_code") or (0 if res.get("ok") else 1))
+        if code:
+            sys.exit(code)
         return
     if args.cmd == "init":
         return cmd_init(args)
