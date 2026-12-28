@@ -443,7 +443,73 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
     return True, "只读查询命令"
 
 
-def analyze_shell_behavior(cmd: str) -> dict[str, Any]:
+_LOCAL_SCRIPT_DENY_RE = re.compile(
+    r"(?:^|[\s;|&(/])(?:"
+    r"rm|rmdir|unlink|truncate|mv|chmod|chown|sudo|su|launchctl|crontab|"
+    r"kill|pkill|killall|eval|exec|curl|wget|ssh|scp|sftp|ftp|nc|netcat|telnet|"
+    r"brew|apt|apt-get|yum|dnf|dd|mkfs|fdisk|osascript|base64"
+    r")(?:\s|$)"
+    r"|\bgit\s+(?:push|reset|clean|rebase|force)\b"
+    r"|\bpip3?\s+install\b"
+    r"|\bnpm\s+(?:install|publish|uninstall)\b"
+    r"|\b(?:os\.system|os\.remove|os\.unlink|os\.rmdir|shutil\.rmtree|subprocess\.|urllib\.|requests\.|httpx\.|socket\.|smtplib\.|popen)\b"
+    r"|\bsed\s+-[a-zA-Z]*i\b"
+    r"|\bopenclaw\s+browser\s+(?:click|type|fill|evaluate|submit)\b"
+    r"|\bopen\s*\([^)]*['\"][wax+]",
+    re.I,
+)
+_REMOTE_RSYNC_RE = re.compile(r"\brsync\b[^\n]*(?:@|\s[a-zA-Z0-9._-]+:(?!/))")
+_OUTPUT_REDIR_RE = re.compile(r"(?:>>?|(?<![0-9&])>)\s*(['\"]?)([^\s;|&'\"<>]+)\1")
+
+
+def _is_safe_local_task_script(cmd: str, workspace: Path | None = None) -> bool:
+    """True when a local multi-step/inspection/copy/archive script is safe & reversible (L1).
+
+    Used ONLY by `autonomous` mode after `is_hard_red_line()` passes; `smart` and
+    `full_auto` keep their stricter single-command read-only rules unchanged.
+    """
+    s = (cmd or "").strip()
+    if not s or _touches_secret(s) or any(p in s for p in _APPROVAL_SELF_PATHS):
+        return False
+    if any(p.search(s) for p in _HARD_RED_PATTERNS) or "$IFS" in s:
+        return False
+    if _LOCAL_SCRIPT_DENY_RE.search(s) or _REMOTE_RSYNC_RE.search(s):
+        return False
+    if re.search(r"find\s+[^\n]*(?:-delete|-exec|-execdir|-ok|-okdir|-fprint)", s):
+        return False
+    # Allow only harmless stdout/stderr redirects into /dev/null, /tmp, /var/tmp, or workspace
+    ws_str = str(workspace.resolve()) if workspace is not None else ""
+    stripped = _strip_benign_stderr_redirects(s)
+    # Remove quoted strings before checking shell redirections (prevents Python `x > 0` false hits)
+    no_quotes = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", "", stripped)
+    for m in _OUTPUT_REDIR_RE.finditer(no_quotes):
+        dst = (m.group(2) or "").strip()
+        if dst in ("/dev/null", "&1", "&2"):
+            continue
+        if dst.startswith(("/tmp/", "/var/tmp/")):
+            continue
+        if ws_str and dst.startswith(ws_str):
+            continue
+        return False
+    # Require explicit recognition of safe local task verbs (no arbitrary unknown binary!)
+    safe_verbs = (
+        "ls", "cd", "pwd", "echo", "printf", "cat", "head", "tail", "sed", "grep", "egrep",
+        "rg", "find", "wc", "du", "df", "stat", "file", "which", "whereis", "sort", "uniq",
+        "mkdir", "cp", "rsync", "zstd", "unzstd", "gzip", "gunzip", "tar", "unzip",
+        "python3", "python", "sqlite3", "jq", "tr", "cut", "basename", "dirname",
+        "openclaw", "hermes", "mmx", "git", "node", "set", "for", "if", "test", "[",
+    )
+    first_tok = (re.findall(r"^[a-zA-Z0-9_./\[\]-]+", s) or [""])[0]
+    first_name = Path(first_tok).name if first_tok else ""
+    if first_name not in safe_verbs:
+        return False
+    # Disallow executing opaque external python script files without behavioral visibility
+    if first_name in ("python3", "python") and not re.match(r"^(?:\S+/)?python3?\s+(?:-c|-m\s+(?:unittest|pytest|py_compile)|--version|-V)\b", s):
+        return False
+    return True
+
+
+def analyze_shell_behavior(cmd: str, workspace: Path | None = None) -> dict[str, Any]:
     """Structured behavioral risk assessment of a shell command (L0-L3)."""
     s = (cmd or "").strip()
     ro_ok, ro_reason = is_readonly_shell(s)
@@ -486,6 +552,12 @@ def analyze_shell_behavior(cmd: str) -> dict[str, Any]:
                 return {"risk": "L1", "action": "cleanup_temp", "touches_secret": False, "deletes": True, "external_egress": False, "reversible": True, "reason": "清理任务生成的临时文件"}
             if prog == "launchctl" and args and args[0] == "kickstart":
                 return {"risk": "L2", "action": "restart_service", "touches_secret": False, "deletes": False, "external_egress": False, "reversible": True, "reason": "重启本机服务（需任务授权）"}
+    if _is_safe_local_task_script(s, workspace=workspace):
+        return {
+            "risk": "L1", "action": "local_task_script", "touches_secret": False,
+            "deletes": False, "external_egress": False, "reversible": True,
+            "reason": "本地无破坏/无外传/无敏感路径任务脚本（交接、解压、只读查询或拷贝至工作区）",
+        }
     return {
         "risk": "L2", "action": "shell_exec", "touches_secret": False,
         "deletes": bool(re.search(r"\brm\b", s)),
@@ -680,8 +752,8 @@ def is_hard_red_line(tool_name: str, args: dict) -> tuple[bool, str]:
             return True, "禁止自行修改审批系统权限边界"
         if any(p.search(cmd) for p in _HARD_RED_PATTERNS):
             return True, "命中高危命令红线"
-        if any(ch in cmd for ch in ("$IFS", "$(", "`", "${")):
-            return True, "含 Shell 变量/命令替换，禁止自动放行"
+        if "$IFS" in cmd:
+            return True, "含 $IFS 混淆绕过符，禁止自动放行"
         try:
             toks = shlex.split(cmd)
         except ValueError:
@@ -752,7 +824,7 @@ def _has_always_allow(store, tool_name: str, args: dict) -> str | None:
     return None
 
 
-def _classify_tool_call(tool_name: str, args: dict) -> tuple[str, str, str, str]:
+def _classify_tool_call(tool_name: str, args: dict, workspace: Path | None = None) -> tuple[str, str, str, str]:
     """Return (risk_level: L0..L3, action, resource_scope, reason)."""
     if tool_name == "desktop_screenshot":
         return "L0", "readonly", "desktop", "只读截屏，低风险可逆"
@@ -776,7 +848,7 @@ def _classify_tool_call(tool_name: str, args: dict) -> tuple[str, str, str, str]
             return "L1", "code_edit", raw_p, "工作区文档/代码修改（自动备份原文件）"
         return "L2", "write_file", raw_p, "非文本或超大文件覆盖"
     if tool_name == "run_shell":
-        beh = analyze_shell_behavior(str(args.get("command") or ""))
+        beh = analyze_shell_behavior(str(args.get("command") or ""), workspace=workspace)
         return beh["risk"], beh["action"], str(args.get("command") or "")[:120], beh["reason"]
     if tool_name.startswith("mcp__"):
         # Read-only MCP tool naming heuristic; writes stay L2 unless scoped rule granted
@@ -800,7 +872,7 @@ def evaluate(store, workspace: Path, tool_name: str, args: dict, *,
         record_blocked_action(store, tool_name, str(args)[:120], "L3", red_reason)
         return False, "high", red_reason
 
-    lvl, action, scope, reason = _classify_tool_call(tool_name, args)
+    lvl, action, scope, reason = _classify_tool_call(tool_name, args, workspace=workspace)
     legacy_risk = {"L0": "low", "L1": "low", "L2": "medium", "L3": "high"}.get(lvl, "high")
 
     # Persistent legacy exact-match always-allow rules

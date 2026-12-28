@@ -150,6 +150,10 @@ def infer_task_permissions(instruction: str) -> dict[str, Any]:
         allowed_actions.extend(["cli_help", "inspect_logs", "browser_read", "inspect_workspace"])
         targets.append("diagnostics")
 
+    if any(k in low for k in ("交接", "迁移", "学过来", "卸载openclaw", "聊天记录", "handover", "复制")):
+        allowed_actions.extend(["local_task_script", "handover", "read_archive", "copy_to_workspace", "sqlite_readonly"])
+        targets.append("agent_handover")
+
     if any(k in low for k in ("发消息", "通知", "提醒")) and any(k in low for k in ("飞书", "发给")):
         allowed_actions.append("send_message")
         external_grants.append("send_message")

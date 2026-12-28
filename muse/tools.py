@@ -193,6 +193,22 @@ class Toolbox:
                     return {"ok": False, "result": out, "pending_id": None}
                 return {"ok": True, "pending_id": None, "auto_approved": True,
                         "result": f"[自主审批通过·{reason}]{bak_note}\n{out}"}
+            # Anti-approval-bombing guard: never stack duplicate/tweaked run_shell cards in rapid succession
+            if name == "run_shell":
+                from datetime import datetime as _dt, timedelta as _td
+                recent_cut = (_dt.now() - _td(seconds=120)).replace(microsecond=0).isoformat()
+                open_shells = [
+                    p for p in self.store.list_pending("pending", auto_expire=False)
+                    if p.get("tool") == "run_shell"
+                ]
+                recent_one = next((p for p in open_shells if str(p.get("created_at") or "") >= recent_cut), None)
+                if recent_one or len(open_shells) >= 2:
+                    ref = recent_one or open_shells[-1]
+                    return {"ok": True, "pending_id": int(ref["id"]), "result": (
+                        f"[已暂停重复审批·避免刷屏] 当前已有待确认的命令请求 #{ref['id']}。"
+                        "禁止继续换写法提交同类 shell 脚本造成审批轰炸；请先停下来简洁告诉哥等他确认 #"
+                        f"{ref['id']}（或改用免审批结构化工具）。"
+                    )}
             pid = self.store.add_pending(name, args, summary)
             return {"ok": True, "pending_id": pid, "result": (
                 f"[需要授权·{reason}] 已生成授权请求 #{pid}：{summary}。操作还没有执行，"

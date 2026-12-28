@@ -207,6 +207,8 @@ class TestV39DeepUpstream(unittest.TestCase):
             self.assertFalse(grant_always_allow(store, "publish_site", {"slug": "demo"})["ok"])
             self.assertFalse(grant_always_allow(store, "run_shell", {"command": "rm -rf /tmp/x"})["ok"])
             self.assertFalse(grant_always_allow(store, "run_shell", {"command": "cat ~/.ssh/id_rsa"})["ok"])
+            from muse.approval import set_policy
+            set_policy(store, "strict")
             # Safe custom command can be always-allowed even in strict mode, and revoked cleanly
             gr = grant_always_allow(store, "run_shell", {"command": "python3 scripts/daily.py"})
             self.assertTrue(gr["ok"])
