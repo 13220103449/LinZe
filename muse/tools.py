@@ -162,10 +162,21 @@ class Toolbox:
                         "`inspect_spreadsheet(path='...', max_rows=50)`，不要拼 python3 脚本。"
                     ),
                 }
+            if ("127.0.0.1:18800/json" in cmd_txt or "localhost:18800/json" in cmd_txt) and "browser_list_tabs" in self.tools:
+                return {
+                    "ok": False,
+                    "pending_id": None,
+                    "result": (
+                        "【无需打扰哥审批，已拦截重定向】查看本机浏览器标签页请直接调用免审批结构化工具 "
+                        "`browser_list_tabs(cdp_port=18800)` 或 `browser_status(cdp_port=18800)`，无需用 curl + python3 拼脚本。"
+                    ),
+                }
         if not approved and tool.needs_approval(args):
             from .approval import backup_before_overwrite, evaluate, record_auto_approval
             summary = tool.summarize(args) if tool.summarize else f"{name} {json.dumps(args, ensure_ascii=False)}"
-            auto_ok, risk, reason = evaluate(self.store, self.workspace, name, args)
+            auto_ok, risk, reason = evaluate(
+                self.store, self.workspace, name, args, conversation_id=conversation_id
+            )
             if auto_ok:
                 bak_note = ""
                 if name == "write_file" and not args.get("append"):
@@ -552,12 +563,17 @@ class Toolbox:
 
         # ---- shell (disabled unless allow_shell)
         def run_shell(command: str, timeout: int = 60) -> str:
+            from .approval import verify_command_outcome
             from .shell_env import prepare_shell_env
             env, _removed = prepare_shell_env(self.cfg, self.workspace)
             r = subprocess.run(command, shell=True, cwd=self.workspace, capture_output=True, text=True,
                                timeout=min(int(timeout), 300), env=env)
             out = (r.stdout or "") + (("\n[stderr]\n" + r.stderr) if r.stderr else "")
-            return f"退出码 {r.returncode}\n{out[-8000:]}"
+            check = verify_command_outcome(r.returncode, r.stdout, r.stderr)
+            prefix = f"退出码 {r.returncode}"
+            if not check["ok"]:
+                prefix += f" [结果校验失败：{check['reason']}。{check['suggested_recovery']}]"
+            return f"{prefix}\n{out[-8000:]}"
 
         self.add(Tool("run_shell", "在工作区目录执行 shell 命令（根据自主审批策略：只读查询/管道在智能自主模式下自动放行，变更/删除/高危命令需哥授权；自动剥离敏感环境变量并启用可恢复回收站 rm）。", _obj(
             {"command": {"type": "string"}, "timeout": {"type": "integer"}}, ["command"]),
@@ -1347,6 +1363,9 @@ class Toolbox:
             }),
             parallel_node_search_tool,
         ))
+
+        from .struct_tools import register_structured_tools
+        register_structured_tools(self, Tool, _obj)
 
     # ------------------------------------------------------------ search (smart node-aware + honest provider provenance)
     def _web_search(self, query: str, n: int, *, provider: str = "auto") -> str:

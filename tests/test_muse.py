@@ -149,6 +149,8 @@ class ApprovalTests(unittest.TestCase):
 
     def test_write_new_vs_overwrite(self):
         agent, _ = make()
+        from muse.approval import set_policy
+        set_policy(agent.store, "strict")
         out = agent.tools.execute("write_file", {"path": "notes/plan.md", "content": "hi"})
         self.assertIsNone(out["pending_id"])
         self.assertTrue((agent.tools.workspace / "notes/plan.md").exists())
@@ -173,6 +175,8 @@ class ApprovalTests(unittest.TestCase):
 
     def test_shell_enabled_needs_approval(self):
         agent, _ = make(allow_shell=True)
+        from muse.approval import set_policy
+        set_policy(agent.store, "strict")
         out = agent.tools.execute("run_shell", {"command": "echo hi"})
         self.assertIsNotNone(out["pending_id"])
         out = agent.tools.execute("run_shell", {"command": "echo hi"}, approved=True)
@@ -466,7 +470,9 @@ class BotTeamTests(unittest.TestCase):
 class SitesTests(unittest.TestCase):
     def test_create_site_and_backup(self):
         agent, _ = make()
-        # Unapproved bot call MUST generate pending approval request
+        from muse.approval import set_policy
+        set_policy(agent.store, "strict")
+        # Unapproved bot call in strict mode MUST generate pending approval request
         pend = agent.tools.execute("create_site", {
             "slug": "My Demo!", "title": "测试看板", "html": "<h1>v1</h1>", "description": "demo"
         })

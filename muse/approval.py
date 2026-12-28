@@ -1,13 +1,11 @@
-"""Risk-tiered autonomous approval engine for LinZe.
+"""Autonomous L0-L3 behavioral risk evaluation & approval engine (LinZe v3.19.0).
 
 Modes (stored in Store setting "approval_policy"):
-- strict:    Every sensitive tool call requires manual approval (safe default for fresh DBs).
-- smart:     Low-risk, reversible actions (read-only shell commands/pipelines, desktop screenshots,
-             small workspace text/markdown overwrites with automatic backup) are auto-approved and
-             logged transparently; destructive/system/external actions still require confirmation.
-- full_auto: Low & medium-risk actions (including desktop control and non-destructive shell)
-             are auto-approved; hard red lines (delete_file, publish_site, sudo/rm -rf/dd/mkfs,
-             launchctl, force-push, secret credential access) ALWAYS require confirmation.
+- autonomous: (DEFAULT) L0 read-only & L1 low-risk reversible auto-run silently with audit logs;
+              L2 runs automatically when authorized by the active task grant; L3 ALWAYS asks.
+- smart:      Conservative read-only/workspace-doc auto-approval; L2/L3 ask.
+- full_auto:  Auto-approves L0/L1/L2 non-destructive actions; L3 hard red lines ALWAYS ask.
+- strict:     Every sensitive tool call requires manual confirmation.
 """
 from __future__ import annotations
 
@@ -17,13 +15,18 @@ import shlex
 import shutil
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
-VALID_MODES = ("strict", "smart", "full_auto")
+from .task_auth import get_active_grant, grant_allows, match_scoped_rule
+
+VALID_MODES = ("autonomous", "strict", "smart", "full_auto")
+DEFAULT_MODE = "autonomous"
 MAX_ALWAYS_ALLOW = 200
 MODE_LABELS = {
+    "autonomous": "自主执行模式（L0/L1 自动执行，任务已授权的 L2 自动执行，L3 重大风险确认）",
+    "smart": "智能自主（仅 L0 只读和工作区文档自动放行）",
+    "full_auto": "全权托管（除 L3 硬红线外自动放行）",
     "strict": "严格模式（全部敏感操作均需确认）",
-    "smart": "智能自主（低风险自动放行并留痕，高风险仍需确认）",
-    "full_auto": "全权托管（除硬红线外自动放行）",
 }
 
 _READONLY_CMDS = {
@@ -31,7 +34,7 @@ _READONLY_CMDS = {
     "cat", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg",
     "sort", "uniq", "cut", "tr", "stat", "file", "du", "df", "ps",
     "which", "whereis", "echo", "printf", "basename", "dirname", "realpath",
-    "readlink", "md5", "shasum", "tree", "cal", "uptime",
+    "readlink", "md5", "shasum", "tree", "cal", "uptime", "free", "lsof",
 }
 _READONLY_SUBCMDS = {
     "git": {"status", "log", "diff", "show", "branch", "tag", "remote", "rev-parse"},
@@ -43,7 +46,11 @@ _READONLY_SUBCMDS = {
     "pip3": {"--version", "list", "show"},
     "brew": {"--version", "list", "info"},
 }
-_SAFE_OVERWRITE_EXTS = {".md", ".txt", ".csv", ".tsv", ".log", ".note", ".json", ".yaml", ".yml", ".html", ".css"}
+_SMART_DOC_EXTS = {".md", ".txt", ".csv", ".tsv", ".log", ".note", ".json", ".yaml", ".yml"}
+_SAFE_OVERWRITE_EXTS = _SMART_DOC_EXTS | {
+    ".html", ".css", ".py", ".js", ".ts", ".sh", ".java", ".xml", ".toml",
+}
+_TEMP_DELETE_PREFIXES = ("/tmp/linze_", "/var/tmp/linze_", "/tmp/pytest-", ".linze_trash/", ".auto_backups/")
 
 _SECRET_TOKENS = (
     ".ssh", ".gnupg", ".aws", ".kube", ".secret", ".secrets",
@@ -57,11 +64,11 @@ _SECRET_TOKENS = (
     "passwords.md", "openclaw.json", "keychain", "cookies",
 )
 _SHELL_DOTFILES = {".zshrc", ".bashrc", ".profile", ".bash_profile", ".zprofile", ".zshenv", ".bash_login"}
+_APPROVAL_SELF_PATHS = ("muse/approval.py", "muse/task_auth.py", "approval_policy")
 _SHELL_HARD_BYPASS_CHARS = ("$", "`", "\n", "\r", ">", "<")
 _GLOB_CHARS = ("*", "?", "[", "]")
 _FIND_PATTERN_FLAGS = frozenset({"-name", "-iname", "-path", "-ipath"})
 
-# Hard red-line patterns that must NEVER be auto-approved in any mode
 _HARD_RED_PATTERNS = [
     re.compile(r"(?:^|[\s;|&/])sudo(?:\s|$)"),
     re.compile(r"(?:^|[\s;|&/])rm\s+[^\n]*-[a-zA-Z]*r"),
@@ -83,6 +90,14 @@ _MEDIUM_RISK_TOKENS = re.compile(
     r"(?:^|[\s;|&/])(?:rm|mv|chmod|chown|kill|pkill|killall|brew|pip|pip3|npm|yarn|pnpm|curl|wget|osascript|open|sed\s+-i|launchctl|git\s+push|git\s+reset|git\s+clean|dd|tee|xargs|eval|exec|env|python3?|perl|ruby|node)(?:\s|$)"
 )
 
+_FAILURE_OUTPUT_PATTERNS = [
+    (re.compile(r"\b(?:has no command|unknown command|no such command)\b", re.I), "命令不存在或当前版本已变更"),
+    (re.compile(r"\bcommand not found\b", re.I), "程序未安装或不在 PATH"),
+    (re.compile(r"\bpermission denied\b", re.I), "权限不足"),
+    (re.compile(r"\b(?:authentication failed|unauthorized|invalid credentials|401 unauthorized)\b", re.I), "鉴权/登录失效"),
+    (re.compile(r"traceback \(most recent call last\)", re.I), "脚本执行抛出异常"),
+]
+
 
 def _touches_secret(text: str) -> bool:
     low = (text or "").lower()
@@ -97,11 +112,51 @@ def _touches_secret(text: str) -> bool:
     return False
 
 
-def _split_and_chains(cmd: str) -> tuple[list[str] | None, str]:
-    """Split on `&&` or `;` outside quotes; every resulting segment is individually read-only checked.
+def _is_temp_cleanup_path(raw_path: str) -> bool:
+    s = (raw_path or "").strip()
+    return any(s.startswith(pref) for pref in _TEMP_DELETE_PREFIXES) or s.endswith(".tmp")
 
-    Rejects single `&` (background exec) and `||`.
-    """
+
+def _strip_benign_stderr_redirects(cmd: str) -> str:
+    """Strip unquoted standalone `2>&1` and `2>/dev/null` stderr silencers before strict checks."""
+    out: list[str] = []
+    quote: str | None = None
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if quote is not None:
+            out.append(ch)
+            if ch == "\\" and quote == '"' and i + 1 < n:
+                out.append(cmd[i + 1])
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if i == 0 or cmd[i - 1].isspace():
+            for tok in ("2>/dev/null", "2>&1"):
+                end = i + len(tok)
+                if cmd.startswith(tok, i) and (end == n or cmd[end].isspace() or cmd[end] in ("|", "&", ";")):
+                    i = end
+                    break
+            else:
+                out.append(ch)
+                i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _split_and_chains(cmd: str) -> tuple[list[str] | None, str]:
+    """Split on `&&` or `;` outside quotes; every stage is individually evaluated."""
     parts: list[str] = []
     buf: list[str] = []
     quote: str | None = None
@@ -163,7 +218,6 @@ def _split_and_chains(cmd: str) -> tuple[list[str] | None, str]:
 
 
 def _split_pipes(seg: str) -> list[str] | None:
-    """Split one && segment on single `|` outside quotes."""
     parts: list[str] = []
     buf: list[str] = []
     quote: str | None = None
@@ -174,7 +228,8 @@ def _split_pipes(seg: str) -> list[str] | None:
         if quote is not None:
             buf.append(ch)
             if ch == "\\" and quote == '"' and i + 1 < n:
-                buf.append(seg[i + 1])
+                buf.append(cmd_next := seg[i + 1])
+                _ = cmd_next
                 i += 2
                 continue
             if ch == quote:
@@ -252,66 +307,13 @@ def _is_home_root_arg(arg: str, base_cwd: Path | None = None) -> bool:
         return True
 
 
-def _strip_benign_stderr_redirects(cmd: str) -> str:
-    """Remove unquoted standalone `2>&1` / `2>/dev/null` stderr silencers before strict safety checks.
-
-    Any other redirection (e.g. `>`, `>>`, `1>`, `>/tmp/x`, `<`, `2>file`) remains intact and blocked.
-    """
-    out: list[str] = []
-    quote: str | None = None
-    i = 0
-    n = len(cmd)
-    while i < n:
-        ch = cmd[i]
-        if quote is not None:
-            out.append(ch)
-            if ch == "\\" and quote == '"' and i + 1 < n:
-                out.append(cmd[i + 1])
-                i += 2
-                continue
-            if ch == quote:
-                quote = None
-            i += 1
-            continue
-        if ch in ("'", '"'):
-            quote = ch
-            out.append(ch)
-            i += 1
-            continue
-        prev_ok = (i == 0 or cmd[i - 1].isspace())
-        if prev_ok:
-            for tok in ("2>/dev/null", "2>&1"):
-                end = i + len(tok)
-                if cmd.startswith(tok, i) and (end == n or cmd[end].isspace() or cmd[end] in ("|", "&")):
-                    i = end
-                    break
-            else:
-                out.append(ch)
-                i += 1
-            continue
-        out.append(ch)
-        i += 1
-    return "".join(out)
-
-
 def is_readonly_shell(cmd: str) -> tuple[bool, str]:
-    """Return (True, reason) only if every `&&` / `|` stage is strictly read-only, non-secret.
-
-    Allows benign secretary chains like:
-      `cd ~/.openclaw/workspace/agents/starbucks && ls -la && find . -iname "*ADT*"`
-      `ls -la /tmp/openclaw/downloads/ 2>/dev/null | grep "12-05"`
-      `mmx vision describe --image uploads/pic.jpg --prompt "..." 2>&1 | head -80`
-      `openclaw browser tabs 2>&1 | head -40`
-    while strictly blocking single `&`, `;`, `||`, `$`, `` ` ``, file redirects `>`/`<`, newlines,
-    unquoted globs (`cat ~/.ss*/id_rsa`), recursive scans of `~` or `/`, secret paths,
-    and write/exec flags (`find -delete/-exec`, `sort -o`, `git -c`).
-    """
+    """Return (True, reason) only if every stage is strictly read-only & non-secret."""
     s = _strip_benign_stderr_redirects((cmd or "").strip()).strip()
     if not s:
         return False, "空命令"
-    # Always reject variable/command substitution, semicolons, redirects, and multiline scripts
     if any(ch in s for ch in _SHELL_HARD_BYPASS_CHARS):
-        return False, "含复合控制符、变量展开或重定向"
+        return False, "含复合控制符、变量展开或文件重定向"
     if _touches_secret(s):
         return False, "涉及敏感凭据路径"
     if any(p.search(s) for p in _HARD_RED_PATTERNS):
@@ -337,7 +339,6 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
                 return False, "空子命令"
             prog = Path(toks[0]).name
             args = toks[1:]
-            # Pure directory change tracked across subsequent `&&` stages
             if prog == "cd":
                 if len(stages) != 1 or len(args) > 1:
                     return False, "cd 用法不支持自动放行"
@@ -352,7 +353,6 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
                 except Exception:
                     return False, "cd 目标目录无效"
                 continue
-            # Quoted globs are ONLY allowed as the literal pattern right after `find -name/-iname/-path/-ipath`
             skip_glob_idxs: set[int] = set()
             if prog == "find":
                 for idx, a in enumerate(args[:-1]):
@@ -362,7 +362,6 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
                 if idx not in skip_glob_idxs and any(ch in a for ch in _GLOB_CHARS):
                     if prog not in ("grep", "egrep", "fgrep", "rg"):
                         return False, f"{prog} 含通配符参数"
-            # Block recursive grep/rg/find/du/tree/ls scanning home root or "/" (exposes dotfiles/secrets)
             if prog in ("grep", "egrep", "fgrep", "rg", "find", "du", "tree", "ls"):
                 is_rec = (
                     prog == "find"
@@ -377,7 +376,6 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
                 if prog in ("grep", "egrep", "fgrep", "rg") and is_rec and len(pos_args) <= 1 and tracked_cwd is not None:
                     if _is_home_root_arg(".", tracked_cwd):
                         return False, f"禁止对主目录或根目录递归执行 {prog}"
-            # Block write/exec flags across read-only commands
             if prog in ("sort", "git", "uniq", "grep", "egrep", "fgrep", "rg"):
                 for a in args:
                     if a in ("-o", "--output", "-T", "--temporary-directory", "--compress-program", "--files0-from", "--exec-path") \
@@ -400,7 +398,6 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
                     return False, "find 含写/执行参数"
                 continue
             if prog == "sed":
-                # Only allow pure line-range prints like `sed -n '60,200p' file`
                 if len(args) < 2 or args[0] != "-n":
                     return False, "sed 仅允许纯只读 `sed -n 'M,Np' 文件`"
                 script = args[1]
@@ -425,7 +422,6 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
                     continue
                 return False, "openclaw 子命令不属于只读范围"
             if prog == "curl":
-                # Allow strictly loopback read-only GET (e.g. local CDP `curl -s http://127.0.0.1:18800/json`)
                 bad_flags = {"-d", "--data", "--data-raw", "--data-binary", "-F", "--form", "-T", "--upload-file",
                              "-o", "--output", "-O", "--remote-name", "-X", "--request", "-H", "--header", "-u", "--user", "-K", "--config"}
                 urls = [a for a in args if a.startswith(("http://", "https://"))]
@@ -447,9 +443,132 @@ def is_readonly_shell(cmd: str) -> tuple[bool, str]:
     return True, "只读查询命令"
 
 
+def analyze_shell_behavior(cmd: str) -> dict[str, Any]:
+    """Structured behavioral risk assessment of a shell command (L0-L3)."""
+    s = (cmd or "").strip()
+    ro_ok, ro_reason = is_readonly_shell(s)
+    touches_sec = _touches_secret(s)
+    red_hit = any(p.search(s) for p in _HARD_RED_PATTERNS)
+    if touches_sec or red_hit or any(p in s for p in _APPROVAL_SELF_PATHS):
+        return {
+            "risk": "L3", "action": "dangerous_shell", "touches_secret": touches_sec,
+            "deletes": bool(re.search(r"\brm\b|-delete", s)), "external_egress": bool(re.search(r"\bcurl\b|\bwget\b|\bgit\s+push\b", s)),
+            "reversible": False, "reason": "涉及敏感凭据、高危命令红线或修改审批边界",
+        }
+    if ro_ok:
+        return {
+            "risk": "L0", "action": "readonly", "touches_secret": False,
+            "deletes": False, "external_egress": False, "reversible": True, "reason": ro_reason,
+        }
+    # Check L1 reversible dev/test commands inside authorized workspace
+    cleaned = _strip_benign_stderr_redirects(s).strip()
+    if not any(ch in cleaned for ch in (*_SHELL_HARD_BYPASS_CHARS, "&")):
+        try:
+            toks = shlex.split(cleaned)
+        except ValueError:
+            toks = []
+        if toks:
+            prog = Path(toks[0]).name
+            args = toks[1:]
+            if prog == "mkdir" and not any(_touches_secret(a) for a in args):
+                return {"risk": "L1", "action": "create_dir", "touches_secret": False, "deletes": False, "external_egress": False, "reversible": True, "reason": "创建工作目录（可逆）"}
+            if prog == "git" and args and args[0] in ("checkout", "switch") and "-b" in args:
+                return {"risk": "L1", "action": "create_branch", "touches_secret": False, "deletes": False, "external_egress": False, "reversible": True, "reason": "创建 Git 开发分支（可逆）"}
+            if prog in ("python3", "python") and args[:2] in (["-m", "unittest"], ["-m", "pytest"]):
+                return {"risk": "L1", "action": "run_tests", "touches_secret": False, "deletes": False, "external_egress": False, "reversible": True, "reason": "运行自动化测试"}
+            if prog in ("python3", "python") and len(args) >= 2 and args[:2] == ["-m", "py_compile"]:
+                return {"risk": "L1", "action": "run_tests", "touches_secret": False, "deletes": False, "external_egress": False, "reversible": True, "reason": "运行语法编译校验"}
+            if prog == "pytest":
+                return {"risk": "L1", "action": "run_tests", "touches_secret": False, "deletes": False, "external_egress": False, "reversible": True, "reason": "运行 pytest 测试"}
+            if prog == "node" and len(args) >= 2 and args[0] == "--check":
+                return {"risk": "L1", "action": "run_tests", "touches_secret": False, "deletes": False, "external_egress": False, "reversible": True, "reason": "运行 JS 语法校验"}
+            if prog == "rm" and len(args) == 1 and _is_temp_cleanup_path(args[0]):
+                return {"risk": "L1", "action": "cleanup_temp", "touches_secret": False, "deletes": True, "external_egress": False, "reversible": True, "reason": "清理任务生成的临时文件"}
+            if prog == "launchctl" and args and args[0] == "kickstart":
+                return {"risk": "L2", "action": "restart_service", "touches_secret": False, "deletes": False, "external_egress": False, "reversible": True, "reason": "重启本机服务（需任务授权）"}
+    return {
+        "risk": "L2", "action": "shell_exec", "touches_secret": False,
+        "deletes": bool(re.search(r"\brm\b", s)),
+        "external_egress": bool(re.search(r"\bcurl\b|\bwget\b|\bgit\s+push\b", s)),
+        "reversible": False, "reason": f"非只读命令（{ro_reason}）",
+    }
+
+
+def verify_command_outcome(returncode: int, stdout: str, stderr: str) -> dict[str, Any]:
+    """Detect false success when exit code is 0 (e.g. masked by `| head -80`)."""
+    combined = f"{stdout or ''}\n{stderr or ''}"
+    for pat, label in _FAILURE_OUTPUT_PATTERNS:
+        m = pat.search(combined)
+        if m:
+            tip = "建议先调用 get_cli_help 查看当前版本支持的子命令。" if "command" in label or "版本" in label else "请检查权限、账号登录状态或改用替代工具。"
+            return {
+                "ok": False,
+                "exit_code": int(returncode),
+                "error_detected": True,
+                "reason": f"{label}（命中: {m.group(0)[:60]}）",
+                "suggested_recovery": tip,
+            }
+    if int(returncode) != 0:
+        return {
+            "ok": False,
+            "exit_code": int(returncode),
+            "error_detected": True,
+            "reason": f"命令退出码非 0（{returncode}）",
+            "suggested_recovery": "检查参数或改用结构化只读工具。",
+        }
+    return {"ok": True, "exit_code": 0, "error_detected": False, "reason": "ok", "suggested_recovery": ""}
+
+
+def humanize_approval(tool_name: str, args: dict, risk: str, reason: str) -> dict[str, str]:
+    """Produce plain-language purpose/impact/reversibility summary for approval cards."""
+    rl = {"low": "L0 低风险", "L0": "L0 只读", "L1": "L1 低风险可逆", "medium": "L2 中等风险", "L2": "L2 中等风险", "high": "L3 重大风险", "L3": "L3 重大风险"}.get(risk, "L2 中等风险")
+    if tool_name == "delete_file":
+        target = str(args.get("path") or "")
+        return {
+            "purpose": f"需要删除文件或目录「{target}」",
+            "impact": "将永久移除工作区中的该文件（不会影响系统其他位置）",
+            "reversibility": "不可自动撤销（除非已有外部备份）",
+            "risk_level": rl,
+            "technical_detail": f"delete_file(path={target})",
+        }
+    if tool_name == "publish_site":
+        return {
+            "purpose": f"需要将站点「{args.get('slug')}」公开发布到外部服务器",
+            "impact": "发布后外部访客可访问该页面内容",
+            "reversibility": "可通过覆盖旧版本或下线回滚",
+            "risk_level": rl,
+            "technical_detail": f"publish_site(slug={args.get('slug')})",
+        }
+    if tool_name == "write_file":
+        target = str(args.get("path") or "")
+        return {
+            "purpose": f"需要修改并保存文件「{target}」",
+            "impact": f"写入约 {len(str(args.get('content') or ''))} 字内容",
+            "reversibility": "覆盖前会自动备份到 .auto_backups/，可随时恢复",
+            "risk_level": rl,
+            "technical_detail": f"write_file(path={target})",
+        }
+    if tool_name == "run_shell":
+        cmd = str(args.get("command") or "")
+        return {
+            "purpose": f"需要执行一项系统命令（原因：{reason}）",
+            "impact": "可能涉及非白名单操作或外部交互",
+            "reversibility": "视具体命令而定，建议展开技术详情核对",
+            "risk_level": rl,
+            "technical_detail": cmd[:500],
+        }
+    return {
+        "purpose": f"需要执行敏感操作「{tool_name}」（原因：{reason}）",
+        "impact": "可能修改系统状态、桌面或外部服务",
+        "reversibility": "请确认目标与范围无误后放行",
+        "risk_level": rl,
+        "technical_detail": f"{tool_name}({str(args)[:300]})",
+    }
+
+
 def get_policy(store) -> str:
-    val = store.get_setting("approval_policy", "strict")
-    return val if val in VALID_MODES else "strict"
+    val = store.get_setting("approval_policy", DEFAULT_MODE)
+    return val if val in VALID_MODES else DEFAULT_MODE
 
 
 def set_policy(store, mode: str) -> dict:
@@ -474,11 +593,59 @@ def record_auto_approval(store, tool: str, summary: str, risk: str, reason: str)
         "risk": risk,
         "reason": reason,
     })
-    store.set_setting("auto_approval_log", logs[-100:])
+    store.set_setting("auto_approval_log", logs[-300:])
+
+
+def record_blocked_action(store, tool: str, summary: str, risk: str, reason: str) -> None:
+    logs = list(store.get_setting("blocked_approval_log", []) or [])
+    logs.append({
+        "at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "tool": tool,
+        "summary": (summary or "")[:200],
+        "risk": risk,
+        "reason": reason,
+    })
+    store.set_setting("blocked_approval_log", logs[-200:])
+
+
+def approval_audit_summary(store) -> dict[str, Any]:
+    """Real DB-backed audit metrics for today (zero fabricated numbers)."""
+    from .task_auth import list_active_grants, list_scoped_rules
+
+    today = datetime.now().strftime("%Y-%m-%d")
+    auto_logs = store.get_setting("auto_approval_log", []) or []
+    blocked_logs = store.get_setting("blocked_approval_log", []) or []
+    today_auto = sum(1 for x in auto_logs if str(x.get("at") or "").startswith(today))
+    today_blocked = sum(1 for x in blocked_logs if str(x.get("at") or "").startswith(today))
+    manual_rows = store._all(
+        "SELECT status, COUNT(*) AS n FROM pending_actions WHERE created_at LIKE ? GROUP BY status",
+        (today + "%",),
+    )
+    by_st = {r["status"]: int(r["n"]) for r in manual_rows}
+    pending_total = store._one("SELECT COUNT(*) AS n FROM pending_actions WHERE status='pending'")["n"]
+    completed_tasks = store._one(
+        "SELECT COUNT(*) AS n FROM bot_tasks WHERE status='done' AND finished_at LIKE ?", (today + "%",)
+    )["n"]
+    return {
+        "ok": True,
+        "date": today,
+        "mode": get_policy(store),
+        "today_auto": today_auto,
+        "today_manual_approved": by_st.get("approved", 0),
+        "today_manual_rejected": by_st.get("rejected", 0),
+        "today_manual_total": sum(by_st.values()),
+        "today_blocked": today_blocked,
+        "pending_count": int(pending_total),
+        "completed_tasks": int(completed_tasks),
+        "active_grants": list_active_grants(store, 20),
+        "scoped_rules": list_scoped_rules(store),
+        "always_allow": list_always_allow(store),
+        "recent_auto_logs": list(reversed(auto_logs[-30:])),
+        "recent_blocked_logs": list(reversed(blocked_logs[-20:])),
+    }
 
 
 def backup_before_overwrite(workspace: Path, target: Path) -> str | None:
-    """Save a reversible copy of an existing workspace file before auto-overwriting it."""
     try:
         if not target.is_file():
             return None
@@ -493,22 +660,28 @@ def backup_before_overwrite(workspace: Path, target: Path) -> str | None:
 
 
 def is_hard_red_line(tool_name: str, args: dict) -> tuple[bool, str]:
-    """Return (True, reason) for operations that must NEVER be auto-approved or always-allowed."""
-    if tool_name in ("delete_file", "publish_site"):
-        return True, "高危红线：删除/对外发布站点必须人工确认"
+    """L3 operations that must NEVER be auto-approved or always-allowed."""
+    if tool_name == "delete_file":
+        raw_p = str(args.get("path") or "")
+        if _is_temp_cleanup_path(raw_p):
+            return False, ""
+        return True, "L3 高危红线：删除用户原始文件必须人工确认"
+    if tool_name == "publish_site":
+        return True, "L3 高危红线：对外发布站点必须人工确认"
     if tool_name == "write_file":
         raw_p = str(args.get("path") or "")
-        if _touches_secret(raw_p) or Path(raw_p).name.lower() in _SHELL_DOTFILES:
-            return True, "涉及敏感凭据或 Shell 启动配置"
+        if _touches_secret(raw_p) or Path(raw_p).name.lower() in _SHELL_DOTFILES or any(p in raw_p for p in _APPROVAL_SELF_PATHS):
+            return True, "L3 涉及敏感凭据、Shell 启动配置或审批边界文件"
     if tool_name == "run_shell":
         cmd = str(args.get("command") or "")
         if _touches_secret(cmd):
             return True, "命令涉及敏感凭据路径"
+        if any(p in cmd for p in _APPROVAL_SELF_PATHS):
+            return True, "禁止自行修改审批系统权限边界"
         if any(p.search(cmd) for p in _HARD_RED_PATTERNS):
             return True, "命中高危命令红线"
         if any(ch in cmd for ch in ("$IFS", "$(", "`", "${")):
             return True, "含 Shell 变量/命令替换，禁止自动放行"
-        # Token-level basename check catches /bin/rm, /usr/bin/dd, /usr/bin/find -delete, etc.
         try:
             toks = shlex.split(cmd)
         except ValueError:
@@ -516,6 +689,8 @@ def is_hard_red_line(tool_name: str, args: dict) -> tuple[bool, str]:
         if toks:
             prog = Path(toks[0]).name.lower()
             if prog in ("rm", "dd", "mkfs", "fdisk", "sudo", "shutdown", "reboot", "halt"):
+                if prog == "rm" and len(toks) == 2 and _is_temp_cleanup_path(toks[1]):
+                    return False, ""
                 return True, f"命中高危命令：{prog}"
             if prog == "find" and any(a in ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf") for a in toks[1:]):
                 return True, "find 含删除/执行参数"
@@ -523,11 +698,6 @@ def is_hard_red_line(tool_name: str, args: dict) -> tuple[bool, str]:
 
 
 def rule_key_for(tool_name: str, args: dict) -> str:
-    """Stable collision-free permission key for persistent Always-Allow grants.
-
-    Uses a SHA-256 digest of the FULL normalized shell command so two different
-    scripts sharing the same prefix can never collide and bypass approval.
-    """
     if tool_name == "run_shell":
         cmd = " ".join(str(args.get("command") or "").strip().split())
         digest = hashlib.sha256(cmd.encode("utf-8")).hexdigest()[:16]
@@ -547,7 +717,6 @@ def list_always_allow(store) -> list[dict]:
 
 
 def grant_always_allow(store, tool_name: str, args: dict, summary: str = "") -> dict:
-    """Persist a bounded Always-Allow rule unless blocked by hard red lines."""
     red, reason = is_hard_red_line(tool_name, args)
     if red:
         return {"ok": False, "error": f"不可加入始终允许：{reason}"}
@@ -583,66 +752,120 @@ def _has_always_allow(store, tool_name: str, args: dict) -> str | None:
     return None
 
 
-def evaluate(store, workspace: Path, tool_name: str, args: dict) -> tuple[bool, str, str]:
-    """Decide whether to auto-approve a sensitive tool call.
+def _classify_tool_call(tool_name: str, args: dict) -> tuple[str, str, str, str]:
+    """Return (risk_level: L0..L3, action, resource_scope, reason)."""
+    if tool_name == "desktop_screenshot":
+        return "L0", "readonly", "desktop", "只读截屏，低风险可逆"
+    if tool_name == "delete_file":
+        raw_p = str(args.get("path") or "")
+        if _is_temp_cleanup_path(raw_p):
+            return "L1", "cleanup_temp", raw_p, "清理本任务生成的临时文件"
+        return "L3", "delete_user_data", raw_p, "删除用户原始文件必须确认"
+    if tool_name == "create_site":
+        html_txt = str(args.get("html") or "")
+        if len(html_txt) <= 500_000:
+            return "L1", "write_report", f"sites/{args.get('slug')}", "本地沙箱站点创建/更新（CSP sandbox 隔离 + 自动备份）"
+        return "L2", "deploy_service", f"sites/{args.get('slug')}", "站点 HTML 过大（>500KB）"
+    if tool_name == "publish_site":
+        return "L3", "publish_site", str(args.get("slug") or ""), "对外公开发布站点"
+    if tool_name == "write_file":
+        raw_p = str(args.get("path") or "")
+        ext = Path(raw_p).suffix.lower()
+        content = str(args.get("content") or "")
+        if ext in _SAFE_OVERWRITE_EXTS and len(content) <= 100_000:
+            return "L1", "code_edit", raw_p, "工作区文档/代码修改（自动备份原文件）"
+        return "L2", "write_file", raw_p, "非文本或超大文件覆盖"
+    if tool_name == "run_shell":
+        beh = analyze_shell_behavior(str(args.get("command") or ""))
+        return beh["risk"], beh["action"], str(args.get("command") or "")[:120], beh["reason"]
+    if tool_name.startswith("mcp__"):
+        # Read-only MCP tool naming heuristic; writes stay L2 unless scoped rule granted
+        low = tool_name.lower()
+        if any(tok in low for tok in ("get", "list", "read", "search", "fetch", "query", "status", "inspect")):
+            return "L0", "mcp_readonly", tool_name.split("__")[1], "MCP 只读查询工具"
+        return "L2", "mcp_call", tool_name.split("__")[1], "MCP 外部写操作"
+    if tool_name in ("desktop_app_action", "desktop_smart_action"):
+        return "L2", "desktop_control", str(args.get("app") or "desktop"), "桌面键鼠操作"
+    if tool_name == "cf_pages_deploy":
+        return "L2", "deploy_service", str(args.get("slug") or ""), "Cloudflare Pages 部署"
+    return "L2", tool_name, "", "敏感操作"
 
-    Returns (auto_approve: bool, risk: "low"|"medium"|"high", reason: str).
-    """
-    # Hard red lines NEVER auto-approve or bypass via always-allow in any mode
+
+def evaluate(store, workspace: Path, tool_name: str, args: dict, *,
+             task_grant: dict[str, Any] | None = None,
+             conversation_id: int | None = None) -> tuple[bool, str, str]:
+    """Behavioral L0-L3 risk evaluation returning `(auto_approve, legacy_risk, reason)`."""
     red, red_reason = is_hard_red_line(tool_name, args)
     if red:
+        record_blocked_action(store, tool_name, str(args)[:120], "L3", red_reason)
         return False, "high", red_reason
 
-    # User-granted persistent Always-Allow rules (bounded, revocable, non-red-line only)
+    lvl, action, scope, reason = _classify_tool_call(tool_name, args)
+    legacy_risk = {"L0": "low", "L1": "low", "L2": "medium", "L3": "high"}.get(lvl, "high")
+
+    # Persistent legacy exact-match always-allow rules
     granted = _has_always_allow(store, tool_name, args)
     if granted:
         return True, "low", f"命中始终允许规则（{granted[:48]}）"
+
+    # Scoped dynamic authorization rules (program_readonly, workspace_readonly, mcp_readonly, etc.)
+    active_g = task_grant or get_active_grant()
+    srule = match_scoped_rule(
+        store,
+        tool=tool_name,
+        action=action,
+        resource_scope=scope,
+        risk=lvl,
+        task_id=str((active_g or {}).get("task_id") or ""),
+        conversation_id=conversation_id,
+    )
+    if srule:
+        return True, legacy_risk, f"命中范围授权规则（{srule.get('label') or srule.get('rule_type')}）"
 
     mode = get_policy(store)
     if mode == "strict":
         return False, "manual", "当前为严格模式"
 
-    if tool_name == "desktop_screenshot":
-        return True, "low", "只读截屏，低风险可逆"
+    # Task-level authorization inheritance (L0/L1/explicitly authorized L2!)
+    if mode in ("autonomous", "full_auto") and active_g:
+        tg_ok, tg_reason = grant_allows(active_g, tool=tool_name, action=action, risk=lvl, scope="workspace" if tool_name == "write_file" else "")
+        if tg_ok:
+            return True, legacy_risk, tg_reason
 
-    if tool_name == "create_site":
-        html_txt = str(args.get("html") or "")
-        if len(html_txt) <= 500_000:
+    if mode == "autonomous":
+        if lvl in ("L0", "L1"):
+            return True, "low", f"{lvl} 自动执行：{reason}"
+        return False, "medium", f"{lvl} 需要任务授权或人工确认：{reason}"
+
+    if mode == "smart":
+        if tool_name == "desktop_screenshot":
+            return True, "low", "只读截屏，低风险可逆"
+        if tool_name == "create_site" and lvl == "L1":
             return True, "low", "本地沙箱站点创建/更新（自动备份旧版本，CSP sandbox 隔离）"
-        return False, "medium", "站点 HTML 过大（>500KB），需人工确认"
+        if tool_name == "write_file":
+            raw_p = str(args.get("path") or "")
+            if Path(raw_p).suffix.lower() in _SMART_DOC_EXTS and len(str(args.get("content") or "")) <= 50_000:
+                return True, "low", "工作区文档覆盖（已自动备份原文件）"
+            return False, "medium", "非文档类文件覆盖需确认"
+        if tool_name == "run_shell":
+            ro_ok, ro_reason = is_readonly_shell(str(args.get("command") or ""))
+            if ro_ok:
+                return True, "low", ro_reason
+            return False, "medium", f"非只读命令（{ro_reason}），需人工确认"
+        return False, "medium", reason
 
-    if tool_name == "write_file":
-        raw_p = str(args.get("path") or "")
-        ext = Path(raw_p).suffix.lower()
-        content = str(args.get("content") or "")
-        if _touches_secret(raw_p):
-            return False, "high", "涉及敏感凭据文件"
-        if ext in _SAFE_OVERWRITE_EXTS and len(content) <= 50_000:
-            return True, "low", "工作区文档覆盖（已自动备份原文件）"
-        if mode == "full_auto" and len(content) <= 100_000:
-            return True, "medium", "全权托管：工作区文件覆盖（已自动备份原文件）"
-        return False, "medium", "非文档类文件覆盖需确认"
-
-    if tool_name == "run_shell":
-        cmd = str(args.get("command") or "")
-        if _touches_secret(cmd):
-            return False, "high", "命令涉及敏感凭据路径"
-        if any(p.search(cmd) for p in _HARD_RED_PATTERNS):
-            return False, "high", "命中高危命令红线"
-        ro_ok, ro_reason = is_readonly_shell(cmd)
-        if ro_ok:
-            return True, "low", ro_reason
-        if mode == "full_auto":
-            if any(ch in cmd for ch in (*_SHELL_HARD_BYPASS_CHARS, "&")) or any(ch in cmd for ch in _GLOB_CHARS):
+    if mode == "full_auto":
+        if tool_name == "run_shell":
+            cmd = str(args.get("command") or "")
+            cleaned = _strip_benign_stderr_redirects(cmd)
+            if any(ch in cleaned for ch in (*_SHELL_HARD_BYPASS_CHARS, "&")) or any(ch in cleaned for ch in _GLOB_CHARS):
                 return False, "high", "含复合符/重定向/展开/通配符，需人工确认"
+            ro_ok, ro_reason = is_readonly_shell(cmd)
+            if ro_ok or lvl in ("L0", "L1"):
+                return True, "low", ro_reason if ro_ok else reason
             if _MEDIUM_RISK_TOKENS.search(cmd):
                 return False, "high", "变更/系统/外部命令需人工确认"
             return True, "medium", "全权托管：常规非破坏性命令"
-        return False, "medium", f"非只读命令（{ro_reason}），需人工确认"
-
-    if tool_name in ("desktop_app_action", "desktop_smart_action"):
-        if mode == "full_auto":
-            return True, "medium", "全权托管：桌面控制操作"
-        return False, "medium", "桌面控制涉及键鼠输入，需人工确认"
+        return True, legacy_risk, f"全权托管：{reason}"
 
     return False, "high", "未知敏感操作，默认人工确认"

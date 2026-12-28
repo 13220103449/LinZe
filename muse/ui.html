@@ -1613,32 +1613,41 @@ function renderPending(items){
     const card = document.createElement('div'); card.className = 'approval-card';
     const ts = p.created_at ? ` · ${fmtTime(p.created_at)}` : '';
     const sum = String(p.summary || '');
-    const isLong = sum.length > 220 || sum.includes('\n');
-    card.innerHTML = `<div class="ah">🔐 需要你授权 #${p.id}${esc(ts)}</div><div class="as"></div>
-      <div class="ab"><button class="btn primary">允许</button><button class="btn" title="仅非红线操作可记住，后续可在审批设置中撤销">始终允许</button><button class="btn">拒绝</button></div>`;
+    const hz = p.humanized || {};
+    const riskBadge = hz.risk_level ? `<span class="badge" style="margin-left:6px;font-size:11px">${esc(hz.risk_level)}</span>` : '';
+    const techTxt = hz.technical_detail || sum;
+    card.innerHTML = `<div class="ah">🔐 需要你确认 #${p.id}${esc(ts)}${riskBadge}</div>
+      <div class="as"></div>
+      <div class="ab"><button class="btn primary">允许</button><button class="btn" title="仅在本次任务内放行同类操作">本任务允许</button><button class="btn" title="仅非红线操作可记住，后续可在审批设置中撤销">始终允许</button><button class="btn">拒绝</button></div>`;
     const asEl = card.querySelector('.as');
-    if (isLong){
+    if (hz.purpose){
+      asEl.innerHTML = `<div style="font-size:13px;line-height:1.45"><b>${esc(hz.purpose)}</b>`
+        + (hz.impact ? `<div class="hint" style="margin-top:3px">影响：${esc(hz.impact)}</div>` : '')
+        + (hz.reversibility ? `<div class="hint" style="margin-top:2px">可恢复性：${esc(hz.reversibility)}</div>` : '')
+        + `<details style="margin-top:5px"><summary style="cursor:pointer;font-size:12px;color:var(--muted)">技术详情</summary><pre style="white-space:pre-wrap;word-break:break-all;margin:4px 0 0;font-size:11px">${esc(techTxt)}</pre></details></div>`;
+    } else if (sum.length > 220 || sum.includes('\n')){
       const short = sum.replace(/\s+/g, ' ').slice(0, 180) + '…';
       asEl.innerHTML = `<details><summary style="cursor:pointer">${esc(short)}</summary><pre style="white-space:pre-wrap;word-break:break-all;margin:6px 0 0;font-size:12px">${esc(sum)}</pre></details>`;
     } else {
       asEl.textContent = sum;
     }
-    const [ok, alwaysBtn, no] = card.querySelectorAll('button');
-    const resolve = async (approve, alwaysAllow = false) => {
-      ok.disabled = alwaysBtn.disabled = no.disabled = true;
+    const [ok, taskBtn, alwaysBtn, no] = card.querySelectorAll('button');
+    const resolve = async (approve, alwaysAllow = false, scopeType = '') => {
+      ok.disabled = taskBtn.disabled = alwaysBtn.disabled = no.disabled = true;
       card.querySelector('.ah').textContent = approve ? '⏳ 执行中…' : '已拒绝';
       showTyping(true);
       try {
-        const r = await api('/api/pending/resolve', { id: p.id, approve, always_allow: alwaysAllow });
-        card.querySelector('.ah').textContent = approve ? (alwaysAllow ? '✅ 已允许并记住规则' : '✅ 已允许') : '🚫 已拒绝';
+        const r = await api('/api/pending/resolve', { id: p.id, approve, always_allow: alwaysAllow, scope_type: scopeType });
+        card.querySelector('.ah').textContent = approve ? (scopeType==='task' ? '✅ 已允许（本次任务）' : (alwaysAllow ? '✅ 已允许并记住规则' : '✅ 已允许')) : '🚫 已拒绝';
         if (r.always_allow_note) showErr(r.always_allow_note);
         if (r.error) showErr(r.error);
       } catch(e){ showErr(e.message); }
       showTyping(false); await poll(); await loadOverview();
     };
-    ok.onclick = () => resolve(true, false);
-    alwaysBtn.onclick = () => resolve(true, true);
-    no.onclick = () => resolve(false, false);
+    ok.onclick = () => resolve(true, false, 'once');
+    taskBtn.onclick = () => resolve(true, false, 'task');
+    alwaysBtn.onclick = () => resolve(true, true, '');
+    no.onclick = () => resolve(false, false, '');
     pendingCards.set(p.id, card);
     $('#stream').appendChild(card);
   }
@@ -4095,19 +4104,46 @@ function openSettingsModal(tab='general'){
       } else if (t === 'approval'){
         const ap = await api('/api/approval');
         if (stale()) return;
-        const mode = ap.mode || 'strict';
+        const mode = ap.mode || 'autonomous';
         const modes = ap.modes || [
+          { id:'autonomous', label:'自主执行模式（L0/L1 自动执行，任务已授权的 L2 自动执行，L3 重大风险确认）' },
+          { id:'smart', label:'智能自主（仅 L0 只读和工作区文档自动放行）' },
+          { id:'full_auto', label:'全权托管（除 L3 硬红线外自动放行）' },
           { id:'strict', label:'严格模式（全部敏感操作均需确认）' },
-          { id:'smart', label:'智能自主（低风险自动放行并留痕，高危仍需确认）' },
-          { id:'full_auto', label:'全权托管（除硬红线外自动放行）' },
         ];
+        const au = ap.audit || {};
         const rules = ap.always_allow || [];
-        const logs = ap.logs || [];
+        const srules = au.scoped_rules || [];
+        const grants = au.active_grants || [];
+        const logs = au.recent_auto_logs || ap.logs || [];
+        const blockedLogs = au.recent_blocked_logs || [];
         const modeBtns = modes.map(m => `
           <label style="display:flex;align-items:center;gap:8px;padding:8px 10px;margin-top:6px;border:1px solid ${m.id===mode?'var(--accent)':'var(--line-strong)'};border-radius:10px;cursor:pointer;background:${m.id===mode?'rgba(37,99,235,.08)':'var(--panel)'}">
             <input type="radio" name="apMode" value="${esc(m.id)}" ${m.id===mode?'checked':''}>
             <span style="font-size:13px">${esc(m.label)}</span>
           </label>`).join('');
+        const statsHtml = `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px">
+          <div style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center"><div style="font-size:18px;font-weight:700">${au.today_auto ?? 0}</div><div class="hint">今日自动执行</div></div>
+          <div style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center"><div style="font-size:18px;font-weight:700">${au.today_manual_total ?? 0}</div><div class="hint">今日人工确认</div></div>
+          <div style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center"><div style="font-size:18px;font-weight:700;color:#b91c1c">${au.today_blocked ?? 0}</div><div class="hint">今日阻止高危</div></div>
+          <div style="background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px;text-align:center"><div style="font-size:18px;font-weight:700">${au.completed_tasks ?? 0}</div><div class="hint">今日完成任务</div></div>
+        </div><div class="hint" style="margin-top:6px">统计日期：${esc(au.date || '今天')} · 全部来源于真实数据库（待审批 ${au.pending_count ?? 0} 项）。</div>`;
+        const grantRows = grants.length ? grants.map(g => `
+          <div class="mem-row" style="align-items:center">
+            <div class="mc" style="flex:1;min-width:0">
+              <b>${esc((g.instruction || '').slice(0, 60))}</b> <span class="badge">${esc(g.max_risk || 'L1')}</span>
+              <div class="hint" style="margin-top:2px"><code>${esc(g.task_id)}</code> · 到期 ${esc(g.expires_at || '')}</div>
+            </div>
+            <button class="btn" data-tg-rev="${esc(g.task_id)}" style="padding:4px 10px;font-size:12px;color:#b91c1c;flex-shrink:0">撤销</button>
+          </div>`).join('') : '<div class="hint">当前没有活跃的临时任务授权（任务结束或过期会自动释放）。</div>';
+        const sruleRows = srules.length ? srules.map(sr => `
+          <div class="mem-row" style="align-items:center">
+            <div class="mc" style="flex:1;min-width:0">
+              <b>${esc(sr.label || sr.rule_type)}</b> <span class="badge">${esc(sr.max_risk || 'L0')}</span>
+              <div class="hint" style="margin-top:2px">类型：${esc(sr.rule_type)} · 工具：<code>${esc(sr.tool)}</code> · 动作：<code>${esc(sr.action)}</code> · 范围：<code>${esc(sr.resource_scope)}</code></div>
+            </div>
+            <button class="btn" data-sr-rev="${esc(sr.id)}" style="padding:4px 10px;font-size:12px;color:#b91c1c;flex-shrink:0">撤销</button>
+          </div>`).join('') : '<div class="hint">暂无范围授权规则。在审批卡片点击「本任务允许」或通过 API 添加后可在此撤销。</div>';
         const ruleRows = rules.length ? rules.map(rl => `
           <div class="mem-row" style="align-items:center">
             <div class="mc" style="flex:1;min-width:0">
@@ -4115,26 +4151,43 @@ function openSettingsModal(tab='general'){
               <div class="hint" style="margin-top:2px;word-break:break-all"><code>${esc(rl.key)}</code> · ${esc(rl.created_at || '')}</div>
             </div>
             <button class="btn" data-aa-rev="${esc(rl.key)}" style="padding:4px 10px;font-size:12px;color:#b91c1c;flex-shrink:0">撤销</button>
-          </div>`).join('') : '<div class="hint">当前没有记住任何「始终允许」规则。在聊天审批卡片点击「始终允许」后，会集中显示在这里供你随时撤销（硬红线操作永远无法加入）。</div>';
-        const logRows = logs.length ? logs.slice(0, 20).map(lg => `
+          </div>`).join('') : '<div class="hint">当前没有记住任何旧版精确命令「始终允许」规则。</div>';
+        const logRows = logs.length ? logs.slice(0, 30).map(lg => `
           <div class="hint" style="padding:6px 0;border-bottom:1px solid var(--line)">
             <b>${esc(lg.tool || '')}</b> · ${esc(lg.at || '')} · <span class="badge">${esc(lg.risk || '')}</span><br>
             ${esc(lg.summary || '')}（原因：${esc(lg.reason || '')}）
           </div>`).join('') : '<div class="hint">暂无自主放行留痕记录。</div>';
-        pane.innerHTML = `<div class="set-card"><h4>自主审批策略</h4>
+        const blockedRows = blockedLogs.length ? blockedLogs.slice(0, 20).map(lg => `
+          <div class="hint" style="padding:6px 0;border-bottom:1px solid var(--line)">
+            <b style="color:#b91c1c">${esc(lg.tool || '')}</b> · ${esc(lg.at || '')} · <span class="badge">${esc(lg.risk || 'L3')}</span><br>
+            ${esc(lg.summary || '')}（拦截原因：${esc(lg.reason || '')}）
+          </div>`).join('') : '<div class="hint">今日暂无被拦截的高危操作。</div>';
+        pane.innerHTML = `<div class="set-card"><h4>今日自主执行统计</h4>${statsHtml}</div>
+        <div class="set-card"><h4>自主审批策略</h4>
           ${modeBtns}
           <div style="margin-top:10px;display:flex;gap:8px;align-items:center">
             <button class="btn primary" id="apSaveBtn">保存策略</button>
             <span class="hint" id="apMsg"></span>
           </div>
         </div>
-        <div class="set-card"><h4>始终允许规则（${rules.length} / 200）</h4>${ruleRows}</div>
-        <div class="set-card"><h4>最近自主放行记录（${logs.length}）</h4>${logRows}</div>`;
+        <div class="set-card"><h4>当前活跃任务授权（${grants.length}）</h4>${grantRows}</div>
+        <div class="set-card"><h4>范围授权规则（${srules.length}）</h4>${sruleRows}</div>
+        <div class="set-card"><h4>精确命令始终允许规则（${rules.length} / 200）</h4>${ruleRows}</div>
+        <div class="set-card"><details><summary style="cursor:pointer;font-weight:600">最近自主放行记录（${logs.length}）</summary><div style="margin-top:8px">${logRows}</div></details></div>
+        <div class="set-card"><details><summary style="cursor:pointer;font-weight:600">已阻止高危操作（${blockedLogs.length}）</summary><div style="margin-top:8px">${blockedRows}</div></details></div>`;
         $('#apSaveBtn').onclick = async () => {
-          const sel = pane.querySelector('input[name="apMode"]:checked')?.value || 'strict';
+          const sel = pane.querySelector('input[name="apMode"]:checked')?.value || 'autonomous';
           const r = await api('/api/approval/set', { mode: sel });
           $('#apMsg').textContent = r.ok ? `已切换：${r.label || sel}` : (r.error || '保存失败');
         };
+        pane.querySelectorAll('[data-tg-rev]').forEach(b => b.onclick = async () => {
+          await api('/api/approval/grant/revoke', { task_id: b.dataset.tgRev });
+          show('approval');
+        });
+        pane.querySelectorAll('[data-sr-rev]').forEach(b => b.onclick = async () => {
+          await api('/api/approval/scoped_rules/revoke', { id: Number(b.dataset.srRev) });
+          show('approval');
+        });
         pane.querySelectorAll('[data-aa-rev]').forEach(b => b.onclick = async () => {
           const key = b.dataset.aaRev;
           if (!confirm(`确认撤销始终允许规则：\n${key}？`)) return;

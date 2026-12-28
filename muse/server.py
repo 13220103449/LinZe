@@ -232,13 +232,20 @@ def make_handler(agent, cfg):
 
         def _state(self, after: int = 0, cid: int | None = None) -> dict:
             from . import __version__ as APP_VERSION
+            from .approval import _classify_tool_call, humanize_approval
             from .clarify import list_pending_clarifications
             from .display_sanitize import sanitize_message_for_display
             raw_msgs = store.messages_after(after, cid) if after else store.recent_messages(120, conversation_id=cid)
+            pending_items = []
+            for p in store.list_pending():
+                item = dict(p)
+                lvl, _, _, rsn = _classify_tool_call(item.get("tool", ""), item.get("args") or {})
+                item["humanized"] = humanize_approval(item.get("tool", ""), item.get("args") or {}, lvl, rsn)
+                pending_items.append(item)
             return {
                 "version": APP_VERSION,
                 "messages": [sanitize_message_for_display(m) for m in raw_msgs],
-                "pending": store.list_pending(),
+                "pending": pending_items,
                 "clarifications": list_pending_clarifications(store, cid),
                 "bots": store.list_bots(),
                 "conversations": store.list_conversations(),
@@ -1085,7 +1092,10 @@ def make_handler(agent, cfg):
                     return self._send(200 if r.get("ok") else 400, r)
                 if path == "/api/pending/resolve":
                     return self._send(200, agent.resolve_pending(
-                        int(body["id"]), bool(body.get("approve")), bool(body.get("always_allow"))
+                        int(body["id"]),
+                        bool(body.get("approve")),
+                        bool(body.get("always_allow")),
+                        str(body.get("scope_type") or ""),
                     ))
                 if path == "/api/pending/dismiss_all":
                     pending_ids = [int(p["id"]) for p in store.list_pending("pending", auto_expire=False)]

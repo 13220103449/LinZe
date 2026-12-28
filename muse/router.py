@@ -14,8 +14,13 @@ CORE_TOOLS = {
 
 TOOL_GROUPS = {
     "web": ({"web_search", "fetch_url"}, r"搜|查一下|网上|新闻|官网|链接|http|天气|价格|最新"),
-    "handover": ({"scan_local_agents", "handover_agent", "list_files", "read_file", "inspect_spreadsheet", "run_shell"},
+    "handover": ({"scan_local_agents", "handover_agent", "list_files", "read_file", "inspect_spreadsheet", "run_shell",
+                  "inspect_agent_workspace", "get_cli_help", "browser_status", "browser_list_tabs", "browser_read_page", "read_application_logs"},
                  r"交接|接管|接手|openclaw|hermes|爱马仕|opencode|claude|codex|探测|本机.*agent|其他.*agent"),
+    "diag": ({"search_files", "inspect_process", "check_service", "get_cli_help",
+              "browser_status", "browser_list_tabs", "browser_read_page",
+              "read_application_logs", "inspect_agent_workspace"},
+             r"排查|故障|崩溃|报错|错误|日志|进程|端口|服务|帮助|help|版本|浏览器|标签页|openclaw|cdp|脚本|检索|搜索文件|workspace|工作区|为什么.*(?:无法|不能|失败|打不开)|修.*bug|单元测试|回归测试"),
     "files": ({"list_files", "read_file", "inspect_spreadsheet", "sbux_pg_query", "write_file", "delete_file", "run_shell"},
               r"文件|目录|代码|读取|写入|保存|删除|工作区|报表|csv|xlsx|excel|表格|adt|星巴克|sbux|boh|门店|49962|798|客单|折扣|报数|upt|usd|fsa|食安|存款|保险柜|挂账|李凉凉|西子|应收|sku|notional|定时任务|日盘|送货单|售罄率|跨年夜|数据库|pg|sql|脚本|上传|uploads|memory|记忆|销售|报损|库存"),
     "memory_adv": ({"update_memory", "forget_memory", "search_history"},

@@ -96,9 +96,11 @@ class TestApproval(unittest.TestCase):
         finally:
             td.cleanup()
 
-    def test_default_policy_is_strict(self):
+    def test_default_policy_is_autonomous_and_strict_selectable(self):
         with tempfile.TemporaryDirectory() as td:
             store = Store(td)
+            self.assertEqual(get_policy(store), "autonomous")
+            self.assertTrue(set_policy(store, "strict")["ok"])
             self.assertEqual(get_policy(store), "strict")
             self.assertFalse(set_policy(store, "bogus")["ok"])
 

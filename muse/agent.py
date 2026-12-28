@@ -356,9 +356,21 @@ class Agent:
         user_msg = task.strip() + (f"\n\n补充背景：\n{context.strip()}" if (context or "").strip() else "")
         messages = [{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_msg}]
         try:
-            worker_llm = self._llm_for_bot(bot)
-            reply, used = self._run(messages, task, allow_tools=True, tool_whitelist=allowed,
-                                    max_steps=8, llm_override=worker_llm, caller=bot["name"])
+            from .task_auth import clear_active_grant, close_task_grant, create_task_grant, derive_child_grant, get_active_grant, set_active_grant
+            prev_grant = get_active_grant()
+            child_grant = (
+                derive_child_grant(self.store, prev_grant, allowed_tools=sorted(allowed), max_risk="L1")
+                if prev_grant else
+                create_task_grant(self.store, task, allowed_tools=sorted(allowed), max_risk="L1", ttl_minutes=30)
+            )
+            set_active_grant(child_grant)
+            try:
+                worker_llm = self._llm_for_bot(bot)
+                reply, used = self._run(messages, task, allow_tools=True, tool_whitelist=allowed,
+                                        max_steps=8, llm_override=worker_llm, caller=bot["name"])
+            finally:
+                close_task_grant(self.store, child_grant["task_id"])
+                set_active_grant(prev_grant)
         except LLMError as e:
             err_code = getattr(e, "code", "LLM_ERROR")
             if "私密模式" in str(e) or "非本机" in str(e):
@@ -830,6 +842,9 @@ class Agent:
                     ),
                 })
             handle = self.preempt.begin(cid, wake_reasons=["user"])
+            from .task_auth import clear_active_grant, close_task_grant, create_task_grant, set_active_grant
+            task_grant = create_task_grant(self.store, text, conversation_id=cid)
+            set_active_grant(task_grant)
             try:
                 reply, used = self._run(
                     messages, text,
@@ -838,6 +853,7 @@ class Agent:
                     handle=handle,
                 )
             except LLMPreemptedError:
+                close_task_grant(self.store, task_grant["task_id"], "cancelled")
                 self._preempt_notices[cid] = {
                     "wake_reasons": handle.wake_reasons,
                     "discarded_summary": handle.discarded_summary,
@@ -846,8 +862,11 @@ class Agent:
                 return {"reply": "", "preempted": True, "error_code": "LLM_PREEMPTED", "user_message_id": uid,
                         "tools": [], "pending": []}
             except LLMError as e:
+                close_task_grant(self.store, task_grant["task_id"], "cancelled")
                 return {"reply": "", "error": str(e), "error_code": getattr(e, "code", "LLM_ERROR"), "user_message_id": uid}
             finally:
+                close_task_grant(self.store, task_grant["task_id"], "completed")
+                clear_active_grant()
                 self.preempt.end(handle)
             if not reply:
                 reply = "……刚脑子卡了一下，哥你再说一遍？" if not used else "弄好了，你看一下。"
@@ -866,14 +885,39 @@ class Agent:
                 "mode": eff_mode, "pending": [u for u in used if u.get("pending_id")]}
 
     # ---------------------------------------------------------- approvals
-    def resolve_pending(self, pid: int, approve: bool, always_allow: bool = False) -> dict:
+    def resolve_pending(self, pid: int, approve: bool, always_allow: bool = False,
+                        scope_type: str = "") -> dict:
         with self.lock:
             p = self.store.get_pending(pid)
             if not p or p["status"] != "pending":
                 return {"ok": False, "error": "这个授权请求不存在或已处理"}
             aa_note = ""
             if approve:
-                if always_allow:
+                st = (scope_type or "").strip().lower()
+                if st and st != "once":
+                    from .approval import _classify_tool_call, is_hard_red_line
+                    from .task_auth import grant_scoped_rule
+                    red, red_reason = is_hard_red_line(p["tool"], p["args"])
+                    if red:
+                        aa_note = f"（不可加入范围规则：{red_reason}）"
+                    else:
+                        lvl, action, scope, _ = _classify_tool_call(p["tool"], p["args"])
+                        res_scope = scope if st in ("workspace_readonly", "program_readonly", "bot_workspace", "mcp_readonly") else (scope or "*")
+                        if p["tool"] == "run_shell" and st == "program_readonly":
+                            first = str((p["args"] or {}).get("command") or "").strip().split()
+                            res_scope = Path(first[0]).name if first else "*"
+                        sr = grant_scoped_rule(
+                            self.store,
+                            st,
+                            tool=p["tool"],
+                            action="readonly" if st in ("workspace_readonly", "program_readonly", "mcp_readonly") else action,
+                            resource_scope=res_scope,
+                            max_risk="L0" if st in ("workspace_readonly", "program_readonly", "mcp_readonly") else ("L2" if lvl == "L2" else "L1"),
+                            label=f"{st}:{p['tool']}:{res_scope[:40]}",
+                            ttl_minutes=60 if st == "task" else (1440 if st == "timed" else 0),
+                        )
+                        aa_note = f"（已添加范围授权：{st} #{sr['id']}）"
+                elif always_allow:
                     from .approval import grant_always_allow
                     gr = grant_always_allow(self.store, p["tool"], p["args"], p.get("summary", ""))
                     aa_note = f"（已加入始终允许：{gr['key']}）" if gr.get("ok") else f"（未加入始终允许：{gr.get('error','')}）"

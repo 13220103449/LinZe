@@ -25,7 +25,7 @@ def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, di
         j = get_job(store, _qint(q, "id", 0))
         return (200, {"ok": True, "job": j}) if j else (404, {"ok": False, "error": "任务不存在"})
     if path == "/api/approval":
-        from .approval import MODE_LABELS, get_logs, get_policy, list_always_allow
+        from .approval import MODE_LABELS, approval_audit_summary, get_logs, get_policy, list_always_allow
         mode = get_policy(store)
         return 200, {
             "ok": True,
@@ -34,7 +34,11 @@ def handle_ops_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int, di
             "modes": [{"id": k, "label": v} for k, v in MODE_LABELS.items()],
             "always_allow": list_always_allow(store),
             "logs": get_logs(store, 30),
+            "audit": approval_audit_summary(store),
         }
+    if path == "/api/approval/audit":
+        from .approval import approval_audit_summary
+        return 200, approval_audit_summary(store)
     if path == "/api/approval/always_allow":
         from .approval import MAX_ALWAYS_ALLOW, list_always_allow
         return 200, {"ok": True, "limit": MAX_ALWAYS_ALLOW, "rules": list_always_allow(store)}
@@ -148,6 +152,29 @@ def handle_ops_post(path: str, body: dict, cfg: dict, store, agent) -> tuple[int
         from .approval import revoke_always_allow
         res = revoke_always_allow(store, str(body.get("key") or ""))
         return 200, res
+    if path == "/api/approval/scoped_rules/add":
+        from .task_auth import grant_scoped_rule
+        res = grant_scoped_rule(
+            store,
+            str(body.get("rule_type") or "long_term"),
+            tool=str(body.get("tool") or "*"),
+            action=str(body.get("action") or "*"),
+            resource_scope=str(body.get("resource_scope") or "*"),
+            max_risk=str(body.get("max_risk") or "L1"),
+            task_id=str(body.get("task_id") or ""),
+            conversation_id=int(body["conversation_id"]) if body.get("conversation_id") is not None else None,
+            ttl_minutes=int(body.get("ttl_minutes") or 0),
+            label=str(body.get("label") or ""),
+        )
+        return (200 if res.get("ok") else 400), res
+    if path == "/api/approval/scoped_rules/revoke":
+        from .task_auth import revoke_scoped_rule
+        ok = revoke_scoped_rule(store, int(body["id"]))
+        return 200, {"ok": ok}
+    if path == "/api/approval/grant/revoke":
+        from .task_auth import close_task_grant
+        ok = close_task_grant(store, str(body.get("task_id") or ""), "cancelled")
+        return 200, {"ok": ok}
     if path == "/api/storage/maintain":
         # Safe SQLite maintenance (adapted from Hermes session_retention.py): VACUUM only when freelist >= 25% or forced
         force = bool(body.get("force", False))
