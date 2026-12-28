@@ -456,7 +456,7 @@ public class MainActivity extends Activity {
         addAppCard(grid, IconView.Kind.SERVER, UiKit.OK_SOFT, UiKit.OK,
                 "跨 Agent 交接", "扫描与后台接管", v -> showHandoverSheet());
         addAppCard(grid, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前 v3.14.0", v -> checkUpdateSheet());
+                "检查更新", "当前 v" + getAppVersion(), v -> checkUpdateSheet());
         addAppCard(grid, IconView.Kind.SETTINGS, UiKit.SUBTLE, UiKit.TEXT,
                 "账号与设置", "地址、密码与退出", v -> showSettingsSheet());
 
@@ -1862,16 +1862,38 @@ public class MainActivity extends Activity {
         }));
     }
 
+    private String getAppVersion() {
+        try {
+            String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (vn != null && !vn.trim().isEmpty()) return vn.trim().replaceFirst("^[vV]", "");
+        } catch (Exception ignored) {}
+        return "3.16.0";
+    }
+
+    private static boolean isNewerVersion(String latest, String current) {
+        try {
+            String[] a = latest.replaceFirst("^[vV]", "").split("\\.");
+            String[] b = current.replaceFirst("^[vV]", "").split("\\.");
+            int n = Math.max(a.length, b.length);
+            for (int i = 0; i < n; i++) {
+                int av = i < a.length ? Integer.parseInt(a[i].replaceAll("[^0-9]", "")) : 0;
+                int bv = i < b.length ? Integer.parseInt(b[i].replaceAll("[^0-9]", "")) : 0;
+                if (av != bv) return av > bv;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
     private void checkUpdateSheet() {
         Toast.makeText(this, "正在检查最新版本…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             try {
-                ApiClient.Resp r = api.getJson("/api/version?force=1");
-                String cur = "3.14.0";
+                String cur = getAppVersion();
+                ApiClient.Resp r = api.getJson("/api/version?force=1&client_ver=" + Uri.encode(cur));
                 String latest = r.json.optString("latest", cur);
                 String dl = r.json.optString("android_apk", "");
                 String page = r.json.optString("html_url", "https://github.com/13220103449/LinZe/releases");
-                boolean newer = !latest.equals(cur) && r.json.optBoolean("has_update", false);
+                boolean newer = isNewerVersion(latest, cur);
                 runOnUiThread(() -> {
                     Sheet.Handle h = Sheet.create(this, newer ? ("发现新版本 v" + latest) : "已是最新版本",
                             newer ? r.json.optString("title") : ("当前运行纯原生版 v" + cur));
@@ -2388,7 +2410,7 @@ public class MainActivity extends Activity {
                     }));
                 }));
         h.body.addView(Sheet.row(this, IconView.Kind.REFRESH, Color.parseColor("#E0E7FF"), Color.parseColor("#4F46E5"),
-                "检查更新", "当前版本 v3.16.0", true, v -> { h.dismiss(); checkUpdateSheet(); }));
+                "检查更新", "当前版本 v" + getAppVersion(), true, v -> { h.dismiss(); checkUpdateSheet(); }));
         h.body.addView(Sheet.row(this, IconView.Kind.LOGOUT, UiKit.DANGER_SOFT, UiKit.DANGER,
                 "退出登录", "清除本地会话并返回登录页", false, v -> {
                     h.dismiss();

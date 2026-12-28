@@ -31,10 +31,10 @@
 ## 界面预览
 
 <p align="center">
-  <img src="docs/screenshots/android-showcase.png" alt="林泽 v3.3.0 纯原生安卓客户端真机实拍" width="100%" />
+  <img src="docs/screenshots/android-showcase.png" alt="林泽纯原生安卓客户端真机实拍（早期 v3.3.0 UI 截图）" width="100%" />
 </p>
 
-<p align="center"><sub>真机实拍（MI PAD 4 / Android 8.1）：完全自绘抗锯齿矢量图标 + 圆角底部抽屉，<b>零 WebView · 零老式弹窗 · 安装包仅 77 KB</b></sub></p>
+<p align="center"><sub>早期真机实拍（MI PAD 4 / Android 8.1，v3.3.0 UI 预览）：完全自绘抗锯齿矢量图标 + 圆角底部抽屉，<b>零 WebView · 零老式弹窗 · 最新 v3.16.0 安装包仅 97 KB</b></sub></p>
 
 | 实时对话 | 功能中心 | 圆角抽屉交互 | 实时语音通话 |
 | :---: | :---: | :---: | :---: |
@@ -47,7 +47,7 @@
 ```mermaid
 flowchart LR
     subgraph Clients["多端随时接入"]
-        A["纯原生安卓 App<br/>(77 KB · 零 WebView)"]
+        A["纯原生安卓 App<br/>(97 KB · 零 WebView)"]
         W["网页端<br/>(自适应手机/桌面)"]
         Win["Windows 客户端<br/>(桌面启动器)"]
         CLI["终端 CLI"]
@@ -206,6 +206,8 @@ LinZe/
 
 | 版本 | 核心更新 |
 | :--- | :--- |
+| **`v3.16.0`** | **路线图 R03/R18/R19/R20/R21 全量落地 + 修复安卓检测更新版本对比 Bug**：① **纯标准库 RFC 6455 WS/WSS 反向长连接（自动回退 HTTPS 长轮询）** `muse/ws_gateway.py`；② **Memory v2** `muse/memory_v2.py`（时序版本化、作用域隔离、`memory_edges` 图邻居、四路 RRF 混合召回）与架构评估文档 `docs/memory-architecture-eval.md`；③ **深度交接增量同步与一键回滚** `muse/handover_sync.py`；④ **多 Gateway 高可用、主控租约 epoch 栅栏与闲置算力调度** `muse/mesh_ha.py`；⑤ **纯原生安卓 `linze-native-v3.16.0.apk`**（97 KB，新增 `NodePairActivity` 深度链接配对、`NodeWorkerService` 电量感知后台保活、修复 `checkUpdateSheet()` 动态读取 `versionName` 并独立对比）；⑥ `/api/version` 新增 `?client_ver=` 客户端版本对比支持；⑦ `scripts/install_node.ps1` 支持 `-InstallTask` 计划任务 |
+| **`v3.15.0`** | **分布式智能节点网络 P0 核心架构（`muse/node_mesh.py` + `muse/worker.py`）**：拆分连接方式/物理地区/出口地区/硬件资源/已验证能力；原生反向长轮询网关（无需公网 IP / 无需开放端口）；一次性邀请码支持同 `device_id` 断线恢复与独立凭据轮换；两阶段动态权重调度器与 13 状态分布式任务生命周期（含 `side_effect=1` 转 `uncertain`）；多节点并行搜索按 URL 去重聚合；跨平台安装脚本 `install_node.sh`/`.ps1` |
 | **`v3.14.0`** | **跟进三大上游最新更新（OpenMausBot `v0.1.218–v0.1.221` / OpenClaw `v2026.12.21` / Hermes `2026-12-27`）**：① **Mac 防休眠守护 `muse/keepawake.py`**（后台任务执行期间自动拉起 `caffeinate -i -w`，最后一项结束后 60s 自动释放，可关）；② **暂停 Bot 任务保活等待恢复**（`bot_task` 目标 Bot 暂停时保持 `queued` 等待唤醒，不再丢失失败）；③ **一键全部暂停 / 全部唤醒 Bot**（`/api/bots/pause_all`、`/api/bots/resume_all` 及后台任务弹窗按钮）；④ **每会话独立压缩锁 + 边界防越界**（并行压缩不同会话互不阻塞，空结果绝不覆写旧摘要）；⑤ **版本号单一来源 `__version__` + 旧标签页更新感知横幅**（SSE 携带 `version`，服务更新后顶部提示一键刷新）；⑥ **Web 发送键在途变身 `⏹` 打断按钮**（直连 `/api/chat/preempt`）与异常参数脱敏；⑦ 同步构建正式签名纯原生安卓 **`linze-native-v3.14.0.apk`**（89 KB，`versionCode=20`） |
 | **`v3.13.0`** | **融合 `MiniMax-AI/minimax-code`（v0.8.5，MIT）7 项纯标准库模块 + 多行 YAML 技能描述解析修复**：① **Shell 子进程环境变量两层剥离 + 可恢复回收站 `rm` shim**（`muse/shell_env.py`，fail-closed）；② **单轮正文与思考复读熔断**（`muse/loop_guard.py`，支持中文标点与 emoji）；③ **展示层 / SQLite / SSE 内联二进制与 ANSI 剥离**（`muse/display_sanitize.py`，深拷贝不改原对象）；④ **按工具维度上下文占用统计**（`muse/tool_context.py`）；⑤ **在途生成抢占重发**（`muse/llm_preempt.py`）；⑥ **同步命令 Hooks 与 `systemMessage` 上下文隔离**（`muse/hooks.py` + 干净 Markdown 导出）；⑦ **轻量问答模式（`/light`）+ MCP 按需检索加载（`search_mcp_tools`）**；Web 新增「🪝 Hook 与模式」设置页与 MCP 按需策略开关 |
 | **`v3.12.0`** | **第三方渗透审计全量修复（12 项高/中危漏洞 + 本机实例加固）**：① **`create_site` 强制审批 + `/sites/<slug>/` 启用 `CSP sandbox` 隔离不透明源（阻断同源 Stored XSS 调 API）**；② **`smart` / `full_auto` Shell 防绕过加固**（封堵 `&`、通配符 `*?[]`、`$IFS`、`$()`、`/bin/rm`、`find -delete`、`dd`、主目录递归 `grep` 及 `~/.zshrc` 覆写）；③ **登录与 OTP 爆破彻底封死**（按账号/全局独立限流抗伪造 `X-Forwarded-For`、非回环 peer 忽略转发头、OTP 错误 5 次立即作废、`/api/auth/setup` 覆写需旧密码、会话令牌仅存 `SHA-256` 哈希、未登录 `/api/auth/status` 隐藏用户名与邮箱）；④ **密钥去向加固**（`read_file` 增封 `.npmrc`/`.codex/auth.json`/`.config/gh/hosts.yml`/`.git-credentials`/`.docker`/history 等；改接口 host 自动清空旧 API Key；`redact_secrets` 与交接脱敏覆盖 `Bearer`/`oc_sk_`/`gho_`/JWT；MCP `stdio` 改用最小白名单环境变量不泄露 `MUSE_API_KEY`）；⑤ **功能与健壮性修复**（审批后同步更新 `awaiting_approval` 后台任务状态、记账 CSV 跳过 `不计收支`/`已退款`/`交易关闭`、异常输入统一返回 `400` JSON、`muse.db`/快照强制 `0600`、启动日志不再打印明文 token） |
