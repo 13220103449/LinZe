@@ -245,7 +245,9 @@ def make_handler(agent, cfg):
             if after:
                 raw_msgs = store.messages_after(after, cid)
             elif today_only:
-                raw_msgs = store.recent_messages_since(today_start, 200, conversation_id=cid)
+                raw_msgs = store.recent_messages_since(
+                    today_start, 200, conversation_id=cid, include_events=include_events
+                )
             else:
                 raw_msgs = store.recent_messages(120, conversation_id=cid)
             visible_msgs = [
@@ -253,10 +255,18 @@ def make_handler(agent, cfg):
                 for m in raw_msgs
                 if include_events or m.get("role") != "event"
             ]
-            earlier_count = (
-                store.count_messages_before_iso(today_start, conversation_id=cid, include_events=include_events)
-                if (not after and today_only) else 0
-            )
+            # LZ-09: compute has_earlier from earliest visible message ID so same-day >200 overflow is reachable!
+            if not after and today_only:
+                if visible_msgs:
+                    earlier_count = store.count_messages_before_id(
+                        int(visible_msgs[0]["id"]), conversation_id=cid, include_events=include_events
+                    )
+                else:
+                    earlier_count = store.count_messages_before_iso(
+                        today_start, conversation_id=cid, include_events=include_events
+                    )
+            else:
+                earlier_count = 0
             latest_id = store.max_message_id(conversation_id=cid)
             pending_items = []
             for p in store.list_pending():

@@ -2201,17 +2201,33 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 ApiClient.Resp r = api.getJson("/api/approval");
-                String curMode = r.ok() ? r.json.optString("mode", "smart") : "smart";
+                String curMode = r.ok() ? r.json.optString("mode", "autonomous") : "autonomous";
+                JSONArray serverModes = r.ok() ? r.json.optJSONArray("modes") : null;
                 JSONArray logs = r.ok() ? r.json.optJSONArray("logs") : new JSONArray();
                 JSONArray rules = r.ok() ? r.json.optJSONArray("always_allow") : new JSONArray();
                 runOnUiThread(() -> {
                     Sheet.Handle h = Sheet.create(this, "自主审批策略", "控制林泽自动执行与人工确认的边界", false, true);
-                    String[][] modes = new String[][]{
-                            {"strict", "严格模式", "全部敏感操作均需你手动确认"},
-                            {"smart", "智能自主（推荐）", "只读命令、截图、文档覆盖自动放行并备份，高危仍需确认"},
-                            {"full_auto", "全权托管", "除删除/发布/sudo/rm -rf/密钥红线外自动放行"}
-                    };
-                    for (String[] m : modes) {
+                    java.util.List<String[]> modeList = new java.util.ArrayList<>();
+                    if (serverModes != null && serverModes.length() > 0) {
+                        for (int i = 0; i < serverModes.length(); i++) {
+                            JSONObject mo = serverModes.optJSONObject(i);
+                            if (mo == null) continue;
+                            String id = mo.optString("id", "");
+                            String lbl = mo.optString("label", id);
+                            if (!id.isEmpty()) {
+                                String title = lbl.contains("（") ? lbl.substring(0, lbl.indexOf("（")) : lbl;
+                                String desc = lbl.contains("（") ? lbl.substring(lbl.indexOf("（")) : "";
+                                modeList.add(new String[]{id, title, desc});
+                            }
+                        }
+                    }
+                    if (modeList.isEmpty()) {
+                        modeList.add(new String[]{"autonomous", "自主执行模式（推荐）", "L0/L1 自动执行，任务已授权的 L2 自动执行，L3 重大风险确认"});
+                        modeList.add(new String[]{"smart", "智能自主", "仅 L0 只读和工作区文档自动放行"});
+                        modeList.add(new String[]{"full_auto", "全权托管", "除删除/发布/sudo/rm -rf/密钥红线外自动放行"});
+                        modeList.add(new String[]{"strict", "严格模式", "全部敏感操作均需你手动确认"});
+                    }
+                    for (String[] m : modeList) {
                         boolean active = m[0].equals(curMode);
                         h.body.addView(Sheet.row(this,
                                 active ? IconView.Kind.CHECK : IconView.Kind.SHIELD,

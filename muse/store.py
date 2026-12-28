@@ -317,16 +317,32 @@ class Store:
         return [self._msg(r) for r in self._all("SELECT * FROM messages WHERE id > ? ORDER BY id", (after_id,))]
 
     def recent_messages_since(self, since_iso: str, limit: int = 200,
-                              conversation_id: int | None = None) -> list[dict]:
+                              conversation_id: int | None = None,
+                              *, include_events: bool = False) -> list[dict]:
+        # LZ-09: filter internal `event` rows in SQL BEFORE applying LIMIT so 200 events never hide real chat!
+        ev_sql = "" if include_events else " AND role != 'event'"
         if conversation_id is not None:
             rows = self._all(
-                "SELECT * FROM messages WHERE created_at >= ? AND conversation_id=? ORDER BY id DESC LIMIT ?",
+                f"SELECT * FROM messages WHERE created_at >= ? AND conversation_id=?{ev_sql} ORDER BY id DESC LIMIT ?",
                 (since_iso, int(conversation_id), int(limit)))
         else:
             rows = self._all(
-                "SELECT * FROM messages WHERE created_at >= ? ORDER BY id DESC LIMIT ?",
+                f"SELECT * FROM messages WHERE created_at >= ?{ev_sql} ORDER BY id DESC LIMIT ?",
                 (since_iso, int(limit)))
         return [self._msg(r) for r in reversed(rows)]
+
+    def count_messages_before_id(self, before_id: int, conversation_id: int | None = None,
+                                 *, include_events: bool = False) -> int:
+        ev_sql = "" if include_events else " AND role != 'event'"
+        if conversation_id is not None:
+            r = self._one(
+                f"SELECT COUNT(*) AS n FROM messages WHERE id < ? AND conversation_id=?{ev_sql}",
+                (int(before_id), int(conversation_id)))
+        else:
+            r = self._one(
+                f"SELECT COUNT(*) AS n FROM messages WHERE id < ?{ev_sql}",
+                (int(before_id),))
+        return int((r or {}).get("n") or 0)
 
     def messages_before(self, before_id: int, limit: int = 60, conversation_id: int | None = None,
                         *, include_events: bool = False) -> list[dict]:
@@ -428,7 +444,8 @@ class Store:
                          (now_iso(), mem_id))
         return cur.rowcount > 0
 
-    def list_memories(self, category: str | None = None, include_deleted: bool = False) -> list[dict]:
+    def list_memories(self, category: str | None = None, include_deleted: bool = False,
+                      *, as_of: str | None = None) -> list[dict]:
         sql = "SELECT * FROM memories WHERE 1=1"
         params: list = []
         if not include_deleted:
@@ -437,7 +454,21 @@ class Store:
             sql += " AND category=?"
             params.append(category)
         sql += " ORDER BY category, importance DESC, updated_at DESC"
-        return self._all(sql, params)
+        rows = self._all(sql, params)
+        # LZ-10: honor temporal validity window (`valid_from <= now < valid_until`) when memory_v2 cols exist
+        if not include_deleted and rows and ("valid_from" in rows[0] or "valid_until" in rows[0]):
+            now_s = (as_of or now_iso()).strip()
+            active_rows = []
+            for r in rows:
+                vf = str(r.get("valid_from") or "").strip()
+                vu = str(r.get("valid_until") or "").strip()
+                if vf and vf > now_s:
+                    continue
+                if vu and vu <= now_s:
+                    continue
+                active_rows.append(r)
+            return active_rows
+        return rows
 
     def search_memories(self, query: str, limit: int = 8) -> list[dict]:
         q = _bigrams(query)
@@ -452,21 +483,44 @@ class Store:
         scored.sort(key=lambda x: (-x[0], -x[1]["importance"]))
         return [m for _, m in scored[:limit]]
 
-    def memories_for_prompt(self, query: str = "", budget: int = 60) -> list[dict]:
-        """All memories if few; otherwise persona + important + recent + query-relevant."""
+    def memories_for_prompt(self, query: str = "", budget: int = 60, char_budget: int = 12000) -> list[dict]:
+        """Strict bounded prompt memory selector (LZ-18): persona -> query match -> importance/recency."""
         mems = self.list_memories()
-        if len(mems) <= budget:
-            return mems
+        if not mems:
+            return []
+        cap = max(1, int(budget or 60))
+        ccap = max(200, int(char_budget or 12000))
         picked: dict[int, dict] = {}
-        for m in mems:
-            if m["category"] == "persona" or m["importance"] >= 4:
-                picked[m["id"]] = m
-        for m in self.search_memories(query, limit=15) if query else []:
-            picked[m["id"]] = m
-        for m in sorted(mems, key=lambda x: x["updated_at"], reverse=True):
-            if len(picked) >= budget:
+        used_chars = 0
+
+        def _try_add(m: dict) -> bool:
+            nonlocal used_chars
+            mid = m["id"]
+            if mid in picked:
+                return True
+            if len(picked) >= cap:
+                return False
+            cost = len(str(m.get("content") or "")) + 16
+            if picked and (used_chars + cost > ccap):
+                return False
+            picked[mid] = m
+            used_chars += cost
+            return True
+
+        # 1) Hard persona / constraint rules first
+        for m in sorted([x for x in mems if x["category"] == "persona"],
+                        key=lambda x: (-x["importance"], x["updated_at"]), reverse=False):
+            if not _try_add(m):
                 break
-            picked.setdefault(m["id"], m)
+        # 2) Query-relevant facts
+        for m in (self.search_memories(query, limit=min(15, cap)) if query else []):
+            if not _try_add(m):
+                break
+        # 3) Remaining highest importance & most recent facts up to cap
+        for m in sorted(mems, key=lambda x: (-x["importance"], -(len(str(x.get("updated_at") or ""))), str(x.get("updated_at") or ""))):
+            if len(picked) >= cap:
+                break
+            _try_add(m)
         return sorted(picked.values(), key=lambda x: (x["category"], -x["importance"]))
 
     # --------------------------------------------------------------- settings

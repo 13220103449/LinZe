@@ -1549,20 +1549,28 @@ class Toolbox:
 
         intent = parse_task_intent(query, required_caps=["web_search"])
         req_prov = provider if (provider and provider != "auto") else intent.get("requested_provider", "auto")
+        strict_egress = bool(intent.get("strict_egress"))
+        strict_provider = bool(intent.get("strict_provider"))
+        allow_fb = not strict_provider
+        explicit_eg = (
+            "us" if ("美国节点" in query or "仅限美国" in query or "只用美国" in query) else
+            ("jp" if ("日本节点" in query or "仅限日本" in query or "只用日本" in query) else
+             ("cn" if ("国内节点" in query or "中国节点" in query or "仅限国内" in query or "仅限中国" in query) else ""))
+        )
 
-        # P0-02: Smart node selection runs automatically inside standard `web_search`
-        # — user NEVER needs to say "节点" or "多节点"!
+        # P0-02 + LZ-05: Smart node selection runs automatically inside standard `web_search`
+        # — honoring strict egress/provider constraints (NEVER silently falling back to local when strict!).
         if self.store is not None and not intent.get("require_local"):
+            online_remote = []
             try:
                 online_remote = [
                     nd for nd in list_mesh_nodes(self.store)
                     if nd.get("online") and not nd.get("paused") and nd.get("conn_mode") != "local"
                 ]
-                if online_remote:
-                    explicit_eg = (
-                        "us" if "美国节点" in query else
-                        ("jp" if "日本节点" in query else ("cn" if ("国内节点" in query or "中国节点" in query) else ""))
-                    )
+            except Exception:  # noqa: BLE001
+                online_remote = []
+            if online_remote or strict_egress:
+                try:
                     sched = schedule_node(
                         self.store, query,
                         required_caps=["web_search"],
@@ -1572,7 +1580,7 @@ class Toolbox:
                     if sched.get("ok") and sel.get("conn_mode") != "local":
                         dr = dispatch_and_wait(
                             self.store, "web_search",
-                            {"query": query, "max_results": n, "provider": req_prov, "allow_fallback": True},
+                            {"query": query, "max_results": n, "provider": req_prov, "allow_fallback": allow_fb},
                             require_node_id=int(sel["id"]),
                             timeout_s=28.0,
                         )
@@ -1591,8 +1599,22 @@ class Toolbox:
                                     for i, x in enumerate(items[:n])
                                 )
                                 return header + "\n\n" + body
-            except Exception:  # noqa: BLE001
-                pass
+                        if strict_egress:
+                            return ToolOutcome(
+                                f"搜索失败或没有结果（限定出口 {explicit_eg or 'remote'} 节点执行失败：{dr.get('error') or '无结果'}，按要求未回退本地）",
+                                ok=False, error_type="strict_egress_failed",
+                            )
+                    elif strict_egress:
+                        return ToolOutcome(
+                            f"搜索失败或没有结果（无满足限定出口 {explicit_eg or 'remote'} 的在线节点，按要求未回退本地）",
+                            ok=False, error_type="strict_egress_unavailable",
+                        )
+                except Exception as exc:  # noqa: BLE001
+                    if strict_egress:
+                        return ToolOutcome(
+                            f"搜索失败或没有结果（限定出口调度异常：{exc}，按要求未回退本地）",
+                            ok=False, error_type="strict_egress_failed",
+                        )
 
         # Local execution via independent search provider manager (honest attribution!)
         tavily_key = str((self.cfg.get("search") or {}).get("tavily_api_key") or "")
@@ -1602,7 +1624,7 @@ class Toolbox:
             query,
             max_results=n,
             provider=eff_prov,
-            allow_fallback=True,
+            allow_fallback=allow_fb,
             tavily_api_key=tavily_key,
             egress_region="local",
             node_name="本机主控",

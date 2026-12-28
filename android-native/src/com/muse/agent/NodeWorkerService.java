@@ -35,7 +35,11 @@ public class NodeWorkerService extends Service {
             p.put("os_name", "android");
             p.put("os_version", Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")");
             p.put("arch", Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "unknown");
-            p.put("linze_version", "3.16.0");
+            String appVer = "unknown";
+            try {
+                appVer = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionName;
+            } catch (Exception ignored) {}
+            p.put("linze_version", appVer);
             p.put("cpu_cores", Runtime.getRuntime().availableProcessors());
             p.put("egress_region", egress == null || egress.isEmpty() ? "unknown" : egress);
             p.put("running_tasks", runningTasks);
@@ -146,18 +150,55 @@ public class NodeWorkerService extends Service {
                 JSONObject task = resp.optJSONObject("task");
                 if (task != null) {
                     String tid = task.optString("task_id", "");
-                    String action = task.optString("action", "ping");
+                    String action = task.optString("action", "");
+                    long t0 = System.currentTimeMillis();
                     JSONObject resObj = new JSONObject();
-                    resObj.put("ok", true);
-                    resObj.put("action", action);
-                    resObj.put("pong", true);
-                    resObj.put("profile", buildAndroidProfile(this, egress, 1));
+                    boolean taskOk;
+                    String taskErr = "";
+                    if ("ping".equals(action)) {
+                        taskOk = true;
+                        resObj.put("ok", true);
+                        resObj.put("pong", true);
+                        resObj.put("action", action);
+                    } else if ("health_check".equals(action) || "system_info".equals(action)) {
+                        taskOk = true;
+                        resObj.put("ok", true);
+                        resObj.put("action", action);
+                        resObj.put("profile", buildAndroidProfile(this, egress, 1));
+                    } else {
+                        taskOk = false;
+                        taskErr = "unsupported_action: " + action;
+                        resObj.put("ok", false);
+                        resObj.put("action", action);
+                        resObj.put("error", taskErr);
+                    }
+                    long durMs = Math.max(0L, System.currentTimeMillis() - t0);
                     JSONObject finish = new JSONObject();
                     finish.put("task_id", tid);
-                    finish.put("ok", true);
+                    finish.put("ok", taskOk);
                     finish.put("result", resObj);
-                    finish.put("duration_ms", 20);
-                    postGateway(hub, "/api/gateway/result", cred, finish, 12000);
+                    finish.put("error", taskErr);
+                    finish.put("duration_ms", durMs);
+                    // Persist undelivered result across disconnects (LZ-12)
+                    String outboxKey = "pending_results_json";
+                    JSONArray outbox = new JSONArray(prefs.getString(outboxKey, "[]"));
+                    outbox.put(finish);
+                    prefs.edit().putString(outboxKey, outbox.toString()).apply();
+                    JSONArray remaining = new JSONArray();
+                    for (int i = 0; i < outbox.length(); i++) {
+                        JSONObject item = outbox.optJSONObject(i);
+                        if (item == null) continue;
+                        try {
+                            JSONObject ack = postGateway(hub, "/api/gateway/result", cred, item, 12000);
+                            if (ack.optInt("_http_code") != 200 || !ack.optBoolean("ok", false)
+                                    || !item.optString("task_id").equals(ack.optString("task_id", ""))) {
+                                remaining.put(item);
+                            }
+                        } catch (Exception sendErr) {
+                            remaining.put(item);
+                        }
+                    }
+                    prefs.edit().putString(outboxKey, remaining.toString()).apply();
                 }
             } catch (Exception ignored) {
                 try { Thread.sleep(backoffMs); } catch (InterruptedException ie) { break; }

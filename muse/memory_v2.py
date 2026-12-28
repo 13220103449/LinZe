@@ -95,24 +95,40 @@ def upsert_temporal_fact(
         return {"ok": False, "error": "记忆内容不能为空"}
     ts = _now()
     vf = (valid_from or ts).strip()
+    is_future = bool(vf and vf > ts)
 
     superseded_ids: list[int] = []
+    prev_id = None
     if ek:
         old_rows = store._all(
-            "SELECT id, content FROM memories WHERE scope=? AND entity_key=? AND status='active' ORDER BY id DESC",
+            "SELECT id, content, valid_from FROM memories WHERE scope=? AND entity_key=? AND status='active' ORDER BY id DESC",
             (sc, ek),
         )
         # Deduplicate exact unchanged active fact
-        if old_rows and old_rows[0]["content"].strip() == body:
+        if old_rows and old_rows[0]["content"].strip() == body and str(old_rows[0].get("valid_from") or "") == vf:
             return {"ok": True, "id": int(old_rows[0]["id"]), "unchanged": True, "superseded_ids": []}
-        for r in old_rows:
-            superseded_ids.append(int(r["id"]))
-            store._exec(
-                "UPDATE memories SET status='superseded', valid_until=?, updated_at=? WHERE id=?",
-                (ts, ts, int(r["id"])),
-            )
-
-    prev_id = superseded_ids[0] if superseded_ids else None
+        if is_future:
+            # LZ-10: Future fact takes effect AT `valid_from`; keep current fact valid until then!
+            for r in old_rows:
+                rvf = str(r.get("valid_from") or "").strip()
+                if not rvf or rvf <= ts:
+                    store._exec(
+                        "UPDATE memories SET valid_until=?, updated_at=? WHERE id=?",
+                        (vf, ts, int(r["id"])),
+                    )
+                    if prev_id is None:
+                        prev_id = int(r["id"])
+        else:
+            for r in old_rows:
+                rvf = str(r.get("valid_from") or "").strip()
+                if rvf and rvf > ts:
+                    continue  # Don't erase an already-scheduled future transition
+                superseded_ids.append(int(r["id"]))
+                store._exec(
+                    "UPDATE memories SET status='superseded', valid_until=?, updated_at=? WHERE id=?",
+                    (ts, ts, int(r["id"])),
+                )
+            prev_id = superseded_ids[0] if superseded_ids else None
     cur = store._exec(
         "INSERT INTO memories(category, content, importance, status, created_at, updated_at, "
         "entity_key, scope, source, source_ref, confidence, valid_from, valid_until, supersedes_id) "
@@ -157,8 +173,12 @@ def _is_currently_valid(row: dict, now_s: str, include_history: bool) -> bool:
         return True
     if row.get("status") != "active":
         return False
+    # LZ-10: Respect BOTH valid_from (future facts stay dormant!) and valid_until
+    vf = (row.get("valid_from") or "").strip()
+    if vf and vf > now_s:
+        return False
     vu = (row.get("valid_until") or "").strip()
-    if vu and vu < now_s:
+    if vu and vu <= now_s:
         return False
     return True
 

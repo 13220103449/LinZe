@@ -191,30 +191,40 @@ def _claim_next(store) -> dict | None:
     (`enabled == 0`), keep it queued until the bot resumes instead of dropping it.
     """
     with store._lock:
-        rows = store._all("SELECT * FROM jobs WHERE status='queued' ORDER BY id ASC LIMIT 50")
-        for row in rows:
-            if row.get("kind") == "bot_task":
-                bid = row.get("bot_id")
-                b = store.get_bot(int(bid)) if bid is not None else None
-                if b is None:
-                    try:
-                        pl = json.loads(row.get("payload_json") or "{}")
-                        bname = str(pl.get("bot_name") or row.get("bot_name") or "")
-                        if bname:
-                            b = store.get_bot_by_name(bname)
-                    except Exception:  # noqa: BLE001
-                        b = None
-                if b is not None and not b.get("enabled", True):
-                    continue  # Wait quietly for bot to resume
-            ts = _now()
-            cur = store.db.execute(
-                "UPDATE jobs SET status='running', attempts=attempts+1, started_at=?, updated_at=? WHERE id=? AND status='queued'",
-                (ts, ts, row["id"]),
+        offset = 0
+        batch = 50
+        while True:
+            rows = store._all(
+                "SELECT * FROM jobs WHERE status='queued' ORDER BY id ASC LIMIT ? OFFSET ?",
+                (batch, offset),
             )
-            store.db.commit()
-            if cur.rowcount > 0:
-                return get_job(store, row["id"])
-        return None
+            if not rows:
+                return None
+            for row in rows:
+                if row.get("kind") == "bot_task":
+                    bid = row.get("bot_id")
+                    b = store.get_bot(int(bid)) if bid is not None else None
+                    if b is None:
+                        try:
+                            pl = json.loads(row.get("payload_json") or "{}")
+                            bname = str(pl.get("bot_name") or row.get("bot_name") or "")
+                            if bname:
+                                b = store.get_bot_by_name(bname)
+                        except Exception:  # noqa: BLE001
+                            b = None
+                    if b is not None and not b.get("enabled", True):
+                        continue  # Wait quietly for bot to resume without blocking later jobs (LZ-08)
+                ts = _now()
+                cur = store.db.execute(
+                    "UPDATE jobs SET status='running', attempts=attempts+1, started_at=?, updated_at=? WHERE id=? AND status='queued'",
+                    (ts, ts, row["id"]),
+                )
+                store.db.commit()
+                if cur.rowcount > 0:
+                    return get_job(store, row["id"])
+            if len(rows) < batch:
+                return None
+            offset += batch
 
 
 class JobWorker:

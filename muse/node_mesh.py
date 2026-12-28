@@ -635,8 +635,17 @@ def parse_task_intent(goal: str, required_caps: list[str] | None = None,
     target_device = ""
     preferred_egress = eg if eg and eg not in ("any", "unknown") else ""
 
-    # Priority 1: Explicit device or local data locality ALWAYS beats topic keywords (e.g. "在Mac mini上打开798的本地文件")
-    if any(k in g for k in ("mac mini", "macmini", "本地文件", "本机文件", "本机打开", "在本地", "在本机", "openclaw", "uploads/", "工作区")):
+    # Priority 1: Explicit device or local data locality (must NOT trigger on web product queries like "Google 查 OpenClaw 发布"!)
+    is_web_product_search = bool(
+        re.search(r"(?:去\s*google|谷歌|搜索|查一下|查询|最新\s*发布|release|新闻|官网)", g)
+        and not any(k in g for k in ("本地文件", "本机文件", "工作区", "uploads/", "打开本地", "在本机打开", "在mac", "mac mini上", "macmini上"))
+    )
+    explicit_mac = bool(re.search(r"(?:在\s*|用\s*)?(?:家庭\s*)?mac\s*mini\s*(?:上|执行|打开|运行|查)?", g)) and not is_web_product_search
+    if not is_web_product_search and (
+        explicit_mac
+        or any(k in g for k in ("本地文件", "本机文件", "本机打开", "在本地", "在本机", "uploads/", "工作区"))
+        or ("openclaw" in g and any(k in g for k in ("交接", "读取", "查看", "检查", "目录", "状态", "日志", "脚本", "browser", "浏览器")))
+    ):
         require_local = True
         if "mac mini" in g or "macmini" in g:
             target_device = "mac mini"
@@ -649,15 +658,21 @@ def parse_task_intent(goal: str, required_caps: list[str] | None = None,
             "language": s_intent["language"],
             "target_region": s_intent["target_region"],
             "source_site": s_intent["source_site"],
+            "strict_egress": False,
+            "strict_provider": False,
             "priority_reason": "显式指定本机设备/本地数据位置（高于普通地区词）",
         }
 
+    # Priority 1b: Explicit "only/strict" egress & provider constraints (LZ-05)
+    strict_egress = bool(re.search(r"(?:仅限|只用|只能用|必须用|仅用|只走)\s*(?:美国|日本|国内|中国|海外|新加坡|欧洲)", raw))
+    strict_provider = bool(re.search(r"(?:仅限|只用|只能用|必须用|仅用|只查)\s*(?:google|谷歌|bing|必应|duckduckgo|ddg|tavily|minimax|mmx)", raw, re.I))
+
     # Priority 2: Explicit node region instruction
-    if "美国节点" in g or eg == "us":
+    if "美国节点" in g or "仅限美国" in g or "只用美国" in g or eg == "us":
         preferred_egress = "us"
-    elif "日本节点" in g or eg == "jp":
+    elif "日本节点" in g or "仅限日本" in g or "只用日本" in g or eg == "jp":
         preferred_egress = "jp"
-    elif "国内节点" in g or "中国节点" in g or eg == "cn":
+    elif "国内节点" in g or "中国节点" in g or "仅限国内" in g or "仅限中国" in g or eg == "cn":
         preferred_egress = "cn"
 
     # Priority 3: Required service (Google/YouTube/GitHub -> US-first global search!)
@@ -671,6 +686,8 @@ def parse_task_intent(goal: str, required_caps: list[str] | None = None,
             "language": s_intent["language"],
             "target_region": "us",
             "source_site": s_intent["source_site"],
+            "strict_egress": strict_egress,
+            "strict_provider": strict_provider,
             "priority_reason": "涉及 Google/国际服务，默认优先美国出口节点",
         }
 
@@ -785,8 +802,13 @@ def schedule_node(
         if require_node_id is not None and nid != int(require_node_id):
             reasons.append("非指定节点")
         if req_local and require_node_id is None:
-            is_local_match = (n.get("conn_mode") == "local") or (target_dev and target_dev in (n.get("name") or "").lower())
-            if not is_local_match:
+            # LZ-04: when user explicitly names a device (e.g. Mac mini), match that device strictly — NEVER fall back to Linux controller!
+            if target_dev:
+                nm_low = (n.get("name") or "").lower()
+                dev_matched = target_dev in nm_low or (target_dev.replace(" ", "") in nm_low.replace(" ", ""))
+                if not dev_matched:
+                    reasons.append(f"设备名不匹配（指定 {target_dev}）")
+            elif n.get("conn_mode") != "local":
                 reasons.append("任务要求本机设备/本地数据位置")
         if not n["enabled"]:
             reasons.append("已停用")
@@ -819,6 +841,17 @@ def schedule_node(
             "failover": [],
             "rejected": rejected,
             "selection_reason": "当前无符合硬性条件的在线节点（不会静默回退到不具备能力的主控端）。",
+        }
+    # LZ-04: if user explicitly named a device and >1 eligible nodes match, flag ambiguity instead of guessing!
+    if target_dev and require_node_id is None and len(eligible) > 1:
+        return {
+            "ok": False,
+            "error_code": "AMBIGUOUS_NODE",
+            "task_type": ttype,
+            "selected": None,
+            "candidates": [{"id": int(n["id"]), "name": n["name"]} for n in eligible],
+            "rejected": rejected,
+            "selection_reason": f"有多个在线节点匹配「{target_dev}」，请明确指定唯一节点 ID。",
         }
 
     scored: list[tuple[float, dict, dict]] = []
@@ -948,40 +981,51 @@ def create_distributed_task(
     max_retries: int = 2,
 ) -> dict[str, Any]:
     init_mesh_schema(store)
-    if idempotency_key:
-        existing = store._one("SELECT * FROM distributed_tasks WHERE idempotency_key=?", (idempotency_key,))
-        if existing:
-            return {"ok": True, "deduped": True, "task": _hydrate_task(existing)}
     goal = str((payload or {}).get("query") or (payload or {}).get("goal") or action)
-    sched = schedule_node(
-        store,
-        goal=goal,
-        required_caps=required_caps,
-        require_egress=require_egress,
-        require_node_id=require_node_id,
-        task_type=task_type,
-    )
-    if not sched["ok"]:
-        return sched
-    sel = sched["selected"]
-    tid = "dt_" + secrets.token_hex(8)
-    now_s = _now()
-    seq_row = store._one("SELECT COALESCE(MAX(seq), 0) AS m FROM distributed_tasks")
-    next_seq = int((seq_row or {}).get("m") or 0) + 1
-    store._exec(
-        "INSERT INTO distributed_tasks("
-        "task_id, parent_task_id, subtask_id, selected_node_id, selected_node_name, "
-        "required_caps, task_type, action, side_effect, status, priority, payload_json, "
-        "selection_reason, idempotency_key, max_retries, created_at, seq"
-        ") VALUES (?,?,?,?,?,?,?,?,?,'assigned',?,?,?,?,?,?,?)",
-        (
-            tid, parent_task_id, subtask_id, int(sel["id"]), sel["name"],
-            json.dumps(required_caps or [], ensure_ascii=False),
-            sched["task_type"], action, int(bool(side_effect)), int(priority),
-            json.dumps(payload or {}, ensure_ascii=False),
-            sched["selection_reason"], idempotency_key or tid, int(max_retries), now_s, next_seq,
-        ),
-    )
+    with store._lock:
+        if idempotency_key:
+            existing = store._one("SELECT * FROM distributed_tasks WHERE idempotency_key=?", (idempotency_key,))
+            if existing:
+                return {"ok": True, "deduped": True, "task": _hydrate_task(existing)}
+        sched = schedule_node(
+            store,
+            goal=goal,
+            required_caps=required_caps,
+            require_egress=require_egress,
+            require_node_id=require_node_id,
+            task_type=task_type,
+        )
+        if not sched["ok"]:
+            return sched
+        sel = sched["selected"]
+        tid = "dt_" + secrets.token_hex(8)
+        now_s = _now()
+        ikey = idempotency_key or tid
+        try:
+            seq_row = store.db.execute("SELECT COALESCE(MAX(seq), 0) AS m FROM distributed_tasks").fetchone()
+            next_seq = int((seq_row[0] if seq_row else 0) or 0) + 1
+            store.db.execute(
+                "INSERT INTO distributed_tasks("
+                "task_id, parent_task_id, subtask_id, selected_node_id, selected_node_name, "
+                "required_caps, task_type, action, side_effect, status, priority, payload_json, "
+                "selection_reason, idempotency_key, max_retries, created_at, seq"
+                ") VALUES (?,?,?,?,?,?,?,?,?,'assigned',?,?,?,?,?,?,?)",
+                (
+                    tid, parent_task_id, subtask_id, int(sel["id"]), sel["name"],
+                    json.dumps(required_caps or [], ensure_ascii=False),
+                    sched["task_type"], action, int(bool(side_effect)), int(priority),
+                    json.dumps(payload or {}, ensure_ascii=False),
+                    sched["selection_reason"], ikey, int(max_retries), now_s, next_seq,
+                ),
+            )
+            store.db.commit()
+        except Exception:
+            store.db.rollback()
+            if idempotency_key:
+                existing = store._one("SELECT * FROM distributed_tasks WHERE idempotency_key=?", (idempotency_key,))
+                if existing:
+                    return {"ok": True, "deduped": True, "task": _hydrate_task(existing)}
+            raise
     _notify_pollers()
     return {
         "ok": True,
@@ -1301,9 +1345,42 @@ def dispatch_and_wait(
     }
 
 
+_TRACKING_PARAMS = frozenset({
+    "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+    "fbclid", "gclid", "spm", "mc_cid", "mc_eid", "ref", "from",
+})
+
+
+def _canonical_url(raw_url: str, tracking_params: set[str] | frozenset[str] = _TRACKING_PARAMS) -> str:
+    """Canonicalize URL for deduplication (LZ-16):
+    - Lowercase scheme & netloc ONLY (preserves path case!).
+    - Strip known tracking query params while keeping business query params sorted.
+    - Preserve path trailing slash distinction.
+    """
+    u = str(raw_url or "").strip()
+    if not u:
+        return ""
+    try:
+        p = urllib.parse.urlparse(u)
+        if not p.scheme or not p.netloc:
+            return u
+        scheme = p.scheme.lower()
+        netloc = p.netloc.lower()
+        qpairs = [
+            (k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
+            if k.lower() not in tracking_params
+        ]
+        qpairs.sort()
+        query = urllib.parse.urlencode(qpairs)
+        norm_path = p.path.rstrip("/") or "/"
+        return urllib.parse.urlunparse((scheme, netloc, norm_path, p.params, query, ""))
+    except Exception:
+        return u
+
+
 def aggregate_results(sub_results: list[dict[str, Any]]) -> dict[str, Any]:
-    """Deduplicate URLs/items across parallel nodes while preserving full attribution."""
-    seen_urls: set[str] = set()
+    """Deduplicate URLs/items across parallel nodes while preserving ALL source attributions (LZ-16)."""
+    by_url: dict[str, dict[str, Any]] = {}
     merged_items: list[dict[str, Any]] = []
     dup_count = 0
     for sr in sub_results:
@@ -1311,20 +1388,32 @@ def aggregate_results(sub_results: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         res = sr.get("result") or {}
         items = res.get("items") or res.get("results") or []
+        src_entry = {
+            "node": sr.get("node_name"),
+            "egress": sr.get("egress_region"),
+            "provider": res.get("actual_provider") or res.get("requested_provider") or "",
+        }
         for it in items:
             if not isinstance(it, dict):
                 continue
-            url = str(it.get("url") or "").strip().rstrip("/").lower()
-            if url and url in seen_urls:
+            raw_url = str(it.get("url") or "").strip()
+            ckey = _canonical_url(raw_url)
+            if ckey and ckey in by_url:
                 dup_count += 1
+                existing = by_url[ckey]
+                srcs = existing.setdefault("sources", [])
+                if src_entry not in srcs:
+                    srcs.append(src_entry)
                 continue
-            if url:
-                seen_urls.add(url)
-            merged_items.append({
+            rec = {
                 **it,
                 "source_node": sr.get("node_name"),
                 "source_egress": sr.get("egress_region"),
-            })
+                "sources": [src_entry],
+            }
+            if ckey:
+                by_url[ckey] = rec
+            merged_items.append(rec)
     return {
         "items": merged_items,
         "unique_count": len(merged_items),

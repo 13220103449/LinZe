@@ -27,6 +27,9 @@ if (Test-Path "$InstallDir\.git") {
   git -C $InstallDir pull --ff-only origin $Branch
 } else {
   Write-Host "[2/4] 克隆林泽仓库: $Repo ($Branch) -> $InstallDir"
+  if ((Test-Path $InstallDir) -and ((Get-ChildItem -Force $InstallDir | Measure-Object).Count -gt 0)) {
+    throw "目标目录 $InstallDir 非空且不是 Git 仓库，已拒绝覆盖（LZ-14）。"
+  }
   git clone -b $Branch $Repo $InstallDir
 }
 
@@ -40,7 +43,12 @@ if ($Invite -ne "") { $Args += @("--invite", $Invite) }
 
 Write-Host "[3/4] 配对并验证反向连接（优先 WSS，自动回退 HTTPS 长轮询，无需公网 IP）..."
 Push-Location $InstallDir
-& $Py.Source @Args --once
+$OnceOut = & $Py.Source @Args --once
+if ($LASTEXITCODE -ne 0) {
+  Pop-Location
+  Write-Error "Worker 自检失败（退出码 $LASTEXITCODE）：$OnceOut"
+  exit 1
+}
 $RunArgs = @("-m","muse","worker","--hub",$Hub,"--worker-config",$CfgPath,"--transport",$Transport)
 if ($HubFallbacks -ne "") { $RunArgs += @("--hub-fallbacks", $HubFallbacks) }
 

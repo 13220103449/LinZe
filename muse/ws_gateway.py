@@ -296,6 +296,7 @@ def run_ws_worker_session(
     hb_t = threading.Thread(target=_hb, daemon=True)
     hb_t.start()
 
+    pending_acks: dict[str, dict[str, Any]] = {}
     try:
         while not stop_event.is_set() and not local_stop.is_set():
             try:
@@ -314,12 +315,24 @@ def run_ws_worker_session(
                 msg = json.loads(data.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
-            if msg.get("type") == "task" and isinstance(msg.get("task"), dict):
+            mtype = msg.get("type")
+            # LZ-06: Only mark delivered & invoke on_task_done AFTER matching server result_ack!
+            if mtype == "result_ack":
+                ack_tid = str(msg.get("task_id") or "").strip()
+                if ack_tid and msg.get("ok") and ack_tid in pending_acks:
+                    info = pending_acks.pop(ack_tid)
+                    processed += 1
+                    if on_task_done:
+                        on_task_done(bool(info["ok"]), str(info["error"] or ""))
+                continue
+            if mtype == "task" and isinstance(msg.get("task"), dict):
                 task = msg["task"]
                 tid = str(task.get("task_id") or "")
                 t0 = time.monotonic()
                 out = exec_fn(str(task.get("action") or ""), task.get("payload") or {})
                 dur = int((time.monotonic() - t0) * 1000)
+                if tid:
+                    pending_acks[tid] = {"ok": bool(out.get("ok")), "error": str(out.get("error") or "")}
                 ws_send_json(
                     sock,
                     {
@@ -334,9 +347,6 @@ def run_ws_worker_session(
                     mask=True,
                     lock=send_lock,
                 )
-                processed += 1
-                if on_task_done:
-                    on_task_done(bool(out.get("ok")), str(out.get("error") or ""))
     finally:
         local_stop.set()
         try:

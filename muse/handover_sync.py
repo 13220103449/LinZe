@@ -283,16 +283,33 @@ def rollback_handover_snapshot(store, snapshot_id: int) -> dict[str, Any]:
     rb = json.loads(snap.get("rollback_json") or "{}")
     ts = _now()
     reverted_mems = 0
+    touched_keys: set[tuple[str, str]] = set()
     for mid in rb.get("created_memory_ids") or []:
-        # Re-activate superseded predecessor if any
-        row = store._one("SELECT supersedes_id FROM memories WHERE id=?", (int(mid),))
+        row = store._one("SELECT supersedes_id, scope, entity_key FROM memories WHERE id=?", (int(mid),))
         store._exec("UPDATE memories SET status='deleted', updated_at=? WHERE id=?", (ts, int(mid)))
+        if row and row.get("entity_key"):
+            touched_keys.add((str(row.get("scope") or "global"), str(row.get("entity_key") or "")))
         if row and row.get("supersedes_id"):
             store._exec(
-                "UPDATE memories SET status='active', valid_until='', updated_at=? WHERE id=?",
+                "UPDATE memories SET status='active', valid_until='', updated_at=? WHERE id=? AND status!='deleted'",
                 (ts, int(row["supersedes_id"])),
             )
         reverted_mems += 1
+    # LZ-10: Guarantee at most ONE active version per (scope, entity_key) even when rolling back a middle snapshot!
+    for sc, ek in touched_keys:
+        if not ek:
+            continue
+        actives = store._all(
+            "SELECT id, valid_from FROM memories WHERE scope=? AND entity_key=? AND status='active' ORDER BY id DESC",
+            (sc, ek),
+        )
+        now_actives = [r for r in actives if not r.get("valid_from") or str(r["valid_from"]) <= ts]
+        if len(now_actives) > 1:
+            for dup in now_actives[1:]:
+                store._exec(
+                    "UPDATE memories SET status='superseded', valid_until=?, updated_at=? WHERE id=?",
+                    (ts, ts, int(dup["id"])),
+                )
     reverted_notes = 0
     for nid in rb.get("created_note_ids") or []:
         try:

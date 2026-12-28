@@ -1122,7 +1122,22 @@ class Agent:
         except Exception:  # noqa: BLE001
             text = ""
         if not text:
-            text = self._deterministic_summary(old)
+            # LZ-11: Preserve prior summary & explicit constraints when aux_llm fails/times out!
+            prev_txt = str(summary.get("text") or "").strip()
+            det_txt = self._deterministic_summary(old)
+            if prev_txt:
+                constraint_lines = [
+                    ln.strip() for ln in prev_txt.splitlines()
+                    if any(k in ln for k in ("禁止", "不要", "只做", "必须", "绝不", "截止", "约束", "注意", "只许", "严禁"))
+                ]
+                merged_parts = []
+                if constraint_lines:
+                    merged_parts.append("【保留约束】" + "；".join(dict.fromkeys(constraint_lines))[:400])
+                merged_parts.append(prev_txt[:600])
+                merged_parts.append("【新增归档】" + det_txt[:800])
+                text = "\n".join(merged_parts)[:1800]
+            else:
+                text = det_txt
             fallback_used = True
         self.store.set_setting(key, {
             "text": text,

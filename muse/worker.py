@@ -206,12 +206,11 @@ def _save_outbox(path: Path, data: dict[str, dict[str, Any]]) -> None:
 
 
 def _is_result_acked(task_id: str, code: int, res: dict[str, Any]) -> bool:
+    # LZ-06: Require an explicit matching task_id in the server acknowledgement!
     if code != 200 or not isinstance(res, dict) or not res.get("ok"):
         return False
-    ack_tid = res.get("task_id")
-    if ack_tid and str(ack_tid) != str(task_id):
-        return False
-    return True
+    ack_tid = str(res.get("task_id") or "").strip()
+    return bool(ack_tid) and ack_tid == str(task_id).strip()
 
 
 def run_worker_loop(
@@ -252,6 +251,7 @@ def run_worker_loop(
         if cu and cu not in gw_pool:
             gw_pool.append(cu)
     gw_idx = 0
+    consecutive_5xx = 0
     mode_pref = (transport or cfg.get("transport") or "auto").strip().lower()
     if mode_pref not in ("auto", "ws", "poll"):
         mode_pref = "auto"
@@ -544,12 +544,19 @@ def run_worker_loop(
                     last_error = str(res.get("error") or f"HTTP {code}")
                     if once:
                         break
+                    # LZ-15: fail over to healthy fallback gateway on repeated 5xx/429 (never on 401/403!)
+                    if code >= 500 or code == 429:
+                        consecutive_5xx += 1
+                        if len(gw_pool) > 1 and consecutive_5xx >= 2:
+                            gw_idx = (gw_idx + 1) % len(gw_pool)
+                            consecutive_5xx = 0
                     stopper.wait(timeout=min(backoff, 60.0))
                     backoff = min(backoff * 2.0, 60.0)
                     continue
 
                 saw_clean_poll = True
                 backoff = 1.0
+                consecutive_5xx = 0
                 last_error_kind = ""
                 task = res.get("task")
                 if not task:
