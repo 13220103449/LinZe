@@ -636,9 +636,75 @@ def make_handler(agent, cfg):
 
         # ------------------------------------------------------- POST
         _join_hits: dict[str, list[float]] = {}
+        _gw_hits: dict[str, list[float]] = {}
 
         def do_POST(self):
             path = urllib.parse.urlparse(self.path).path
+            if path == "/api/gateway/register":
+                import time as _t
+                ip = self._client_ip()
+                now_ts = _t.monotonic()
+                hits = self.__class__._gw_hits
+                recent = [t for t in hits.get(ip, []) if now_ts - t < 60.0]
+                if len(recent) >= 15:
+                    return self._send(429, {"ok": False, "error": "注册尝试过于频繁，请 1 分钟后再试"})
+                recent.append(now_ts)
+                hits[ip] = recent
+                try:
+                    body = self._body()
+                except json.JSONDecodeError:
+                    return self._send(400, {"ok": False, "error": "bad json"})
+                from .node_mesh import register_gateway_worker
+                code, res = register_gateway_worker(
+                    store,
+                    str(body.get("invite_token") or ""),
+                    device_id=str(body.get("device_id") or ""),
+                    profile=body.get("profile") if isinstance(body.get("profile"), dict) else None,
+                    conn_mode=str(body.get("conn_mode") or "reverse_poll"),
+                    default_port=int(cfg["server"].get("port") or 8765),
+                )
+                return self._send(code, res)
+            if path in ("/api/gateway/heartbeat", "/api/gateway/poll", "/api/gateway/progress", "/api/gateway/result"):
+                from .node_mesh import (
+                    _apply_profile_to_node,
+                    auth_gateway_node,
+                    finish_task_for_node,
+                    poll_task_for_node,
+                    report_task_progress,
+                )
+                cred = (self.headers.get("X-LinZe-Node-Token") or "").strip()
+                node_row = auth_gateway_node(store, cred, default_port=int(cfg["server"].get("port") or 8765))
+                if not node_row:
+                    return self._send(401, {"ok": False, "error": "节点凭据无效或已撤销"})
+                try:
+                    body = self._body()
+                except json.JSONDecodeError:
+                    return self._send(400, {"ok": False, "error": "bad json"})
+                nid = int(node_row["id"])
+                if path == "/api/gateway/heartbeat":
+                    prof = body.get("profile") if isinstance(body.get("profile"), dict) else {}
+                    _apply_profile_to_node(store, nid, prof, conn_mode=str(node_row.get("conn_mode") or "reverse_poll"))
+                    return self._send(200, {"ok": True, "node_id": nid, "paused": bool(node_row.get("paused"))})
+                if path == "/api/gateway/poll":
+                    wait_s = float(body.get("wait_s") or 0.0)
+                    task = poll_task_for_node(store, nid, wait_s=wait_s)
+                    return self._send(200, {"ok": True, "task": task})
+                if path == "/api/gateway/progress":
+                    ok = report_task_progress(
+                        store, nid, str(body.get("task_id") or ""),
+                        int(body.get("progress") or 0), str(body.get("message") or ""),
+                    )
+                    return self._send(200 if ok else 404, {"ok": ok})
+                if path == "/api/gateway/result":
+                    res = finish_task_for_node(
+                        store, nid, str(body.get("task_id") or ""),
+                        ok=bool(body.get("ok")),
+                        result=body.get("result"),
+                        evidence=body.get("evidence") if isinstance(body.get("evidence"), list) else None,
+                        error=str(body.get("error") or ""),
+                        duration_ms=int(body.get("duration_ms") or 0),
+                    )
+                    return self._send(200 if res.get("ok") else 404, res)
             if path == "/api/nodes/join":
                 import time as _t
                 ip = self._client_ip()
@@ -1365,6 +1431,11 @@ def serve(agent, cfg, scheduler: bool = True):
             print("💬 飞书 IM 自动回复桥已启动（仅响应授权主人消息）")
     except Exception as exc:  # noqa: BLE001
         print(f"⚠️  飞书 IM 桥启动跳过：{exc}")
+    try:
+        from .node_mesh import refresh_local_controller_node
+        refresh_local_controller_node(agent.store, port)
+    except Exception as exc:  # noqa: BLE001
+        print(f"⚠️  本地节点画像采集跳过：{exc}")
     httpd = ThreadingHTTPServer((host, port), make_handler(agent, cfg))
     tok = cfg["server"].get("access_token")
     print(f"✅ {cfg['bot_name']} 已启动: http://{host}:{port}/" + ("（已启用 access_token 保护）" if tok else ""))

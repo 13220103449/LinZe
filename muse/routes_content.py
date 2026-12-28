@@ -45,19 +45,38 @@ def handle_content_get(path: str, q: dict, cfg: dict, store, agent) -> tuple[int
         from .proactive import goal_opportunity_hints
         return 200, {"ok": True, "hints": goal_opportunity_hints(store, _qint(q, "limit", 5))}
     if path == "/api/nodes":
-        from .nodes import detect_lan_ip, list_node_invites, list_nodes, pick_best_node
+        from .node_mesh import list_distributed_tasks, list_mesh_nodes, mesh_overview, schedule_node
+        from .nodes import detect_lan_ip, list_node_invites
         port = int(cfg["server"].get("port") or 8765)
+        nodes = list_mesh_nodes(store, port)
+        sched = schedule_node(store, "通用对话", required_caps=["chat"], default_port=port)
         return 200, {
-            "nodes": list_nodes(store, port),
-            "best": pick_best_node(store, default_port=port),
+            "nodes": nodes,
+            "overview": mesh_overview(store, port),
+            "tasks": list_distributed_tasks(store, 30),
+            "best": {
+                "best": sched.get("selected"),
+                "failover": sched.get("candidates", [])[1:] if sched.get("ok") else [],
+                "matched_capability": bool(sched.get("ok")),
+                "selection_reason": sched.get("selection_reason") or sched.get("reason", ""),
+            },
             "invites": list_node_invites(store, default_port=port),
             "suggested_hub_url": cfg["server"].get("public_url") or f"http://{detect_lan_ip()}:{port}",
         }
     if path == "/api/nodes/best":
-        from .nodes import pick_best_node
+        from .node_mesh import schedule_node
         port = int(cfg["server"].get("port") or 8765)
         cap = (q.get("cap") or [""])[0].strip() or None
-        return 200, pick_best_node(store, required_cap=cap, default_port=port)
+        egress = (q.get("egress") or [""])[0].strip() or ""
+        goal = (q.get("goal") or [""])[0].strip() or "通用任务"
+        res = schedule_node(store, goal, required_caps=[cap] if cap else None, require_egress=egress, default_port=port)
+        return 200, {
+            "best": res.get("selected"),
+            "failover": res.get("candidates", [])[1:] if res.get("ok") else [],
+            "matched_capability": bool(res.get("ok")),
+            "required_cap": cap or "",
+            **res,
+        }
     if path == "/api/evolve":
         from .evolve import growth_report, list_drafts, list_lessons
         return 200, {
@@ -180,9 +199,59 @@ def handle_content_post(path: str, body: dict, cfg: dict, store, agent) -> tuple
         update_node(store, int(body["id"]), **fields)
         return 200, {"ok": True, "nodes": list_nodes(store), "best": pick_best_node(store)}
     if path == "/api/nodes/delete":
-        from .nodes import delete_node, list_nodes, pick_best_node
-        delete_node(store, int(body["id"]))
-        return 200, {"ok": True, "nodes": list_nodes(store), "best": pick_best_node(store)}
+        from .node_mesh import list_mesh_nodes, revoke_and_delete_node
+        from .nodes import pick_best_node
+        revoke_and_delete_node(store, int(body["id"]))
+        return 200, {"ok": True, "nodes": list_mesh_nodes(store), "best": pick_best_node(store)}
+    if path == "/api/nodes/pause":
+        from .node_mesh import init_mesh_schema, list_mesh_nodes
+        init_mesh_schema(store)
+        nid = int(body["id"])
+        paused = int(bool(body.get("paused", True)))
+        store._exec("UPDATE nodes SET paused=? WHERE id=?", (paused, nid))
+        return 200, {"ok": True, "paused": bool(paused), "nodes": list_mesh_nodes(store)}
+    if path == "/api/nodes/rotate_credential":
+        from .node_mesh import rotate_node_credential
+        res = rotate_node_credential(store, int(body["id"]))
+        return (200 if res.get("ok") else 404), res
+    if path == "/api/nodes/test":
+        from .node_mesh import dispatch_and_wait, refresh_local_controller_node
+        port = int(cfg["server"].get("port") or 8765)
+        nid = int(body["id"])
+        action = str(body.get("action") or "health_check")
+        if action not in ("ping", "health_check", "system_info"):
+            action = "health_check"
+        target = store._one("SELECT conn_mode FROM nodes WHERE id=?", (nid,))
+        if target and target.get("conn_mode") == "local":
+            refresh_local_controller_node(store, port)
+        res = dispatch_and_wait(store, action, {}, require_node_id=nid, timeout_s=float(body.get("timeout_s") or 18.0))
+        return 200, res
+    if path == "/api/nodes/task/cancel":
+        from .node_mesh import cancel_distributed_task, list_distributed_tasks
+        ok = cancel_distributed_task(store, str(body.get("task_id") or ""))
+        return (200 if ok else 404), {"ok": ok, "tasks": list_distributed_tasks(store, 30)}
+    if path == "/api/nodes/dispatch":
+        from .node_mesh import dispatch_and_wait
+        raw_caps = body.get("required_caps")
+        caps = [c.strip() for c in raw_caps.replace("，", ",").split(",") if c.strip()] if isinstance(raw_caps, str) else raw_caps
+        res = dispatch_and_wait(
+            store,
+            str(body.get("action") or "health_check"),
+            body.get("payload") if isinstance(body.get("payload"), dict) else {},
+            required_caps=caps if isinstance(caps, list) else None,
+            require_egress=str(body.get("require_egress") or ""),
+            require_node_id=int(body["node_id"]) if body.get("node_id") else None,
+            task_type=str(body.get("task_type") or ""),
+            side_effect=bool(body.get("side_effect", False)),
+            timeout_s=float(body.get("timeout_s") or 30.0),
+        )
+        return 200, res
+    if path == "/api/nodes/parallel":
+        from .node_mesh import dispatch_parallel_tasks
+        subs = body.get("subtasks")
+        if not isinstance(subs, list) or not subs:
+            return 400, {"ok": False, "error": "subtasks 不能为空"}
+        return 200, dispatch_parallel_tasks(store, subs[:8], timeout_s=float(body.get("timeout_s") or 35.0))
     if path == "/api/nodes/probe":
         from .nodes import list_nodes, pick_best_node, probe_all_nodes, probe_node
         if body.get("id"):

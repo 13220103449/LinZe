@@ -1,4 +1,4 @@
-"""Entry point: python3 -m muse [serve|chat|init|export-prompt|tick]"""
+"""Entry point: python3 -m muse [serve|chat|worker|init|export-prompt|tick]"""
 from __future__ import annotations
 
 import argparse
@@ -117,7 +117,35 @@ def main(argv=None):
     sub.add_parser("init", help="交互式配置模型")
     sub.add_parser("export-prompt", help="导出完整人设提示词（可粘贴到其他平台）")
     sub.add_parser("tick", help="手动跑一次调度（调试用）")
+    w = sub.add_parser("worker", help="以反向长轮询 Worker 模式加入主节点（无需公网 IP/开放端口）")
+    w.add_argument("--hub", default="", help="主节点地址（如 https://linze.dhmip.cn）")
+    w.add_argument("--invite", default="", help="单次邀请码（首次接入必填，支持同设备断线恢复）")
+    w.add_argument("--worker-config", default="", help="Worker 凭据配置路径（默认 ~/.linze/worker.json）")
+    w.add_argument("--workspace", default="", help="Worker 隔离工作目录（默认 ~/LinZeWorker）")
+    w.add_argument("--physical", default="unknown", help="物理所在地区（如 cn/us/jp/sg/hk/eu/unknown）")
+    w.add_argument("--egress", default="unknown", help="网络出口地区（如 cn/us/jp/sg/hk/eu/unknown）")
+    w.add_argument("--allow-exec", action="store_true", help="显式允许执行受控命令动作（默认关闭）")
+    w.add_argument("--max-concurrent", type=int, default=2, help="最大并发任务数")
+    w.add_argument("--once", action="store_true", help="执行一次轮询后退出（用于自检或测试）")
     args = ap.parse_args(argv)
+    if args.cmd == "worker":
+        from .worker import install_signal_handlers, run_worker_loop
+        stopper = threading.Event()
+        install_signal_handlers(stopper)
+        res = run_worker_loop(
+            hub_url=args.hub,
+            invite_token=args.invite,
+            config_path=args.worker_config,
+            workspace=args.workspace,
+            physical_region=args.physical,
+            egress_region=args.egress,
+            allow_exec=bool(args.allow_exec),
+            max_concurrent=max(1, int(args.max_concurrent or 2)),
+            stop_event=stopper,
+            once=bool(args.once),
+        )
+        print(json.dumps(res, ensure_ascii=False))
+        return
     if args.cmd == "init":
         return cmd_init(args)
     cfg = load_config(args.config)

@@ -24,7 +24,8 @@ from .tools import Toolbox
 
 PERSONA_PATH = Path(__file__).with_name("persona.md")
 EVENT_PREFIX = "[系统事件，不是哥说的话] "
-SUPERVISOR_TOOLS = {"list_bots", "create_bot", "update_bot", "delegate_to_bot", "dispatch_bot_async", "list_jobs"}
+SUPERVISOR_TOOLS = {"list_bots", "create_bot", "update_bot", "delegate_to_bot", "dispatch_bot_async", "list_jobs",
+                    "list_nodes_status", "dispatch_node_task", "parallel_node_search"}
 
 _INCOMPLETE_MARKERS = (
     "没有返回文字内容", "尚未完成", "未完成", "待补充", "暂缺", "无法生成",

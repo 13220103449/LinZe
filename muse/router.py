@@ -41,6 +41,8 @@ TOOL_GROUPS = {
                 r"操控电脑|打开\s*app|打开软件|截屏|截图|点击|桌面|快捷键|新建会话|z\s*code|zcode|微信|备忘录|屏幕"),
     "feishu": ({"feishu_status", "feishu_create_doc", "feishu_fetch_doc", "feishu_search_docs", "feishu_import_file"},
                r"飞书|feishu|lark|云文档|在线文档|多维表格|bitable|周报|月报|日报|报告|方案|纪要|清单|sop|文档|表格|ppt|幻灯片"),
+    "nodes": ({"list_nodes_status", "dispatch_node_task", "parallel_node_search"},
+              r"节点|多节点|跨设备|并行搜索|并发搜索|节点状态|体检|worker|海外节点|美国节点|日本节点|国内节点|798.*活动|google|谷歌"),
 }
 
 

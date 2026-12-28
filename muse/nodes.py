@@ -61,34 +61,18 @@ def _now() -> str:
 
 
 def init_schema(store, default_port: int = 8765) -> None:
-    with store._lock:
-        store.db.executescript(SCHEMA)
-        store.db.commit()
-        if store._one("SELECT COUNT(*) AS n FROM nodes")["n"] == 0:
-            store.db.execute(
-                "INSERT INTO nodes(name, url, region, capabilities, priority, is_primary, enabled, online, latency_ms, last_checked, created_at) "
-                "VALUES (?,?,?,?,?,1,1,1,1,?,?)",
-                ("本机 Mac mini（主节点）", f"http://127.0.0.1:{default_port}", "local",
-                 json.dumps(["chat", "tts", "files", "local"], ensure_ascii=False),
-                 100, _now(), _now()))
-            store.db.commit()
+    from .node_mesh import init_mesh_schema
+    init_mesh_schema(store, default_port)
 
 
 def _fmt(row: dict) -> dict:
-    row["is_primary"] = bool(row.get("is_primary"))
-    row["enabled"] = bool(row.get("enabled"))
-    row["online"] = bool(row.get("online"))
-    try:
-        row["capabilities"] = json.loads(row.get("capabilities") or "[]")
-    except (TypeError, json.JSONDecodeError):
-        row["capabilities"] = []
-    return row
+    from .node_mesh import format_mesh_node
+    return format_mesh_node(row)
 
 
 def list_nodes(store, default_port: int = 8765) -> list[dict]:
-    init_schema(store, default_port)
-    rows = [_fmt(r) for r in store._all("SELECT * FROM nodes ORDER BY is_primary DESC, priority DESC, id ASC")]
-    return rows
+    from .node_mesh import list_mesh_nodes
+    return list_mesh_nodes(store, default_port)
 
 
 def add_node(store, name: str, url: str, region: str = "lan", capabilities: list[str] | None = None,
@@ -245,23 +229,31 @@ def detect_lan_ip() -> str:
 def build_join_prompt(name: str, hub_url: str, raw_token: str, region: str = "auto",
                       capabilities: list[str] | None = None, expires_at: str = "") -> str:
     caps = [str(c).strip().lower() for c in (capabilities or ["chat"]) if str(c).strip()] or ["chat"]
-    caps_json = json.dumps(caps, ensure_ascii=False)
-    reg_hint = "按实测网络自动填 lan / tailscale / china / overseas" if region == "auto" else region
+    egress_hint = {
+        "china": "cn",
+        "overseas": "unknown",
+        "lan": "unknown",
+        "tailscale": "unknown",
+        "auto": "unknown",
+    }.get(region, region if region in ("cn", "us", "jp", "sg", "hk", "eu") else "unknown")
     return (
-        f"请帮我在这台设备上自动下载、安装并启动「林泽（LinZe）」，然后把它作为节点「{name}」加入我的主节点。\n"
-        f"按顺序自动完成（不要让我手动敲命令）：\n"
-        f"1. 检测当前系统（macOS / Linux / Windows）和 **Python 3.12+**（v2 使用了 PEP 701 f-string，3.10/3.11 会报语法错误；缺 Python 3.12 或 git 时先安装）。\n"
-        f"2. **必须**从 GitHub 的 **`{REPO_BRANCH}` 分支**拉取林泽到干净目录（如 ~/LinZe 或 %USERPROFILE%\\LinZe；`main` 是旧线，没有 /api/ping 协议）：\n"
+        f"请帮我把这台设备接入我的「林泽（LinZe）」智能节点网络，节点名称为「{name}」。\n"
+        f"新架构默认使用 **反向出站连接（无需公网 IP、无需开放端口、无需 Tailscale、无公网 NAT 或 169.254.x.x 云容器也能直接连通）**。\n"
+        f"请自动按顺序完成（不要让我手动敲命令）：\n"
+        f"1. 检查当前系统（macOS / Linux / Windows）、`git` 与 **Python 3.10+**（已修复 f-string 兼容；缺 git 或 Python 时先安装）。\n"
+        f"2. 从 GitHub 的 **`{REPO_BRANCH}` 分支**拉取林泽到干净目录（如 ~/LinZe 或 %USERPROFILE%\\LinZe；不要拉旧的 `main` 分支）：\n"
         f"   git clone -b {REPO_BRANCH} {REPO_URL} ~/LinZe\n"
-        f"   （若目录已存在则执行 git -C ~/LinZe fetch && git -C ~/LinZe checkout {REPO_BRANCH} && git -C ~/LinZe pull --ff-only）\n"
-        f"3. 选一个空闲端口（默认 8765）；在 `config.json` 中设置 `server.host=\"0.0.0.0\"`、`server.port=<端口>`，并自动生成随机 `server.access_token`（至少 24 位，仅保存本机，绝不打印或回传给主节点）。然后用 **`python3.12 -m muse serve --port <端口>`** 以后台守护方式启动（仓库根目录没有 `run.py`！macOS/Linux 用 nohup/supervisord/launchd；Windows 用 Start-Process），并验证 `GET http://127.0.0.1:<端口>/api/ping` 返回 200。\n"
-        f"4. 确定主节点能访问到本机的 URL（优先 Tailscale 100.x.y.z，其次局域网 IP，公网服务器用公网 IP/域名；不要填 127.0.0.1 或 169.254.x.x 链路本地地址）。同时探测本机可用能力标签（基础为 {caps_json}；如检测到 Ollama/NVIDIA或Apple GPU/TTS 再追加对应标签）。\n"
-        f"5. **仅当第 4 步已获得主节点可达地址时**，再用下面这条单次邀请码调用主节点登记接口（若当前位于无公网/无 Tailscale 的 NAT 或云容器内，请先停下不要消耗邀请码，告诉我选 Tailscale 还是 Cloudflare Tunnel）：\n"
-        f"   POST {hub_url}/api/nodes/join\n"
-        f"   Content-Type: application/json\n"
-        f"   JSON Body: {{\"invite_token\":\"{raw_token}\",\"url\":\"http://<本机可达IP>:<端口>\",\"region\":\"<{reg_hint}>\",\"capabilities\":{caps_json}}}\n"
-        f"6. 确认接口返回 ok=true，最后把「安装路径 / 本机访问地址 / 节点加入状态与测速延迟」汇总给我。\n"
-        f"说明：该邀请码单次有效、有效期至 {expires_at}，不包含主节点管理员密钥。"
+        f"   （若目录已存在：git -C ~/LinZe fetch && git -C ~/LinZe checkout {REPO_BRANCH} && git -C ~/LinZe pull --ff-only）\n"
+        f"3. 优先使用一键安装脚本以 **Worker 守护模式**启动（自动保存独立设备凭据到 ~/.linze/worker.json，权限 600，绝不打印凭据）：\n"
+        f"   - macOS / Linux：\n"
+        f"     bash ~/LinZe/scripts/install_node.sh --hub \"{hub_url}\" --invite \"{raw_token}\" --egress \"{egress_hint}\"\n"
+        f"   - Windows（PowerShell）：\n"
+        f"     powershell -ExecutionPolicy Bypass -File \"$env:USERPROFILE\\LinZe\\scripts\\install_node.ps1\" -Hub \"{hub_url}\" -Invite \"{raw_token}\" -Egress \"{egress_hint}\"\n"
+        f"   - 若当前容器不支持 launchd/nohup 脚本，可直接后台守护运行：\n"
+        f"     python3 -m muse worker --hub \"{hub_url}\" --invite \"{raw_token}\" --egress \"{egress_hint}\"\n"
+        f"   （注意：仓库根目录没有 `run.py`，正确入口是 `python3 -m muse worker`；若你明确知道本机出口地区如 cn/us/jp/sg/hk/eu，请替换 `--egress` 参数。）\n"
+        f"4. 说明：本邀请码为单次配对码（有效期至 {expires_at}），**支持同一 device_id 握手中断后自动重试恢复**，不含主节点管理员密钥。预设能力标签参考：{json.dumps(caps, ensure_ascii=False)}，节点上线后主节点会自动采集真实硬件与已验证能力。\n"
+        f"5. 确认 Worker 日志出现 `已配对节点` 且无 401/报错后，请把「安装路径 / 运行方式 / 上报的物理与出口地区 / 节点是否已上线 / 若失败的真实原因」汇总给我。"
     )
 
 

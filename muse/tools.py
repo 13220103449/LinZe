@@ -1230,6 +1230,103 @@ class Toolbox:
             summarize=lambda a: f"发布站点 sites/{a.get('slug')} 到 Cloudflare Pages（公开访问）",
         ))
 
+        # ---- Distributed Node Mesh (reverse-connected workers, smart scheduling, parallel search)
+        def list_nodes_status_tool() -> str:
+            from .node_mesh import list_mesh_nodes, mesh_overview
+            port = int((self.cfg.get("server") or {}).get("port") or 8765)
+            return json.dumps({
+                "overview": mesh_overview(self.store, port),
+                "nodes": list_mesh_nodes(self.store, port),
+            }, ensure_ascii=False)
+
+        self.add(Tool(
+            "list_nodes_status",
+            "查看林泽分布式节点网络状态（在线节点、连接模式、物理/出口地区、CPU/内存、已验证能力、负载与健康状态）。",
+            _obj({}), list_nodes_status_tool,
+        ))
+
+        def dispatch_node_task_tool(
+            action: str,
+            query: str = "",
+            url: str = "",
+            required_caps: str = "",
+            require_egress: str = "",
+            node_id: int = 0,
+            timeout_s: int = 30,
+        ) -> str:
+            from .node_mesh import dispatch_and_wait
+            payload: dict = {}
+            if query:
+                payload["query"] = query
+            if url:
+                payload["url"] = url
+            caps = [c.strip().lower() for c in required_caps.replace("，", ",").split(",") if c.strip()] if required_caps else None
+            res = dispatch_and_wait(
+                self.store,
+                (action or "health_check").strip(),
+                payload,
+                required_caps=caps,
+                require_egress=(require_egress or "").strip().lower(),
+                require_node_id=int(node_id) if node_id else None,
+                timeout_s=float(max(5, min(60, int(timeout_s or 30)))),
+            )
+            return json.dumps(res, ensure_ascii=False)
+
+        self.add(Tool(
+            "dispatch_node_task",
+            "将单个只读任务智能调度到最匹配的林泽节点执行（例如海外 Google 搜查选 us/jp 出口节点，或对指定节点做健康体检）。没有满足能力的节点会诚实返回 NO_CAPABLE_NODE，不会静默伪造降级。",
+            _obj({
+                "action": {"type": "string", "enum": ["ping", "health_check", "system_info", "web_search", "fetch_url"]},
+                "query": {"type": "string", "description": "web_search 查询词"},
+                "url": {"type": "string", "description": "fetch_url 公网 URL"},
+                "required_caps": {"type": "string", "description": "所需能力，逗号分隔（如 web_search,overseas）"},
+                "require_egress": {"type": "string", "description": "要求出口地区（cn/us/jp/sg/hk/eu，可选）"},
+                "node_id": {"type": "integer", "description": "强制指定节点 ID（可选）"},
+                "timeout_s": {"type": "integer", "description": "超时秒数，默认 30"},
+            }, ["action"]),
+            dispatch_node_task_tool,
+        ))
+
+        def parallel_node_search_tool(query_cn: str = "", query_global: str = "", queries_json: str = "") -> str:
+            from .node_mesh import dispatch_parallel_tasks
+            subtasks = []
+            if queries_json:
+                try:
+                    parsed = json.loads(queries_json)
+                    if isinstance(parsed, list):
+                        for item in parsed[:6]:
+                            if isinstance(item, dict) and item.get("query"):
+                                subtasks.append({
+                                    "action": "web_search",
+                                    "payload": {"query": str(item["query"]), "max_results": int(item.get("max_results") or 5)},
+                                    "require_egress": str(item.get("egress") or ""),
+                                    "required_caps": ["web_search"],
+                                    "task_type": "search_global" if item.get("egress") in ("us", "jp", "sg", "hk", "eu") else "search_cn",
+                                })
+                except json.JSONDecodeError:
+                    return json.dumps({"ok": False, "error": "queries_json 格式无效"}, ensure_ascii=False)
+            if not subtasks:
+                if query_cn:
+                    subtasks.append({"action": "web_search", "payload": {"query": query_cn, "max_results": 5},
+                                     "require_egress": "cn", "required_caps": ["web_search"], "task_type": "search_cn"})
+                if query_global:
+                    subtasks.append({"action": "web_search", "payload": {"query": query_global, "max_results": 5},
+                                     "require_egress": "us", "required_caps": ["web_search"], "task_type": "search_global"})
+            if not subtasks:
+                return json.dumps({"ok": False, "error": "请提供 query_cn / query_global 或 queries_json"}, ensure_ascii=False)
+            return json.dumps(dispatch_parallel_tasks(self.store, subtasks, timeout_s=35.0), ensure_ascii=False)
+
+        self.add(Tool(
+            "parallel_node_search",
+            "跨多个林泽节点并发执行搜索并按 URL 自动去重汇总结果（保留每条结果来源节点与出口地区）。单节点失败不影响其他节点结果返回。",
+            _obj({
+                "query_cn": {"type": "string", "description": "国内出口节点检索词（可选）"},
+                "query_global": {"type": "string", "description": "海外出口节点检索词（可选）"},
+                "queries_json": {"type": "string", "description": "自定义并行子任务 JSON 数组，如 [{\"query\":\"...\",\"egress\":\"us\"}]"},
+            }),
+            parallel_node_search_tool,
+        ))
+
     # ------------------------------------------------------------ search
     def _web_search(self, query: str, n: int) -> str:
         key = self.cfg.get("search", {}).get("tavily_api_key")
@@ -1271,8 +1368,11 @@ class Toolbox:
             raise RuntimeError((r.stderr or r.stdout)[:200])
         data = json.loads(r.stdout[r.stdout.find("{"):])
         res = data.get("organic") or data.get("results") or []
-        return "\n\n".join(f"{i+1}. {x.get('title')}\n{x.get('link') or x.get('url')}\n{re.sub(r'\s+', ' ', x.get('snippet') or '')[:300]}"
-                           for i, x in enumerate(res[:n]))
+        items = []
+        for i, x in enumerate(res[:n]):
+            snip = re.sub(r"\s+", " ", x.get("snippet") or "")[:300]
+            items.append(f"{i+1}. {x.get('title')}\n{x.get('link') or x.get('url')}\n{snip}")
+        return "\n\n".join(items)
 
     def _ddg(self, query: str, n: int) -> str:
         body = urllib.parse.urlencode({"q": query, "kl": "cn-zh"}).encode()

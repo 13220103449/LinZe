@@ -28,11 +28,15 @@ class NodeInviteTests(unittest.TestCase):
                 self.assertTrue(res["ok"])
                 prompt = res["agent_prompt"]
                 self.assertIn("https://github.com/13220103449/LinZe.git", prompt)
-                self.assertIn("Python 3.12+", prompt)
-                self.assertIn("-m muse serve", prompt)
+                self.assertIn("Python 3.10+", prompt)
+                self.assertIn("-m muse worker", prompt)
+                self.assertIn("install_node.sh", prompt)
+                self.assertIn("install_node.ps1", prompt)
+                self.assertIn("无需公网 IP", prompt)
+                self.assertIn("device_id", prompt)
                 self.assertNotIn("nohup python3 run.py", prompt)
                 self.assertIn("客厅 Windows", prompt)
-                self.assertIn("https://linze.dhmip.cn/api/nodes/join", prompt)
+                self.assertIn("https://linze.dhmip.cn", prompt)
                 self.assertIn("lz_join_", prompt)
                 # Raw token must NOT be stored in DB
                 m = re.search(r"lz_join_[A-Za-z0-9_-]+", prompt)

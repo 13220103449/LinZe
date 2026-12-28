@@ -3,10 +3,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.14.0-2563EB?style=for-the-badge" alt="Release v3.14.0"/></a>
+  <a href="https://github.com/13220103449/LinZe/releases/latest"><img src="https://img.shields.io/badge/Release-v3.15.0-2563EB?style=for-the-badge" alt="Release v3.15.0"/></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B%20零第三方依赖-10B981?style=for-the-badge&logo=python&logoColor=white" alt="Python Zero Deps"/>
   <img src="https://img.shields.io/badge/Android-纯原生%2089KB%20零%20WebView-0EA5E9?style=for-the-badge&logo=android&logoColor=white" alt="Native Android"/>
-  <img src="https://img.shields.io/badge/Tests-137%2F137%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
+  <img src="https://img.shields.io/badge/Tests-177%2F177%20Passing-16A34A?style=for-the-badge" alt="Tests Passing"/>
 </p>
 
 <p align="center">
@@ -111,7 +111,12 @@ flowchart LR
 - **加密保险箱（Vault）**：账号、密码、API Key 单独通过 Encrypt-then-MAC 加密存储（`data/vault.key`，`chmod 600`），**绝不进入聊天记录或发给大模型**。网页和安卓 App `+` 菜单均支持一键加密存入。
 - **安全登录**：`scrypt` 密码哈希 + HttpOnly Cookie 会话 + `access_token`（UTF-8 安全常量时间比较），防爆破限流。
 
-### 6. 语音通话、站点部署、生活与桌面自动化
+### 6. 分布式智能节点网络（反向连接 · v3.15.0）
+- **无需公网 IP / 无需开放端口**：内置 `NodeGateway`（`/api/gateway/register|heartbeat|poll|progress|result`）与轻量 `Worker`（`python3 -m muse worker`），NAT、家用宽带及 `169.254.x.x` 云容器均可主动出站接入。
+- **一键创建 + 跨平台安装脚本**：网页端「+ 添加节点」默认只需填写节点名，自动生成准确部署话术并附 `scripts/install_node.sh`（macOS/Linux）与 `scripts/install_node.ps1`（Windows）；支持同 `device_id` 断线恢复与独立 SHA-256 哈希节点凭据轮换/撤销。
+- **智能两阶段调度 + 分布式任务生命周期**：拆分连接方式、物理地区、出口地区、角色、实时资源与已验证能力；含 13 状态生命周期、`idempotency_key`、租约超时回收与 `side_effect=1` 转 `uncertain`（禁止盲重试）；支持多节点并行搜索按 URL 去重聚合。长期需求追踪见 [docs/distributed-nodes-roadmap.md](docs/distributed-nodes-roadmap.md)。
+
+### 7. 语音通话、站点部署、生活与桌面自动化
 - **语音合成与实时通话**：支持 **MiniMax 官方语音（`mmx` / `speech-2.8-hd`）**、自定义 HTTP TTS 接口；安卓端提供声波光球通话页与系统语音识别指引。
 - **本地/远程站点**：一键生成 `/sites/<slug>/` 静态网页，覆盖自动备份与历史回滚，可选 SSH 发布至 Linux 服务器（强制审批）。
 - **生活数据与手账**：运动、睡眠、开销、体重全存本地 SQLite，支持微信/支付宝账单 CSV 导入与每日自动快照备份。

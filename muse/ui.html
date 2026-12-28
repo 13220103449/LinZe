@@ -3238,34 +3238,76 @@ function openSettingsModal(tab='general'){
         const nr = await api('/api/nodes');
         if (stale()) return;
         const nodes = nr.nodes || [];
+        const ov = nr.overview || {};
+        const dtasks = nr.tasks || [];
         const invites = (nr.invites || []).filter(iv => iv.status === 'pending');
         const bestId = (nr.best && nr.best.best) ? nr.best.best.id : null;
-        const rmap = { auto:'自动识别', local:'本机', lan:'局域网', tailscale:'Tailscale', china:'国内服务器', overseas:'海外服务器' };
+        const bestReason = (nr.best && nr.best.selection_reason) ? nr.best.selection_reason : '';
+        const rmap = { auto:'自动识别', local:'本机', lan:'局域网', tailscale:'Tailscale', china:'国内', overseas:'海外', cn:'中国(cn)', us:'美国(us)', jp:'日本(jp)', sg:'新加坡(sg)', hk:'香港(hk)', eu:'欧洲(eu)', other:'海外(other)', unknown:'未识别' };
+        const cmMap = { local:'本机直连', reverse_poll:'反向长轮询', reverse_ws:'反向WS', lan:'局域网直连', tailscale:'Tailscale', tunnel:'隧道', direct_https:'HTTPS直连' };
+        const roleMap = { hybrid:'主控+执行', controller:'主控', worker:'Worker' };
+        const tsBadge = (st) => {
+          const m = { completed:'done', running:'running', assigned:'waiting', awaiting_ack:'waiting', retry_wait:'waiting', uncertain:'fail', failed:'fail', cancelled:'', timeout:'fail' };
+          const lb = { completed:'完成', running:'执行中', assigned:'已派发', awaiting_ack:'待确认', retry_wait:'重试中', uncertain:'结果不确定', failed:'失败', cancelled:'已取消', timeout:'超时', queued:'排队中', created:'已创建', scheduling:'调度中', partial:'部分完成' };
+          return `<span class="bt-badge ${m[st]||''}">${esc(lb[st]||st)}</span>`;
+        };
         const origin = location.origin || '';
         const isLoop = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin);
         const defaultHubUrl = (!isLoop && /^https?:\/\//i.test(origin)) ? origin : (nr.suggested_hub_url || origin);
-        pane.innerHTML = `<div class="set-card"><h4>节点 CDN（方案 A：单主库 + 最优节点路由）</h4>
-          <p class="hint" style="margin-top:0">把你的 Mac mini、Windows 台式机、国内/海外服务器都加进来。点「+ 添加节点」输入节点名，生成一段话复制到目标设备的智能体里，它会自动从 GitHub 下载安装林泽并接入节点。</p>
+        const regionsText = (ov.egress_regions && ov.egress_regions.length) ? ov.egress_regions.map(x => rmap[x]||x).join(' / ') : '未标注';
+        pane.innerHTML = `<div class="set-card"><h4>智能节点管理中心（反向长轮询 · 多设备调度）</h4>
+          <p class="hint" style="margin-top:0">新节点默认通过<strong>出站反向连接</strong>接入主节点——无需公网 IP、无需开放入站端口、无公网 NAT/云容器也能直接连上。点「+ 添加节点」只需输入节点名，复制指令发给目标设备的智能体即可自动部署入网。</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:8px;margin-bottom:12px">
+            <div style="padding:8px 10px;border-radius:10px;background:var(--surface)"><div class="hint" style="font-size:11px">在线 / 总节点</div><b style="font-size:16px">${ov.online_nodes||0} / ${ov.total_nodes||nodes.length}</b></div>
+            <div style="padding:8px 10px;border-radius:10px;background:var(--surface)"><div class="hint" style="font-size:11px">执行中 / 活跃任务</div><b style="font-size:16px">${ov.busy_nodes||0} / ${ov.active_tasks||0}</b></div>
+            <div style="padding:8px 10px;border-radius:10px;background:var(--surface)"><div class="hint" style="font-size:11px">在线算力</div><b style="font-size:15px">${ov.online_cpu_cores||0}核 · ${ov.online_mem_avail_gb||0}G</b></div>
+            <div style="padding:8px 10px;border-radius:10px;background:var(--surface)"><div class="hint" style="font-size:11px">覆盖出口地区</div><b style="font-size:13px">${esc(regionsText)}</b></div>
+          </div>
           <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
-            <button class="btn primary" id="ndProbeBtn">全部测速</button>
-            <button class="btn" id="ndAddToggle">+ 添加节点</button>
+            <button class="btn primary" id="ndAddToggle">+ 添加节点</button>
+            <button class="btn" id="ndProbeBtn">全部测速</button>
+            <button class="btn" id="ndRefreshBtn">刷新状态</button>
             <span class="hint" id="ndMsg" style="align-self:center"></span>
           </div>
-          ${nodes.map(n => `<div class="mem-row" style="align-items:center">
-            <div class="mc">
-              <b>${n.online?'🟢':'🔴'} ${esc(n.name)}</b>
-              ${n.id===bestId?' <span class="bt-badge done">★ 当前最优</span>':''}
-              ${n.is_primary?' <span class="bt-badge">主节点</span>':''}
-              <div class="hint" style="font-family:ui-monospace,Menlo,monospace">${esc(n.url)} · ${rmap[n.region]||n.region}${n.latency_ms!=null?' · '+n.latency_ms+'ms':''}</div>
-              <div class="hint">能力：${esc((n.capabilities||[]).join(', ')||'chat')}${!n.online && n.last_error?' · '+esc(n.last_error):''}</div>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:4px">
-              ${!n.is_primary?`<button class="btn" data-npri="${n.id}" style="padding:3px 8px;font-size:11px">设主</button>`:''}
-              ${nodes.length>1?`<button class="btn" data-ndel="${n.id}" style="padding:3px 8px;font-size:11px;color:var(--danger)">删</button>`:''}
-            </div>
-          </div>`).join('')}
+          ${bestReason ? `<div class="hint" style="margin-bottom:8px;padding:6px 10px;border-radius:8px;background:var(--surface)">默认最优路由说明：${esc(bestReason)}</div>` : ''}
+          ${nodes.map(n => {
+            const vcaps = (n.verified_caps && n.verified_caps.length) ? n.verified_caps : (n.capabilities || []);
+            const hw = [
+              n.cpu_cores ? `${n.cpu_cores}核` : '',
+              n.cpu_pct!=null ? `CPU ${Math.round(n.cpu_pct)}%` : '',
+              n.mem_total_mb ? `内存 ${(n.mem_avail_mb/1024).toFixed(1)}/${(n.mem_total_mb/1024).toFixed(1)}G` : '',
+              n.disk_free_gb ? `盘余 ${Number(n.disk_free_gb).toFixed(0)}G` : '',
+              n.gpu_info ? `GPU:${n.gpu_info}` : '',
+            ].filter(Boolean).join(' · ');
+            const dot = n.paused ? '🟡' : (n.online ? '🟢' : '🔴');
+            const phys = rmap[n.physical_region]||n.physical_region||'未识别';
+            const eg = rmap[n.egress_region]||n.egress_region||'未识别';
+            const hb = n.last_heartbeat ? fmtTime(n.last_heartbeat) : (n.last_checked ? fmtTime(n.last_checked) : '无');
+            return `<div class="mem-row" style="align-items:flex-start;gap:10px">
+              <div class="mc" style="min-width:0">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <b>${dot} ${esc(n.name)}</b>
+                  ${n.id===bestId?'<span class="bt-badge done">★ 最优</span>':''}
+                  ${n.is_primary?'<span class="bt-badge">主控</span>':`<span class="bt-badge">${esc(roleMap[n.role]||n.role||'Worker')}</span>`}
+                  <span class="bt-badge">${esc(cmMap[n.conn_mode]||n.conn_mode||n.region)}</span>
+                  ${n.paused?'<span class="bt-badge">已暂停</span>':''}
+                </div>
+                <div class="hint" style="margin-top:3px">物理：${esc(phys)} · 出口：${esc(eg)} · 并发：${n.running_tasks||0}/${n.max_concurrent||2}${n.latency_ms!=null?' · RTT '+n.latency_ms+'ms':''}${n.linze_version?' · v'+esc(n.linze_version):''}</div>
+                ${hw?`<div class="hint">${esc(hw)}</div>`:''}
+                <div class="hint">已验证能力：${esc(vcaps.join(', ')||'chat')} · 最近心跳：${esc(hb)}${!n.online && n.last_error?' · <span style="color:var(--danger)">'+esc(n.last_error)+'</span>':''}</div>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;max-width:155px">
+                <button class="btn" data-ntest="${n.id}" data-nact="health_check" style="padding:3px 7px;font-size:11px">体检</button>
+                <button class="btn" data-ntest="${n.id}" data-nact="ping" style="padding:3px 7px;font-size:11px">测通</button>
+                ${!n.is_primary?`<button class="btn" data-npause="${n.id}" data-npval="${n.paused?'0':'1'}" style="padding:3px 7px;font-size:11px">${n.paused?'恢复':'暂停'}</button>`:''}
+                ${!n.is_primary && n.conn_mode && n.conn_mode!=='local'?`<button class="btn" data-nrot="${n.id}" style="padding:3px 7px;font-size:11px">轮换</button>`:''}
+                ${!n.is_primary?`<button class="btn" data-npri="${n.id}" style="padding:3px 7px;font-size:11px">设主</button>`:''}
+                ${nodes.length>1 && !n.is_primary?`<button class="btn" data-ndel="${n.id}" style="padding:3px 7px;font-size:11px;color:var(--danger)">删</button>`:''}
+              </div>
+            </div>`;
+          }).join('')}
           ${invites.length ? `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
-            <div class="hint" style="margin-bottom:6px">待加入的邀请（单次有效，24 小时过期）：</div>
+            <div class="hint" style="margin-bottom:6px">待加入的邀请（单次有效，支持同设备断线重连恢复，24 小时过期）：</div>
             ${invites.map(iv => `<div class="mem-row" style="align-items:center">
               <div class="mc">
                 <b>⏳ ${esc(iv.name)}</b>
@@ -3274,6 +3316,20 @@ function openSettingsModal(tab='general'){
               <button class="btn" data-ivrev="${iv.id}" style="padding:3px 8px;font-size:11px;color:var(--danger)">撤销</button>
             </div>`).join('')}
           </div>` : ''}
+          <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+            <div style="font-weight:600;font-size:13px;margin-bottom:6px">分布式任务执行记录（最近 ${dtasks.length} 条）</div>
+            ${dtasks.length ? dtasks.slice(0, 15).map(tk => {
+              const active = ['created','queued','scheduling','assigned','awaiting_ack','running','retry_wait'].includes(tk.status);
+              return `<div class="mem-row" style="align-items:center;font-size:12px">
+                <div class="mc">
+                  <div><b>${esc(tk.action)}</b> ${tsBadge(tk.status)} <span class="hint">${esc(tk.selected_node_name||'未分配')}${tk.duration_ms?' · '+tk.duration_ms+'ms':''}</span></div>
+                  <div class="hint">${esc(tk.task_id)}${tk.selection_reason?' · '+esc(tk.selection_reason):''}</div>
+                  ${tk.error?`<div class="hint" style="color:var(--danger)">${esc(tk.error)}</div>`:''}
+                </div>
+                ${active?`<button class="btn" data-tcancel="${esc(tk.task_id)}" style="padding:3px 7px;font-size:11px;color:var(--danger)">取消</button>`:''}
+              </div>`;
+            }).join('') : '<div class="hint">暂无分布式任务记录，点任意节点的「体检」或让林泽跨节点搜索即可看到真实记录。</div>'}
+          </div>
         </div>`;
         const openAddNodeModal = () => {
           let joinPoll = null;
@@ -3291,52 +3347,57 @@ function openSettingsModal(tab='general'){
           openModal('添加节点', mroot => {
             mroot.innerHTML = `
               <div id="ndStep1">
-                <div class="hint" style="margin-bottom:10px">输入新节点名称，确定后会生成一段指令——复制到目标设备的任意智能体（Claude Code / Codex / OpenClaw / OpenCode / Cursor / Hermes）里，对方会自动从 GitHub 下载安装林泽并加入你的节点网络。</div>
-                <div style="margin-bottom:8px">
-                  <div class="hint" style="margin-bottom:4px">节点名</div>
-                  <input class="input-box" id="nmNodeName" placeholder="例如：客厅 Windows / 书房台式机 / 海外 VPS">
-                </div>
-                <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
-                  <div style="min-width:120px">
-                    <div class="hint" style="margin-bottom:4px">区域</div>
-                    <select id="nmNodeRegion" style="width:100%;border:1px solid var(--line-strong);border-radius:10px;padding:7px 8px;background:var(--panel);color:var(--text)">
-                      <option value="auto">自动识别</option>
-                      <option value="lan">局域网</option>
-                      <option value="tailscale">Tailscale</option>
-                      <option value="china">国内服务器</option>
-                      <option value="overseas">海外服务器</option>
-                    </select>
-                  </div>
-                  <div style="flex:1;min-width:160px">
-                    <div class="hint" style="margin-bottom:4px">能力标签（可留默认）</div>
-                    <input class="input-box" id="nmNodeCaps" value="chat" placeholder="chat,ollama,gpu,tts,overseas">
-                  </div>
-                </div>
+                <div class="hint" style="margin-bottom:10px">只需要填一个节点名。确定后会生成一段指令——复制到目标设备的智能体里，它会自动拉取林泽并以<strong>反向连接</strong>加入你的节点网络（无需公网 IP 或开放端口）。</div>
                 <div style="margin-bottom:12px">
-                  <div class="hint" style="margin-bottom:4px">主节点接入地址（对方智能体将回调此地址自动加入）</div>
-                  <input class="input-box" id="nmHubUrl" value="${esc(defaultHubUrl)}" placeholder="https://linze.dhmip.cn 或 http://192.168.x.x:8765">
+                  <div class="hint" style="margin-bottom:4px">节点名</div>
+                  <input class="input-box" id="nmNodeName" placeholder="例如：客厅 Windows / 美国 VPS / 豆包云容器">
                 </div>
-                <div style="display:flex;gap:8px;align-items:center">
-                  <button class="btn primary" id="nmGenBtn">确定</button>
-                  <span class="hint" id="nmErr" style="color:var(--danger)"></span>
-                </div>
-                <details style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
-                  <summary class="hint" style="cursor:pointer">已有运行中的节点地址？展开手动添加</summary>
-                  <div style="margin-top:8px">
+                <details style="margin-bottom:12px;border:1px solid var(--line);border-radius:10px;padding:8px 10px">
+                  <summary class="hint" style="cursor:pointer">高级设置（通常不用改）</summary>
+                  <div style="display:flex;gap:8px;margin:8px 0;flex-wrap:wrap">
+                    <div style="min-width:130px">
+                      <div class="hint" style="margin-bottom:4px">出口/区域提示</div>
+                      <select id="nmNodeRegion" style="width:100%;border:1px solid var(--line-strong);border-radius:10px;padding:7px 8px;background:var(--panel);color:var(--text)">
+                        <option value="auto">自动识别</option>
+                        <option value="cn">中国 (cn)</option>
+                        <option value="us">美国 (us)</option>
+                        <option value="jp">日本 (jp)</option>
+                        <option value="sg">新加坡 (sg)</option>
+                        <option value="hk">香港 (hk)</option>
+                        <option value="eu">欧洲 (eu)</option>
+                        <option value="lan">局域网</option>
+                        <option value="tailscale">Tailscale</option>
+                      </select>
+                    </div>
+                    <div style="flex:1;min-width:160px">
+                      <div class="hint" style="margin-bottom:4px">参考能力标签（上线后自动实测）</div>
+                      <input class="input-box" id="nmNodeCaps" value="chat" placeholder="chat,web_search,overseas">
+                    </div>
+                  </div>
+                  <div style="margin-bottom:8px">
+                    <div class="hint" style="margin-bottom:4px">主节点接入地址</div>
+                    <input class="input-box" id="nmHubUrl" value="${esc(defaultHubUrl)}" placeholder="https://linze.dhmip.cn 或 http://192.168.x.x:8765">
+                  </div>
+                  <div style="border-top:1px solid var(--line);padding-top:8px;margin-top:8px">
+                    <div class="hint" style="margin-bottom:4px">已有直连节点地址？手动添加：</div>
                     <input class="input-box" id="nmManUrl" placeholder="http://100.x.x.x:8765" style="margin-bottom:6px">
                     <button class="btn" id="nmManSave">直接保存并测速</button>
                   </div>
                 </details>
+                <div style="display:flex;gap:8px;align-items:center">
+                  <button class="btn primary" id="nmGenBtn">确定，生成部署指令</button>
+                  <span class="hint" id="nmErr" style="color:var(--danger)"></span>
+                </div>
               </div>
               <div id="ndStep2" style="display:none">
-                <div class="hint" style="margin-bottom:8px">把下面这段话完整复制，发到目标设备的其他智能体里，它会自动完成下载、安装和入网（邀请码单次有效，24h 过期，不含管理员密钥）：</div>
-                <textarea class="input-box" id="nmPromptOut" readonly style="min-height:190px;font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.5;margin-bottom:10px"></textarea>
+                <div class="hint" style="margin-bottom:8px">把下面这段话完整复制，发到目标设备的智能体里，它会自动完成下载、安装和反向入网（邀请码单次有效，24h 过期，支持断线恢复，不含管理员密钥）：</div>
+                <textarea class="input-box" id="nmPromptOut" readonly style="min-height:200px;font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.5;margin-bottom:10px"></textarea>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
                   <button class="btn primary" id="nmCopyBtn">一键复制指令</button>
                   <button class="btn" id="nmDoneBtn">完成</button>
                   <span class="hint" id="nmCopyMsg"></span>
                 </div>
-                <div id="nmWaitBox" class="hint" style="padding:8px 10px;border-radius:10px;background:var(--surface)">⏳ 等待新节点自动加入中…（页面打开期间自动刷新）</div>
+                <div id="nmWaitBox" class="hint" style="padding:8px 10px;border-radius:10px;background:var(--surface)">⏳ 等待新节点反向接入中…（页面打开期间每 2.5s 自动检测）</div>
               </div>`;
             setTimeout(() => { const inp = mroot.querySelector('#nmNodeName'); if (inp) inp.focus(); }, 60);
             const closeBtn = document.querySelector('#modalClose');
@@ -3393,8 +3454,8 @@ function openSettingsModal(tab='general'){
                       if (wb){
                         wb.style.color = joined && joined.online ? 'var(--ok)' : 'var(--text)';
                         wb.textContent = joined && joined.online
-                          ? `🟢 「${joined.name}」已自动安装并加入成功！（${joined.latency_ms!=null?joined.latency_ms+'ms':'在线'}）`
-                          : `✅ 「${name}」已登记加入${joined&&joined.last_error?'（测速暂未通：'+joined.last_error+'）':''}`;
+                          ? `🟢 「${joined.name}」已通过 ${cmMap[joined.conn_mode]||joined.conn_mode} 接入成功！（出口：${rmap[joined.egress_region]||joined.egress_region}）`
+                          : `✅ 「${name}」已登记加入${joined&&joined.last_error?'（'+joined.last_error+'）':''}`;
                       }
                     }
                   } catch(e){}
@@ -3404,11 +3465,37 @@ function openSettingsModal(tab='general'){
           }, true);
         };
         $('#ndAddToggle').onclick = openAddNodeModal;
+        $('#ndRefreshBtn').onclick = () => show('nodes');
         $('#ndProbeBtn').onclick = async () => {
           $('#ndMsg').textContent = '测速中…';
           await api('/api/nodes/probe', {});
           show('nodes');
         };
+        pane.querySelectorAll('[data-ntest]').forEach(b => b.onclick = async () => {
+          const nid = +b.dataset.ntest, act = b.dataset.nact || 'health_check';
+          $('#ndMsg').textContent = act === 'health_check' ? '体检任务执行中…' : '测通中…';
+          const r = await api('/api/nodes/test', { id: nid, action: act, timeout_s: 18 });
+          $('#ndMsg').textContent = r.ok ? `✅ ${r.node_name} ${act} 成功（${r.duration_ms||0}ms）` : `❌ 失败：${r.error||r.status}`;
+          setTimeout(() => show('nodes'), 800);
+        });
+        pane.querySelectorAll('[data-npause]').forEach(b => b.onclick = async () => {
+          await api('/api/nodes/pause', { id: +b.dataset.npause, paused: b.dataset.npval === '1' }); show('nodes');
+        });
+        pane.querySelectorAll('[data-nrot]').forEach(b => b.onclick = async () => {
+          if (!confirm('确认轮换该节点凭据？旧凭据会立即失效，需要重新在目标设备配置新凭据。')) return;
+          const r = await api('/api/nodes/rotate_credential', { id: +b.dataset.nrot });
+          if (r.ok && r.node_credential){
+            openModal('新节点凭据（仅显示一次）', mr => {
+              mr.innerHTML = `<div class="hint" style="margin-bottom:8px">旧凭据已立即作废。请更新目标设备 ~/.linze/worker.json 中的 node_credential（权限保持 600）：</div>
+                <input class="input-box" readonly value="${esc(r.node_credential)}" style="font-family:ui-monospace,Menlo,monospace">`;
+            }, true);
+          } else {
+            $('#ndMsg').textContent = r.error || '轮换失败';
+          }
+        });
+        pane.querySelectorAll('[data-tcancel]').forEach(b => b.onclick = async () => {
+          await api('/api/nodes/task/cancel', { task_id: b.dataset.tcancel }); show('nodes');
+        });
         pane.querySelectorAll('[data-ivrev]').forEach(b => b.onclick = async () => {
           await api('/api/nodes/invite/revoke', { id: +b.dataset.ivrev }); show('nodes');
         });
@@ -3416,6 +3503,7 @@ function openSettingsModal(tab='general'){
           await api('/api/nodes/update', { id: +b.dataset.npri, is_primary: true }); show('nodes');
         });
         pane.querySelectorAll('[data-ndel]').forEach(b => b.onclick = async () => {
+          if (!confirm('确认删除该节点？其执行中的任务会被立即撤销或标记为 uncertain。')) return;
           await api('/api/nodes/delete', { id: +b.dataset.ndel }); show('nodes');
         });
       } else if (t === 'handover'){
