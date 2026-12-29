@@ -268,7 +268,7 @@ def handle_content_post(path: str, body: dict, cfg: dict, store, agent) -> tuple
             return 400, {"ok": False, "error": "受控节点更新属于变更操作，需传入 confirm=true 确认执行"}
         nid = int(body.get("id") or 0)
         target_ref = str(body.get("target_ref") or f"v{APP_VER}").strip()
-        if not _re.match(r"^(?:v2|v\d+\.\d+\.\d+|[0-9a-f]{7,40})$", target_ref):
+        if not _re.match(r"^(?:main|v\d+\.\d+\.\d+|[0-9a-f]{7,40})$", target_ref):
             return 400, {"ok": False, "error": f"非法的更新目标：{target_ref}"}
         node = store._one("SELECT id, name, conn_mode FROM nodes WHERE id=?", (nid,))
         if not node:

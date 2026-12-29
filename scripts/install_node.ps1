@@ -6,7 +6,7 @@ param(
   [string]$HubFallbacks = "",
   [ValidateSet("auto","ws","poll")][string]$Transport = "auto",
   [string]$InstallDir = "$env:USERPROFILE\LinZe",
-  [string]$Branch = "v2",
+  [string]$Branch = "main",
   [string]$Egress = "unknown",
   [string]$Physical = "unknown",
   [switch]$InstallTask

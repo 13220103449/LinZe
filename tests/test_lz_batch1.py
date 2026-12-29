@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -82,10 +83,11 @@ class TestLZBatch1P0(unittest.TestCase):
         td, _, store, tb, agent = self._env("strict")
         try:
             # Create pending #1, #10, #11, #100 (using explicit IDs via INSERT to mirror collision!)
+            now_ts = datetime.now().replace(microsecond=0).isoformat()
             for pid in (1, 10, 11, 100):
                 store._exec(
                     "INSERT INTO pending_actions(id, tool, args, summary, status, created_at, conversation_id) VALUES (?,?,?,?,?,?,?)",
-                    (pid, "run_shell", json.dumps({"command": f"echo {pid}"}), f"cmd {pid}", "pending", "2026-12-28T10:00:00", 1),
+                    (pid, "run_shell", json.dumps({"command": f"echo {pid}"}), f"cmd {pid}", "pending", now_ts, 1),
                 )
             # Legacy unlinked bot_tasks referencing #1, #10, #11, #100
             tids = {}

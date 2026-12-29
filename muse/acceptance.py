@@ -277,10 +277,11 @@ def _chk_approval_id_isolation(hub_url: str) -> dict[str, Any]:
     td, cfg, store, tb = _sandbox()
     try:
         agent = Agent(cfg, store, llm=_EmptyMockLLM(), toolbox=tb)
+        now_ts = datetime.now().replace(microsecond=0).isoformat()
         for pid in (1, 10, 11, 100):
             store._exec(
                 "INSERT INTO pending_actions(id, tool, args, summary, status, created_at, conversation_id) VALUES (?,?,?,?,?,?,?)",
-                (pid, "run_shell", json.dumps({"command": f"echo {pid}"}), f"cmd {pid}", "pending", "2026-12-28T10:00:00", 1),
+                (pid, "run_shell", json.dumps({"command": f"echo {pid}"}), f"cmd {pid}", "pending", now_ts, 1),
             )
             tid = store.add_bot_task(1, "Bot", f"t{pid}")
             store._exec("UPDATE bot_tasks SET status='awaiting_approval', result=? WHERE id=?", (f"#{pid}", tid))

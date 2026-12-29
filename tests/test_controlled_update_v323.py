@@ -26,8 +26,8 @@ class TestControlledUpdateV323(unittest.TestCase):
         clone = base / "worker_clone"
         origin.mkdir()
         work.mkdir()
-        _run_git(origin, "init", "--bare", "-b", "v2")
-        _run_git(work, "init", "-b", "v2")
+        _run_git(origin, "init", "--bare", "-b", "main")
+        _run_git(work, "init", "-b", "main")
         _run_git(work, "config", "user.email", "test@example.com")
         _run_git(work, "config", "user.name", "Test")
         (work / "muse").mkdir()
@@ -38,8 +38,8 @@ class TestControlledUpdateV323(unittest.TestCase):
         _run_git(work, "commit", "-m", "v1.0.0")
         _run_git(work, "tag", "v1.0.0")
         _run_git(work, "remote", "add", "origin", str(origin))
-        _run_git(work, "push", "-u", "origin", "v2", "--tags")
-        _run_git(base, "clone", "-b", "v2", str(origin), str(clone))
+        _run_git(work, "push", "-u", "origin", "main", "--tags")
+        _run_git(base, "clone", "-b", "main", str(origin), str(clone))
         return work, clone
 
     def test_gates_dirty_tree_invalid_ref_clean_update_and_rollback(self):
@@ -49,19 +49,19 @@ class TestControlledUpdateV323(unittest.TestCase):
             work, clone = self._make_git_pair(base)
 
             # 1) Disabled by default
-            r_off = execute_worker_action("self_update", {"target_ref": "v2"}, repo_dir=clone, allow_self_update=False)
+            r_off = execute_worker_action("self_update", {"target_ref": "main"}, repo_dir=clone, allow_self_update=False)
             self.assertFalse(r_off["ok"])
             self.assertEqual(r_off["error_code"], "SELF_UPDATE_DISABLED")
 
             # 2) Rejects invalid/injection target refs
-            for bad in ("v2; rm -rf /", "https://evil.example/a.git", "main", "../foo"):
+            for bad in ("main; rm -rf /", "https://evil.example/a.git", "v2", "../foo"):
                 rb = perform_controlled_self_update(clone, bad, allow_self_update=True)
                 self.assertFalse(rb["ok"])
                 self.assertEqual(rb["error_code"], "INVALID_TARGET_REF")
 
             # 3) Rejects dirty tracked working tree
             (clone / "muse" / "worker.py").write_text("DIRTY = True\n", encoding="utf-8")
-            rd = perform_controlled_self_update(clone, "v2", allow_self_update=True)
+            rd = perform_controlled_self_update(clone, "main", allow_self_update=True)
             self.assertFalse(rd["ok"])
             self.assertEqual(rd["error_code"], "DIRTY_WORKTREE")
             _run_git(clone, "checkout", "--", "muse/worker.py")
@@ -71,8 +71,8 @@ class TestControlledUpdateV323(unittest.TestCase):
             _run_git(work, "add", ".")
             _run_git(work, "commit", "-m", "v1.1.0")
             _run_git(work, "tag", "v1.1.0")
-            _run_git(work, "push", "origin", "v2", "--tags")
-            ok_u = perform_controlled_self_update(clone, "v2", allow_self_update=True, expected_version="1.1.0")
+            _run_git(work, "push", "origin", "main", "--tags")
+            ok_u = perform_controlled_self_update(clone, "main", allow_self_update=True, expected_version="1.1.0")
             self.assertTrue(ok_u["ok"], ok_u)
             self.assertEqual(ok_u["new_version"], "1.1.0")
             self.assertTrue(ok_u["changed"])
@@ -83,8 +83,8 @@ class TestControlledUpdateV323(unittest.TestCase):
             (work / "muse" / "worker.py").write_text("def broken(:\n", encoding="utf-8")
             _run_git(work, "add", ".")
             _run_git(work, "commit", "-m", "broken")
-            _run_git(work, "push", "origin", "v2")
-            fail_u = perform_controlled_self_update(clone, "v2", allow_self_update=True)
+            _run_git(work, "push", "origin", "main")
+            fail_u = perform_controlled_self_update(clone, "main", allow_self_update=True)
             self.assertFalse(fail_u["ok"])
             self.assertEqual(fail_u["error_code"], "SELF_CHECK_FAILED")
             self.assertTrue(fail_u["rolled_back"])

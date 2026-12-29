@@ -6,7 +6,7 @@ set -euo pipefail
 HUB=""
 INVITE=""
 INSTALL_DIR="${HOME}/LinZe"
-BRANCH="v2"
+BRANCH="main"
 REPO="https://github.com/13220103449/LinZe.git"
 EGRESS="unknown"
 PHYS="unknown"

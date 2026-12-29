@@ -14,7 +14,7 @@ import urllib.request
 from datetime import datetime, timedelta
 
 REPO_URL = "https://github.com/13220103449/LinZe.git"
-REPO_BRANCH = "v2"
+REPO_BRANCH = "main"
 
 REGION_RANK = {
     "local": 0,
@@ -241,7 +241,7 @@ def build_join_prompt(name: str, hub_url: str, raw_token: str, region: str = "au
         f"新架构默认使用 **反向出站连接（无需公网 IP、无需开放端口、无需 Tailscale、无公网 NAT 或 169.254.x.x 云容器也能直接连通）**。\n"
         f"请自动按顺序完成（不要让我手动敲命令）：\n"
         f"1. 检查当前系统（macOS / Linux / Windows）、`git` 与 **Python 3.10+**（已修复 f-string 兼容；缺 git 或 Python 时先安装）。\n"
-        f"2. 从 GitHub 的 **`{REPO_BRANCH}` 分支**拉取林泽到干净目录（如 ~/LinZe 或 %USERPROFILE%\\LinZe；不要拉旧的 `main` 分支）：\n"
+        f"2. 从 GitHub 的 **`{REPO_BRANCH}` 分支**拉取林泽到干净目录（如 ~/LinZe 或 %USERPROFILE%\\LinZe）：\n"
         f"   git clone -b {REPO_BRANCH} {REPO_URL} ~/LinZe\n"
         f"   （若目录已存在：git -C ~/LinZe fetch && git -C ~/LinZe checkout {REPO_BRANCH} && git -C ~/LinZe pull --ff-only）\n"
         f"3. 优先使用一键安装脚本以 **Worker 守护模式**启动（自动保存独立设备凭据到 ~/.linze/worker.json，权限 600，绝不打印凭据）：\n"

@@ -75,12 +75,12 @@ def _safe_workspace_path(workspace: Path, rel: str) -> Path | None:
     return target
 
 
-_SAFE_UPDATE_REF_RE = re.compile(r"^(?:v2|v\d+\.\d+\.\d+|[0-9a-f]{7,40})$")
+_SAFE_UPDATE_REF_RE = re.compile(r"^(?:main|v\d+\.\d+\.\d+|[0-9a-f]{7,40})$")
 
 
 def perform_controlled_self_update(
     repo_dir: str | Path,
-    target_ref: str = "v2",
+    target_ref: str = "main",
     *,
     allow_self_update: bool = False,
     expected_version: str = "",
@@ -95,12 +95,12 @@ def perform_controlled_self_update(
             "error_code": "SELF_UPDATE_DISABLED",
             "error": "节点未开启受控自更新（请在 ~/.linze/worker.json 设置 \"allow_self_update\": true 或启动时加 --allow-self-update）",
         }
-    ref = (target_ref or "v2").strip()
+    ref = (target_ref or "main").strip()
     if not _SAFE_UPDATE_REF_RE.match(ref):
         return {
             "ok": False,
             "error_code": "INVALID_TARGET_REF",
-            "error": f"非法的更新目标引用：{ref}（仅允许 v2 / vX.Y.Z 标签或提交 SHA）",
+            "error": f"非法的更新目标引用：{ref}（仅允许 main / vX.Y.Z 标签或提交 SHA）",
         }
     root = Path(repo_dir).expanduser().resolve()
     if not (root / ".git").exists():
@@ -141,15 +141,15 @@ def perform_controlled_self_update(
             "error": reason[:300],
         }
 
-    fetch_args = ("fetch", "--tags", "origin", "v2") if ref == "v2" else ("fetch", "--tags", "origin")
+    fetch_args = ("fetch", "--tags", "origin", "main") if ref == "main" else ("fetch", "--tags", "origin")
     fr = _git(*fetch_args, timeout=60)
     if fr.returncode != 0:
         return {"ok": False, "error_code": "FETCH_FAILED", "old_sha": old_sha[:12], "error": (fr.stderr or fr.stdout)[:240]}
 
-    if ref == "v2":
-        mr = _git("merge", "--ff-only", "origin/v2")
+    if ref == "main":
+        mr = _git("merge", "--ff-only", "origin/main")
         if mr.returncode != 0:
-            return _rollback(f"快进合并 origin/v2 失败：{(mr.stderr or mr.stdout)[:200]}", "MERGE_FAILED")
+            return _rollback(f"快进合并 origin/main 失败：{(mr.stderr or mr.stdout)[:200]}", "MERGE_FAILED")
     else:
         cr = _git("checkout", "--detach", ref)
         if cr.returncode != 0:
@@ -246,7 +246,7 @@ def execute_worker_action(
         rdir = Path(repo_dir) if repo_dir else Path(__file__).resolve().parent.parent
         return perform_controlled_self_update(
             rdir,
-            str(p.get("target_ref") or "v2"),
+            str(p.get("target_ref") or "main"),
             allow_self_update=bool(allow_self_update),
             expected_version=str(p.get("expected_version") or ""),
         )

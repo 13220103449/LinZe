@@ -3883,7 +3883,7 @@ function openSettingsModal(tab='general'){
         pane.querySelectorAll('[data-nupd]').forEach(b => b.onclick = async () => {
           const nid = +b.dataset.nupd, nname = b.dataset.nname || `#${nid}`;
           const ver = state.version || '';
-          const ref = ver ? `v${ver}` : 'v2';
+          const ref = ver ? `v${ver}` : 'main';
           if (!confirm(`确认向节点「${nname}」下发受控更新至 ${ref}？\n\n要求：节点已开启 allow_self_update 且仓库工作区干净；更新后自动做语法与导入自检，失败自动回滚，绝不强杀其他实例。`)) return;
           $('#ndMsg').textContent = `正在向「${nname}」下发受控更新至 ${ref}…`;
           const r = await api('/api/nodes/self_update', { id: nid, target_ref: ref, expected_version: ver, confirm: true, timeout_s: 90 });
