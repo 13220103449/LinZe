@@ -396,6 +396,14 @@ def make_handler(agent, cfg):
                     return self._send(401, {"ok": False, "error": "节点凭据无效或已撤销"})
                 handle_ws_gateway_upgrade(self, store, node_row)
                 return
+            if path == "/api/groups/ext/messages":
+                from .groups import external_get_messages
+                auth = (self.headers.get("Authorization") or "").strip()
+                ext_tok = auth[7:].strip() if auth.lower().startswith("bearer ") else (q.get("token") or [""])[0].strip()
+                after_id = self._qint(q, "after_id", 0)
+                lim = self._qint(q, "limit", 60)
+                code, res = external_get_messages(store, ext_tok, after_id=after_id, limit=lim)
+                return self._send(code, res)
             if path == "/api/auth/status":
                 from .auth import auth_status
                 authed = self._authed()
@@ -749,6 +757,29 @@ def make_handler(agent, cfg):
 
         def do_POST(self):
             path = urllib.parse.urlparse(self.path).path
+            if path in ("/api/groups/ext/join", "/api/groups/ext/send"):
+                import time as _t
+                ip = self._client_ip()
+                now_ts = _t.monotonic()
+                hits = self.__class__._gw_hits
+                recent = [t for t in hits.get(ip, []) if now_ts - t < 60.0]
+                if len(recent) >= 60:
+                    return self._send(429, {"ok": False, "error_code": "RATE_LIMITED", "error": "请求过于频繁"})
+                recent.append(now_ts)
+                hits[ip] = recent
+                try:
+                    body = self._body()
+                except json.JSONDecodeError:
+                    return self._send(400, {"ok": False, "error": "bad json"})
+                auth = (self.headers.get("Authorization") or "").strip()
+                ext_tok = auth[7:].strip() if auth.lower().startswith("bearer ") else str(body.get("token") or "").strip()
+                if path == "/api/groups/ext/join":
+                    from .groups import external_join_group
+                    code, res = external_join_group(store, ext_tok, str(body.get("agent_label") or ""))
+                    return self._send(code, res)
+                from .groups import external_send_message
+                code, res = external_send_message(agent, ext_tok, str(body.get("text") or ""))
+                return self._send(code, res)
             if path == "/api/gateway/register":
                 import time as _t
                 ip = self._client_ip()
@@ -1136,8 +1167,42 @@ def make_handler(agent, cfg):
                     return self._send(content_post[0], content_post[1])
                 if path == "/api/groups/create":
                     from .groups import create_group
-                    r = create_group(store, str(body.get("name") or ""), list(body.get("member_ids") or []),
-                                     str(body.get("topic") or ""))
+                    r = create_group(
+                        store,
+                        str(body.get("name") or ""),
+                        list(body.get("member_ids") or []),
+                        str(body.get("topic") or ""),
+                        allow_empty_bots=bool(body.get("allow_empty_bots")),
+                    )
+                    return self._send(200 if r.get("ok") else 400, r)
+                if path == "/api/groups/external/invite":
+                    from .groups import invite_external_member
+                    from .nodes import detect_lan_ip
+                    port = int(cfg["server"].get("port") or 8765)
+                    hub_url = str(body.get("hub_url") or "").strip()
+                    if not hub_url:
+                        pub = str(cfg["server"].get("public_url") or "").strip()
+                        if pub:
+                            hub_url = pub
+                        else:
+                            host_hdr = (self.headers.get("Host") or "").strip()
+                            proto = (self.headers.get("X-Forwarded-Proto") or "http").strip().split(",")[0].strip()
+                            if host_hdr and not host_hdr.startswith(("127.0.0.1", "localhost")):
+                                hub_url = f"{proto}://{host_hdr}"
+                            else:
+                                hub_url = f"http://{detect_lan_ip()}:{port}"
+                    r = invite_external_member(
+                        store,
+                        int(body["id"]),
+                        str(body.get("name") or ""),
+                        hub_url,
+                        role_note=str(body.get("role_note") or ""),
+                        ttl_hours=int(body.get("ttl_hours") or 72),
+                    )
+                    return self._send(200 if r.get("ok") else 400, r)
+                if path == "/api/groups/external/kick":
+                    from .groups import kick_external_member
+                    r = kick_external_member(store, int(body["id"]), int(body["member_id"]))
                     return self._send(200 if r.get("ok") else 400, r)
                 if path == "/api/groups/members":
                     from .groups import update_group_members

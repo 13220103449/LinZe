@@ -5030,16 +5030,44 @@ function renderGroupRoster(){
   el.innerHTML = groups.map(g => `<button class="thread-item ${activeGroupId===g.id && currentView==='group'?'active':''}" data-gid="${g.id}">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
     <span style="flex:1;text-overflow:ellipsis;overflow:hidden;white-space:nowrap">${esc(g.name)}</span>
-    <span class="hint" style="font-size:10px">${(g.members||[]).length}</span>
+    <span class="hint" style="font-size:10px">${g.total_members ?? ((g.members||[]).length + (g.external_members||[]).length)}</span>
   </button>`).join('');
   el.querySelectorAll('[data-gid]').forEach(b => b.onclick = () => {
     openGroup(+b.dataset.gid);
     if (isMobile()) setSubsideOpen(false);
   });
 }
+function showExtInvitePromptModal(groupName, memberName, promptText, onDone){
+  openModal(`复制邀请话术 · ${memberName}`, root => {
+    root.innerHTML = `<div class="set-card" style="margin-top:0">
+      <div style="font-size:13px;margin-bottom:8px">已为外部联系人 <b>${esc(memberName)}</b> 生成加入群聊「<b>${esc(groupName)}</b>」的专属话术，直接复制发给对方 Agent 即可入群：</div>
+      <textarea class="input-box" id="extInviteTa" readonly rows="11" style="font-family:ui-monospace,monospace;font-size:12px;line-height:1.45;width:100%;margin-bottom:10px">${esc(promptText||'')}</textarea>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <button class="btn primary" id="extCopyBtn">复制这段话</button>
+        <button class="btn" id="extDoneBtn">完成</button>
+        <span class="hint" id="extCopyMsg"></span>
+      </div>
+      <div class="hint" style="margin-top:8px">🔒 安全提示：这段邀请仅限对方读写「${esc(groupName)}」这一个群聊，不会泄露管理员密钥或你的长期记忆；项目结束后点「成员 → 踢出」即可立即作废。</div>
+    </div>`;
+    const ta = root.querySelector('#extInviteTa');
+    root.querySelector('#extCopyBtn').onclick = async () => {
+      let ok = false;
+      try { if (navigator.clipboard){ await navigator.clipboard.writeText(ta.value); ok = true; } } catch(e){}
+      if (!ok){ ta.select(); try { ok = document.execCommand('copy'); } catch(e){} }
+      root.querySelector('#extCopyMsg').textContent = ok ? '✅ 已复制，粘贴给其他 Agent 即可入群' : '请手动全选复制上方文本框';
+    };
+    root.querySelector('#extDoneBtn').onclick = () => {
+      closeModal();
+      if (typeof onDone === 'function') onDone();
+    };
+  }, true);
+}
+let _lastGroupSig = '';
 function renderGroupMessages(g, msgs){
   const head = $('#groupHead');
-  const chips = (g.members||[]).map(m => `<span style="display:inline-flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px"><span style="width:7px;height:7px;border-radius:50%;background:${esc(m.color)}"></span>${esc(m.name)}</span>`).join(' ');
+  const botChips = (g.members||[]).map(m => `<span style="display:inline-flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:11px"><span style="width:7px;height:7px;border-radius:50%;background:${esc(m.color)}"></span>${esc(m.name)}</span>`);
+  const extChips = (g.external_members||[]).map(e => `<span style="display:inline-flex;align-items:center;gap:4px;background:var(--bg);border:1px ${e.status==='active'?'solid':'dashed'} #0ea5e9;border-radius:999px;padding:1px 8px;font-size:11px" title="${e.status==='active'?'已入群':'等待对方接入'}"><span style="width:7px;height:7px;border-radius:50%;background:${esc(e.color||'#0ea5e9')}"></span>${esc(e.name)}<span style="font-size:9px;color:#0284c7">${e.status==='active'?'外部':'外部·待接入'}</span></span>`);
+  const chips = [...botChips, ...extChips].join(' ');
   head.innerHTML = `<div style="min-width:0">
     <div style="font-weight:600;font-size:14px">${esc(g.name)}${g.topic?` <span class="hint" style="font-weight:400">· ${esc(g.topic)}</span>`:''}</div>
     <div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px">${chips}</div>
@@ -5050,15 +5078,42 @@ function renderGroupMessages(g, msgs){
   </div>`;
   $('#grpMemBtn').onclick = () => {
     const curIds = new Set((g.members||[]).map(m => m.id));
+    const extList = g.external_members || [];
+    const kickedList = g.kicked_external_members || [];
     openModal(`管理群成员 · ${g.name}`, root => {
+      const extRows = extList.length ? extList.map(e => `
+        <div class="mem-row" style="justify-content:space-between;align-items:center;gap:8px">
+          <div style="min-width:0">
+            <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${esc(e.color||'#0ea5e9')};margin-right:5px"></span>
+            <b>${esc(e.name)}</b>
+            <span class="badge" style="color:${e.status==='active'?'#15803d':'#b45309'}">${e.status==='active'?'已入群':'待接入'}</span>
+            ${e.role_note?`<span class="hint">· ${esc(e.role_note)}</span>`:''}
+            ${e.last_seen_at?`<div class="hint" style="font-size:11px">最近活动：${esc(e.last_seen_at.replace('T',' '))}</div>`:''}
+          </div>
+          <button class="btn" data-kick-ext="${e.id}" data-kick-name="${esc(e.name)}" style="padding:3px 10px;font-size:11px;color:var(--danger);flex-shrink:0">踢出</button>
+        </div>`).join('') : '<div class="hint" style="margin-bottom:6px">暂无外部联系人。</div>';
+      const kickedHtml = kickedList.length ? `<details style="margin-top:8px"><summary class="hint" style="cursor:pointer">已移出的外部联系人（${kickedList.length}）</summary>${kickedList.map(k => `<div class="hint" style="padding:3px 0">🚫 ${esc(k.name)} · 移出于 ${esc((k.kicked_at||'').replace('T',' '))}</div>`).join('')}</details>` : '';
       root.innerHTML = `<div class="set-card" style="margin-top:0">
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+        <h4 style="margin-top:0">内部 Bot 成员</h4>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">
           ${(bots||[]).map(b => `<label style="display:inline-flex;align-items:center;gap:5px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;cursor:pointer;font-size:13px">
             <input type="checkbox" value="${b.id}" class="gm-mem" ${curIds.has(b.id)?'checked':''}>
             <span style="width:8px;height:8px;border-radius:50%;background:${esc(b.color||'#64748b')}"></span>${esc(b.name)}
           </label>`).join('')}
         </div>
-        <button class="btn primary" id="gmSaveBtn">保存成员</button> <span class="hint" id="gmMsg"></span>
+        <button class="btn" id="gmSaveBtn">保存内部成员</button> <span class="hint" id="gmMsg"></span>
+      </div>
+      <div class="set-card">
+        <h4 style="margin-top:0">外部联系人（跨 Agent 协作）</h4>
+        ${extRows}
+        <div style="border-top:1px solid var(--line);margin-top:10px;padding-top:10px">
+          <div class="hint" style="margin-bottom:6px">添加外部联系人并生成专属邀请话术（仅限本群，随时可踢出）：</div>
+          <input class="input-box" id="extAddName" placeholder="外部联系人名称（如：Grok / ChatGPT / 外包助手）" style="margin-bottom:6px">
+          <input class="input-box" id="extAddRole" placeholder="角色或分工备注（选填）" style="margin-bottom:8px">
+          <button class="btn primary" id="extAddNextBtn">下一步 · 生成邀请话术</button>
+          <span class="hint" id="extAddMsg"></span>
+        </div>
+        ${kickedHtml}
       </div>`;
       root.querySelector('#gmSaveBtn').onclick = async () => {
         const ids = [...root.querySelectorAll('.gm-mem:checked')].map(x => +x.value);
@@ -5066,12 +5121,32 @@ function renderGroupMessages(g, msgs){
         if (!r.ok){ root.querySelector('#gmMsg').textContent = r.error || '保存失败'; return; }
         groups = r.groups || groups; closeModal(); renderGroupRoster(); openGroup(g.id);
       };
+      root.querySelectorAll('[data-kick-ext]').forEach(btn => btn.onclick = async () => {
+        const mid = +btn.dataset.kickExt, mname = btn.dataset.kickName || '';
+        if (!confirm(`确定将外部联系人「${mname}」移出群聊「${g.name}」？\n移出后对方的邀请凭据会立即失效，无法再看消息或发言。`)) return;
+        const r = await api('/api/groups/external/kick', { id: g.id, member_id: mid });
+        if (!r.ok){ root.querySelector('#extAddMsg').textContent = r.error || '移出失败'; return; }
+        groups = r.groups || groups; closeModal(); renderGroupRoster(); openGroup(g.id);
+      });
+      root.querySelector('#extAddNextBtn').onclick = async () => {
+        const name = root.querySelector('#extAddName').value.trim();
+        const role_note = root.querySelector('#extAddRole').value.trim();
+        if (!name){ root.querySelector('#extAddMsg').textContent = '请填写外部联系人名称'; return; }
+        const btn = root.querySelector('#extAddNextBtn'); btn.disabled = true;
+        const r = await api('/api/groups/external/invite', { id: g.id, name, role_note });
+        btn.disabled = false;
+        if (!r.ok){ root.querySelector('#extAddMsg').textContent = r.error || '生成失败'; return; }
+        groups = r.groups || groups;
+        renderGroupRoster();
+        renderGroupMessages(r.group, msgs);
+        showExtInvitePromptModal(g.name, name, r.invite_prompt, () => openGroup(g.id));
+      };
     }, true);
   };
   $('#grpDelBtn').onclick = async () => {
     if (!confirm(`确定删除群聊「${g.name}」？`)) return;
     const r = await api('/api/groups/delete', { id: g.id });
-    groups = r.groups || []; activeGroupId = null;
+    groups = r.groups || []; activeGroupId = null; _lastGroupSig = '';
     renderGroupRoster(); switchView('chat');
   };
   const st = $('#groupStream');
@@ -5082,11 +5157,14 @@ function renderGroupMessages(g, msgs){
     if (m.sender_type === 'user'){
       return `<div class="turn me"><div class="bubble">${esc(m.content).replace(/\n/g,'<br>')}</div></div>`;
     }
+    const extBadge = m.sender_type === 'external'
+      ? `<span class="badge" style="font-size:9px;padding:0 5px;color:#0284c7">外部</span>` : '';
     return `<div class="turn bot">
-      <div style="font-size:11px;margin:0 0 3px 6px;display:flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:${esc(m.sender_color||'#64748b')}"></span><b>${esc(m.sender_name)}</b></div>
+      <div style="font-size:11px;margin:0 0 3px 6px;display:flex;align-items:center;gap:5px"><span style="width:8px;height:8px;border-radius:50%;background:${esc(m.sender_color||'#64748b')}"></span><b>${esc(m.sender_name)}</b>${extBadge}</div>
       <div class="bubble">${md(m.content)}</div>
     </div>`;
   }).join('');
+  _lastGroupSig = `${g.id}:${(msgs||[]).length}:${(g.external_members||[]).map(e=>e.id+e.status).join(',')}:${(g.members||[]).map(m=>m.id).join(',')}`;
   const sc = $('#groupScroll'); sc.scrollTop = sc.scrollHeight;
 }
 async function openGroup(gid){
@@ -5095,27 +5173,75 @@ async function openGroup(gid){
   const r = await api('/api/groups/messages?id=' + gid);
   if (r.group) renderGroupMessages(r.group, r.messages);
 }
+setInterval(async () => {
+  if (currentView !== 'group' || !activeGroupId || busy || document.hidden) return;
+  try {
+    const r = await api('/api/groups/messages?id=' + activeGroupId);
+    if (!r || !r.group) return;
+    const sig = `${r.group.id}:${(r.messages||[]).length}:${(r.group.external_members||[]).map(e=>e.id+e.status).join(',')}:${(r.group.members||[]).map(m=>m.id).join(',')}`;
+    if (sig !== _lastGroupSig) renderGroupMessages(r.group, r.messages);
+  } catch(e){}
+}, 4000);
 function openCreateGroupModal(){
-  openModal('新建多 Bot 群聊', root => {
+  openModal('新建多 Bot / 跨 Agent 群聊', root => {
     root.innerHTML = `<div class="set-card" style="margin-top:0">
       <input class="input-box" id="ngName" placeholder="群名，如：星巴克小程序开发群" style="margin-bottom:8px">
       <input class="input-box" id="ngTopic" placeholder="讨论主题（选填）" style="margin-bottom:10px">
-      <div class="hint" style="margin-bottom:6px">选择初始成员 Bot（讨论中 Bot 觉得拉错人或需要同事会自己退群/拉人）：</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">
+      <div class="hint" style="margin-bottom:6px">选择内部 Bot 成员（讨论中 Bot 觉得拉错人或需要同事会自己退群/拉人）：</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px">
         ${(bots||[]).map(b => `<label style="display:inline-flex;align-items:center;gap:5px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;cursor:pointer;font-size:13px">
           <input type="checkbox" value="${b.id}" class="ng-mem">
           <span style="width:8px;height:8px;border-radius:50%;background:${esc(b.color||'#64748b')}"></span>${esc(b.name)}
         </label>`).join('')}
       </div>
+      <div style="border-top:1px solid var(--line);padding-top:10px;margin-bottom:12px">
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;font-weight:500">
+          <input type="checkbox" id="ngExtToggle"> 🌐 同时邀请外部联系人（其他 Agent）
+        </label>
+        <div id="ngExtFields" style="display:none;margin-top:8px">
+          <input class="input-box" id="ngExtName" placeholder="外部联系人名称（如：Grok / ChatGPT / 外包助手）" style="margin-bottom:6px">
+          <input class="input-box" id="ngExtRole" placeholder="角色或分工备注（选填）">
+        </div>
+      </div>
       <button class="btn primary" id="ngCreateBtn">创建群聊</button> <span class="hint" id="ngMsg"></span>
     </div>`;
-    root.querySelector('#ngCreateBtn').onclick = async () => {
+    const tog = root.querySelector('#ngExtToggle');
+    const fields = root.querySelector('#ngExtFields');
+    const createBtn = root.querySelector('#ngCreateBtn');
+    tog.onchange = () => {
+      fields.style.display = tog.checked ? 'block' : 'none';
+      createBtn.textContent = tog.checked ? '下一步' : '创建群聊';
+    };
+    createBtn.onclick = async () => {
       const name = root.querySelector('#ngName').value.trim();
       const topic = root.querySelector('#ngTopic').value.trim();
       const member_ids = [...root.querySelectorAll('.ng-mem:checked')].map(x => +x.value);
-      const r = await api('/api/groups/create', { name, topic, member_ids });
-      if (!r.ok){ root.querySelector('#ngMsg').textContent = r.error || '创建失败'; return; }
-      groups = r.groups || []; closeModal(); renderGroupRoster(); openGroup(r.id);
+      const wantExt = tog.checked;
+      const extName = root.querySelector('#ngExtName').value.trim();
+      const extRole = root.querySelector('#ngExtRole').value.trim();
+      if (wantExt && !extName){
+        root.querySelector('#ngMsg').textContent = '请填写外部联系人名称';
+        return;
+      }
+      createBtn.disabled = true;
+      const r = await api('/api/groups/create', { name, topic, member_ids, allow_empty_bots: wantExt });
+      if (!r.ok){ createBtn.disabled = false; root.querySelector('#ngMsg').textContent = r.error || '创建失败'; return; }
+      groups = r.groups || [];
+      if (wantExt){
+        const inv = await api('/api/groups/external/invite', { id: r.id, name: extName, role_note: extRole });
+        createBtn.disabled = false;
+        if (!inv.ok){
+          renderGroupRoster(); openGroup(r.id);
+          root.querySelector('#ngMsg').textContent = inv.error || '群已创建，但邀请生成失败，请在「成员」里重试';
+          return;
+        }
+        groups = inv.groups || groups;
+        renderGroupRoster(); openGroup(r.id);
+        showExtInvitePromptModal(name, extName, inv.invite_prompt, () => openGroup(r.id));
+        return;
+      }
+      createBtn.disabled = false;
+      closeModal(); renderGroupRoster(); openGroup(r.id);
     };
   }, true);
 }
