@@ -249,6 +249,8 @@ class Toolbox:
                 return {"ok": True, "pending_id": None, "auto_approved": True,
                         "exit_code": exit_code, "error_type": error_type,
                         "result": f"[自主审批通过·{reason}]{bak_note}\n{out}"}
+            from .task_auth import get_active_grant
+            ag = get_active_grant() or {}
             # Anti-approval-bombing guard: scoped to THIS conversation (LZ-02!)
             if name == "run_shell":
                 from datetime import datetime as _dt, timedelta as _td
@@ -260,17 +262,22 @@ class Toolbox:
                 recent_one = next((p for p in open_shells if str(p.get("created_at") or "") >= recent_cut), None)
                 if recent_one or len(open_shells) >= 2:
                     ref = recent_one or open_shells[-1]
+                    # Throttling must not attach another task's receipt to this call.
+                    if (ag.get("bot_task_id") or ref.get("bot_task_id")) and (
+                        ref.get("bot_task_id") != ag.get("bot_task_id") or ref["args"] != args
+                    ):
+                        return {"ok": False, "pending_id": None, "error_type": "approval_busy",
+                                "result": "另有命令等待审批，本次命令未提交、未执行。"}
                     return {"ok": True, "pending_id": int(ref["id"]), "result": (
                         f"[已暂停重复审批·避免刷屏] 当前会话已有待确认的命令请求 #{ref['id']}。"
                         "禁止继续换写法提交同类 shell 脚本造成审批轰炸；请先停下来简洁告诉哥等他确认 #"
                         f"{ref['id']}（或改用免审批结构化工具）。"
                     )}
-            from .task_auth import get_active_grant
-            ag = get_active_grant()
             pid = self.store.add_pending(
                 name, args, summary,
                 conversation_id=conversation_id,
-                task_id=str((ag or {}).get("task_id") or ""),
+                task_id=str(ag.get("task_id") or ""),
+                bot_task_id=ag.get("bot_task_id"), job_id=ag.get("job_id"),
             )
             return {"ok": True, "pending_id": pid, "result": (
                 f"[需要授权·{reason}] 已生成授权请求 #{pid}：{summary}。操作还没有执行，"
@@ -487,10 +494,10 @@ class Toolbox:
                       _obj({"path": {"type": "string", "description": "相对工作区路径，或以 ~/ 或绝对路径开头的主目录路径"}}),
                       list_files))
 
-        def read_file(path: str, max_chars: int = 20000) -> str:
+        def read_file(path: str, max_chars: int = 20000) -> str | ToolOutcome:
             p = self._safe_read_path(path)
             if not p.is_file():
-                return "文件不存在"
+                return ToolOutcome("文件不存在", ok=False, error_type="file_not_found")
             return p.read_text(encoding="utf-8", errors="replace")[: int(max_chars)]
 
         self.add(Tool("read_file",

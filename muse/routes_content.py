@@ -168,15 +168,23 @@ def handle_content_post(path: str, body: dict, cfg: dict, store, agent) -> tuple
                        str(body.get("status") or "reading"), int(body.get("progress") or 0),
                        int(body.get("total_pages") or 0), str(body.get("source") or "manual"))
         return 200, {"ok": True, "id": bid, "books": list_books(store)}
-    if path == "/api/echo/books/progress":
-        from .echo_api import list_books, update_book_progress
-        update_book_progress(store, int(body["id"]), int(body["progress"]), body.get("status"))
-        return 200, {"ok": True, "books": list_books(store)}
-    if path == "/api/echo/highlight":
-        from .echo_api import add_highlight
-        hid = add_highlight(store, int(body["book_id"]), str(body["quote"]),
-                            str(body.get("note") or ""), body.get("progress"), str(body.get("chapter") or ""))
-        return 200, {"ok": True, "id": hid}
+    if path in ("/api/echo/books/progress", "/api/echo/highlight"):
+        from .echo_api import EchoConflict, add_highlight, list_books, update_book_progress
+        sync = {"event_id": body.get("event_id"), "device_id": body.get("device_id", "")}
+        try:
+            if path == "/api/echo/books/progress":
+                applied = update_book_progress(store, int(body["id"]), int(body["progress"]),
+                                               body.get("status"), base_revision=body.get("base_revision"), **sync)
+                return 200, {"ok": True, "applied": applied, "books": list_books(store)}
+            hid = add_highlight(store, int(body["book_id"]), str(body["quote"]), str(body.get("note") or ""),
+                                body.get("progress"), str(body.get("chapter") or ""), **sync)
+            return 200, {"ok": True, "id": hid}
+        except EchoConflict as exc:
+            return 409, {"ok": False, "error": str(exc)}
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return 400, {"ok": False, "error": "书籍或同步参数格式错误"}
+        except LookupError:
+            return 404, {"ok": False, "error": "书籍不存在"}
     if path == "/api/echo/books/delete":
         from .echo_api import delete_book, list_books
         delete_book(store, int(body["id"]))

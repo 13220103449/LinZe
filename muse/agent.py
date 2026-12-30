@@ -40,11 +40,15 @@ def _head_tail_excerpt(text: str, head: int = 240, tail: int = 240) -> str:
     return f"{s[:head]}\n…[中间省略]…\n{s[-tail:]}"
 
 
-def _qa_check_worker_output(reply: str, pending_tools: list[dict]) -> tuple[str, str]:
+def _qa_check_worker_output(reply: str, used: list[dict]) -> tuple[str, str]:
     """Supervisor QA gate: never silently mark awaiting-approval or clearly incomplete work as done."""
+    pending_tools = [u for u in used if u.get("pending_id")]
     if pending_tools:
         ids = "、".join(f"#{p.get('pending_id')}" for p in pending_tools)
         return "awaiting_approval", f"涉及敏感操作（授权请求 {ids}），等待人工批准"
+    failed = list(dict.fromkeys(u["tool"] for u in used if not u.get("ok")))
+    if failed:
+        return "needs_review", "工具执行失败，需核验结果：" + "、".join(failed)
     txt = (reply or "").strip()
     if not txt:
         return "needs_review", "员工 Bot 返回内容为空"
@@ -86,22 +90,20 @@ class Agent:
             pass
 
     def _register_delegation_tool(self):
-        from .tools import Tool, _obj
+        from .tools import Tool, ToolOutcome, _obj
 
-        def delegate_to_bot(bot_name: str, task: str, context: str = "") -> str:
-            res = self.run_worker_bot(bot_name, task, context=context, source="linze")
+        def delegate_to_bot(bot_name: str, task: str, context: str = "") -> str | ToolOutcome:
+            res = self.run_worker_bot(bot_name, task, context=context, source="linze",
+                                      conversation_id=getattr(self, "_active_cid", 1))
             if not res["ok"]:
-                return f"[派单失败] {res['error']}"
+                return ToolOutcome(f"[派单失败] {res['error']}", ok=False, error_type="worker_failed")
+            if res["qa_status"] != "passed":
+                note = "尚未通过验收，请在本机查看。" if res.get("private_local") else res["qa_note"]
+                return ToolOutcome(f"任务 #{res['task_id']} {note}", ok=False,
+                                   error_type="worker_" + res["qa_status"])
             if res.get("private_local"):
                 return (f"[隐私保护] 员工 Bot「{res['bot_name']}」已开启私密模式，任务 #{res['task_id']} "
                         "已仅在本机完成并保存在其任务记录里，原始结果不会回传给云端主管。请提示哥在 App/网页该 Bot 详情里查看。")
-            qa = res.get("qa_status", "passed")
-            if qa == "awaiting_approval":
-                return (f"[等待人工批准 · 任务 #{res['task_id']}]\n{res['result']}\n\n"
-                        "（注意：涉及敏感操作尚未真正执行，请明确提醒哥去审批，绝不能说已完成。）")
-            if qa == "needs_review":
-                return (f"[⚠️ 未通过主管质检 · 任务 #{res['task_id']}] {res.get('qa_note', '结果不完整')}\n"
-                        f"{res['result']}\n\n（请诚实告诉哥哪些部分没完成、需要补充什么，不要谎称已完成。）")
             return (f"[员工 Bot「{res['bot_name']}」已完成任务 #{res['task_id']}]\n"
                     f"{res['result']}\n\n（请用你自己的语气简洁汇报给哥，不要编造没查到的数据。）")
 
@@ -344,7 +346,8 @@ class Agent:
                 sub["model"] = bmodel
         return make_llm(sub, fallback=self.cfg.get("llm", {}))
 
-    def run_worker_bot(self, bot_ref, task: str, context: str = "", source: str = "direct") -> dict:
+    def run_worker_bot(self, bot_ref, task: str, context: str = "", source: str = "direct",
+                       *, conversation_id: int = 1, job_id: int | None = None) -> dict:
         """Execute a specialist worker bot in an isolated loop (no supervisor tools)."""
         bot = self.store.get_bot(bot_ref) if isinstance(bot_ref, int) else self.store.get_bot_by_name(str(bot_ref))
         if not bot:
@@ -372,13 +375,17 @@ class Agent:
             child_grant = (
                 derive_child_grant(self.store, prev_grant, allowed_tools=sorted(allowed), max_risk="L1")
                 if prev_grant else
-                create_task_grant(self.store, task, allowed_tools=sorted(allowed), max_risk="L1", ttl_minutes=30)
+                create_task_grant(self.store, task, conversation_id=conversation_id,
+                                  allowed_tools=sorted(allowed), max_risk="L1", ttl_minutes=30)
             )
+            # Thread-local execution metadata only. Never accept these IDs from model arguments.
+            child_grant.update(bot_task_id=tid, job_id=job_id)
             set_active_grant(child_grant)
             try:
                 worker_llm = self._llm_for_bot(bot)
                 reply, used = self._run(messages, task, allow_tools=True, tool_whitelist=allowed,
-                                        max_steps=8, llm_override=worker_llm, caller=bot["name"])
+                                        max_steps=8, llm_override=worker_llm, caller=bot["name"],
+                                        conversation_id=conversation_id)
             finally:
                 close_task_grant(self.store, child_grant["task_id"])
                 set_active_grant(prev_grant)
@@ -388,12 +395,15 @@ class Agent:
                 err_code = "PRIVACY_BLOCKED"
             self.store.finish_bot_task(tid, "failed", str(e))
             return {"ok": False, "task_id": tid, "bot_name": bot["name"], "error": str(e), "error_code": err_code}
-        reply = reply or "任务已跑完，但没有返回文字内容。"
         pending_tools = [u for u in (used or []) if u.get("pending_id")]
-        qa_status, qa_note = _qa_check_worker_output(reply, pending_tools)
+        qa_status, qa_note = _qa_check_worker_output(reply, used)
+        if not reply or pending_tools or any(not u["ok"] for u in used):
+            reply = qa_note
         task_status = ("awaiting_approval" if qa_status == "awaiting_approval"
                        else ("needs_review" if qa_status == "needs_review" else "done"))
         self.store.finish_bot_task(tid, task_status, reply, used)
+        if pending_tools:
+            self.store.settle_worker_approvals(tid)
         return {
             "ok": True,
             "task_id": tid,
@@ -757,10 +767,19 @@ class Agent:
                     "args_bytes": args_bytes,
                     "result_bytes": res_bytes,
                     "ok": out["ok"],
+                    "error_type": out.get("error_type") or "",
+                    "exit_code": out.get("exit_code"),
                     "pending_id": out.get("pending_id"),
                     "result": safe_preview,
                 })
                 messages.append({"role": "tool", "tool_call_id": tc["id"], "content": raw_res[:12000]})
+            if tool_whitelist is not None and any(u.get("pending_id") for u in used):
+                # Do not let the worker speculate about actions that have not run.
+                return "等待人工批准", used
+            blocked = [u["result"] for u in used if u["tool"] == "delegate_to_bot"
+                       and u["error_type"].startswith("worker_")]
+            if blocked:
+                return "\n".join(blocked), used
             if unlocked_mcp and active_tool_names is not None:
                 tools = self.tools.schemas(active_tool_names)
         return "", used
@@ -816,13 +835,19 @@ class Agent:
                     b = self.store.get_bot_by_name(parts[0])
                     if b:
                         uid = self.store.add_message("user", text, conversation_id=cid, client_msg_id=cmid)
-                        wr = self.run_worker_bot(b["id"], parts[1], source="direct")
-                        reply = (f"刚直接让「{b['name']}」处理完了：\n\n{wr['result']}"
-                                 if wr["ok"] else f"派给「{b['name']}」没成：{wr['error']}")
+                        wr = self.run_worker_bot(b["id"], parts[1], source="direct", conversation_id=cid)
+                        if not wr["ok"]:
+                            reply = f"派给「{b['name']}」没成：{wr['error']}"
+                        elif wr["qa_status"] != "passed":
+                            reply = f"「{b['name']}」{wr['qa_note']}"
+                        else:
+                            reply = f"刚直接让「{b['name']}」处理完了：\n\n{wr['result']}"
                         used = [{"tool": "delegate_to_bot", "args": {"bot_name": b["name"], "task": parts[1]},
-                                 "ok": wr["ok"], "pending_id": None, "result": reply[:500]}]
+                                 "ok": wr["ok"] and wr["qa_status"] == "passed",
+                                 "pending_id": None, "result": reply[:500]}]
                         mid = self.store.add_message("assistant", reply, meta={"tools": used}, conversation_id=cid)
-                        return {"reply": reply, "message_id": mid, "user_message_id": uid, "tools": used, "pending": []}
+                        return {"reply": reply, "message_id": mid, "user_message_id": uid, "tools": used,
+                                "pending": wr.get("pending", [])}
             # 0-token local intent rules (time, quick remember/recall, briefing, 5-min next step, lists)
             from .router import check_daily_budget, local_reply
             if (self.cfg.get("routing") or {}).get("local_zero_token", True):
@@ -961,19 +986,27 @@ class Agent:
                 print(f"[approval] sync_pending_targets(#{pid}) failed: {exc}", file=_sys.stderr)
             self.store.add_message("event", event, conversation_id=int(p.get("conversation_id") or 1))
             cid = int(p.get("conversation_id") or 1)
-            messages = [{"role": "system", "content": self.build_system()}] + self.history_messages(cid)
-            messages[-1]["content"] += "\n请简短告诉哥真实执行结果（失败必须如实说失败，绝不能谎称搞定了），需要的话继续完成剩下的任务。"
-            try:
-                reply, used = self._run(messages, "", conversation_id=cid)
-            except LLMError as e:
-                return {"ok": True, "exec_ok": bool(approve and out["ok"]), "error": str(e), "always_allow_note": aa_note}
-            if not reply:
-                if not approve:
-                    reply = "行，那就不弄了。"
-                elif not out["ok"]:
-                    reply = f"已批准请求 #{pid}，但执行失败（{out.get('error_type') or 'failed'}）：{redact_secrets(out['result'])[:300]}"
-                else:
-                    reply = "已执行完成。"
+            # A refusal/failure must not be rewritten as success or trigger another attempt.
+            used = []
+            if not approve:
+                reply = f"已拒绝请求 #{pid}，操作没有执行。"
+            elif not out["ok"]:
+                reply = f"已批准请求 #{pid}，但执行失败（{out.get('error_type') or 'failed'}）：{new_task_result[:300]}"
+            elif p.get("bot_task_id"):
+                row = self.store._one("SELECT status FROM bot_tasks WHERE id=?", (p["bot_task_id"],))
+                state = {"done": "所有授权操作执行成功", "awaiting_approval": "还有操作等待批准",
+                         "failed": "有操作执行失败", "needs_review": "仍待核验",
+                         "cancelled": "有操作已取消"}.get((row or {}).get("status"), "正在核验")
+                reply = f"请求 #{pid} 已执行，任务 #{p['bot_task_id']} {state}。"
+            else:
+                self._active_cid = cid
+                messages = [{"role": "system", "content": self.build_system()}] + self.history_messages(cid)
+                messages[-1]["content"] += "\n请简短告诉哥真实执行结果，需要的话继续完成剩下的任务。"
+                try:
+                    reply, used = self._run(messages, "", conversation_id=cid)
+                except LLMError as e:
+                    return {"ok": True, "exec_ok": True, "error": str(e), "always_allow_note": aa_note}
+                reply = reply or "已执行完成。"
             mid = self.store.add_message("assistant", reply, meta={"tools": used} if used else {}, conversation_id=cid)
             return {
                 "ok": True,
