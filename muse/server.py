@@ -1514,7 +1514,8 @@ def make_handler(agent, cfg):
                     if not (llm_ready(cfg) or getattr(agent, "_force_ready", False)):
                         return self._send(200, {"ok": False, "error": "还没配置模型"})
                     with agent.lock:
-                        wr = agent.run_worker_bot(int(body["id"]), task, str(body.get("context") or ""), source="direct")
+                        wr = agent.run_worker_bot(int(body["id"]), task, str(body.get("context") or ""),
+                                                  source="direct", conversation_id=int(body.get("conversation_id") or 1))
                     return self._send(200, {**wr, "bots": store.list_bots()})
                 if path == "/api/llm":
                     from .llm import make_llm

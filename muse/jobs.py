@@ -290,11 +290,12 @@ class JobWorker:
                 task = str(payload.get("task") or job["title"]).strip()
                 ctx = str(payload.get("context") or "")
                 # Run worker bot WITHOUT holding agent.lock so main chat stays non-blocking!
-                wr = self.agent.run_worker_bot(ref, task, context=ctx, source="job")
+                wr = self.agent.run_worker_bot(ref, task, context=ctx, source="job",
+                                               conversation_id=cid, job_id=jid)
                 ok = bool(wr.get("ok"))
                 if ok:
                     if wr.get("private_local"):
-                        result_text = "[隐私保护] 私密模式 Bot 已仅在本机完成，原始结果不回传至云端对话。"
+                        result_text = "[隐私保护] 私密模式 Bot 的原始结果仅在本机查看。"
                     else:
                         result_text = str(wr.get("result") or "")
                     qa = wr.get("qa_status", "passed")
@@ -338,6 +339,12 @@ class JobWorker:
             "UPDATE jobs SET status=?, result=?, error=?, finished_at=?, updated_at=? WHERE id=?",
             (final_status, result_text[:20000], err_text[:4000], ts, ts, jid),
         )
+        if final_status == "awaiting_approval":
+            # An approval can finish while this job is still running. Reconcile the
+            # durable receipt and suppress the stale waiting notification in that case.
+            self.store.settle_worker_approvals(wr["task_id"])
+            if get_job(self.store, jid)["status"] != "awaiting_approval":
+                return
         if self.notify_chat:
             who = job.get("bot_name") or kind
             preview = result_text.strip()

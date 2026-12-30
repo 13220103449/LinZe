@@ -422,10 +422,10 @@ def _execute_job(store, agent, job: dict, *, trigger: str = "cron") -> dict[str,
                 out = (res or {}).get("reply", "") if ok else "agent.proactive 返回空"
             else:
                 res = agent.run_worker_bot(tb_name, text, source=trigger)
-                ok = bool(res.get("ok"))
+                ok = bool(res.get("ok")) and res.get("qa_status", "passed") == "passed"
                 out = str(res.get("result") or res.get("error") or "")
                 if not ok:
-                    err = str(res.get("error") or "bot 执行失败")
+                    err = str(res.get("error") or res.get("qa_note") or "bot 执行失败")
         elif pk == "agent_turn":
             res = agent.proactive("cron", f"[定时任务·{job['name']}]\n{text}")
             ok = res is not None

@@ -572,6 +572,47 @@ class Store:
             (int(pending_id), target_table, int(target_id)),
         )
 
+    def settle_worker_approvals(self, bot_task_id: int) -> int:
+        """Settle one worker attempt from its own receipts, even if approval arrived early."""
+        with self._lock, self.db:
+            task = self._one("SELECT status, tools_used FROM bot_tasks WHERE id=?", (bot_task_id,))
+            if not task or task["status"] == "running":
+                return 0
+            rows = self._all(
+                "SELECT id, job_id, conversation_id, status, exec_status FROM pending_actions "
+                "WHERE bot_task_id=? ORDER BY id", (bot_task_id,))
+            if not rows or any(r["status"] == "pending" for r in rows):
+                return 0
+            used = json.loads(task["tools_used"] or "[]")
+            if any(r["status"] == "failed" or r["exec_status"] == "failed" for r in rows):
+                status, reason = "failed", "批准后的操作执行失败"
+            elif any(r["status"] in ("expired", "rejected") for r in rows):
+                status, reason = "cancelled", "存在已拒绝或过期的操作"
+            elif (any(r["exec_status"] != "done" for r in rows)
+                  or any(not u.get("ok") for u in used)
+                  or {u["pending_id"] for u in used if u.get("pending_id")} != {r["id"] for r in rows}):
+                status, reason = "needs_review", "其他工具失败或执行回执不完整"
+            else:
+                status, reason = "done", "所有授权操作均已执行成功"
+            ids = "、".join(f"#{r['id']}" for r in rows)
+            result = f"{reason}（{ids}）"
+            ts = now_iso()
+            changed = self.db.execute(
+                "UPDATE bot_tasks SET status=?, result=?, finished_at=? "
+                "WHERE id=? AND status='awaiting_approval'", (status, result, ts, bot_task_id)
+            ).rowcount
+            job_id = rows[0]["job_id"]
+            if job_id is not None and (changed or task["status"] == status):
+                changed += self.db.execute(
+                    "UPDATE jobs SET status=?, result=?, error=?, finished_at=?, updated_at=? "
+                    "WHERE id=? AND conversation_id=? AND status='awaiting_approval' "
+                    "AND NOT EXISTS (SELECT 1 FROM pending_actions p "
+                    "WHERE p.job_id=jobs.id AND p.bot_task_id>?)",
+                    (status, result, "" if status == "done" else reason, ts, ts,
+                     job_id, rows[0]["conversation_id"], bot_task_id),
+                ).rowcount
+            return changed
+
     def sync_pending_targets(self, pending_id: int, new_status: str, new_result: str) -> int:
         """Exact integer-ID synchronization of waiting jobs/bot_tasks for `pending_id` (LZ-02)."""
         pid = int(pending_id)
@@ -579,6 +620,9 @@ class Store:
         updated = 0
         exact_pat = re.compile(rf"(?<!\d)#{pid}(?!\d)")
         with self._lock:
+            owner = self._one("SELECT bot_task_id FROM pending_actions WHERE id=?", (pid,))
+            if owner and owner["bot_task_id"] is not None:
+                return self.settle_worker_approvals(owner["bot_task_id"])
             linked = self._all(
                 "SELECT target_table, target_id FROM pending_links WHERE pending_id=?", (pid,)
             )
@@ -644,12 +688,17 @@ class Store:
         """Auto-expire stale pending approval requests so days-old cards never haunt casual chats."""
         from datetime import timedelta
         cutoff = (datetime.now() - timedelta(hours=max(1, int(max_age_hours)))).replace(microsecond=0).isoformat()
-        cur = self._exec(
-            "UPDATE pending_actions SET status='expired', result='超过 24 小时未处理，已自动过期', resolved_at=? "
-            "WHERE status='pending' AND created_at < ?",
-            (now_iso(), cutoff),
-        )
-        return cur.rowcount
+        with self._lock:
+            stale = self._all("SELECT DISTINCT bot_task_id FROM pending_actions "
+                              "WHERE status='pending' AND created_at < ? AND bot_task_id IS NOT NULL", (cutoff,))
+            cur = self._exec(
+                "UPDATE pending_actions SET status='expired', exec_status='cancelled', "
+                "result='超过有效期未处理，已自动过期', resolved_at=? WHERE status='pending' AND created_at < ?",
+                (now_iso(), cutoff),
+            )
+            for row in stale:
+                self.settle_worker_approvals(row["bot_task_id"])
+            return cur.rowcount
 
     def dismiss_all_pending(self, status: str = "rejected", note: str = "用户一键全部忽略") -> int:
         """Bulk-dismiss all currently pending approval requests and sync linked targets atomically."""
